@@ -1,9 +1,20 @@
 package mirror_test
 
 import (
+	"bytes"
+	"fmt"
+	"os"
+	"slices"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/aatrey56/myfantasyprem/server/internal/league"
+	"github.com/aatrey56/myfantasyprem/server/internal/leaguetest"
+	"github.com/aatrey56/myfantasyprem/server/internal/mirror"
+	"github.com/aatrey56/myfantasyprem/server/internal/notifications"
+	"github.com/aatrey56/myfantasyprem/server/internal/stats"
+	"github.com/aatrey56/myfantasyprem/server/internal/waivers"
 )
 
 // playHere turns follow mode off (ADR 0018), as a commissioner whose
@@ -15,4 +26,428 @@ func playHere(t *testing.T, e *env, owner, leagueID string) {
 	if err != nil || l.FollowsFPL() {
 		t.Fatalf("stop following: %+v %v", l, err)
 	}
+}
+
+// The automatic re-sync calendar of a hand-worked week (docs/adr/0018):
+// GW9's trade deadline Wednesday 22:30 UTC, waivers Thursday 22:30,
+// deadline Friday 18:30, a Friday 19:00 match and two Saturday 14:00
+// matches. Each FPL step +10 min, and a safety re-sync every three hours
+// on the UTC clock except while matches are on.
+func TestFollowTimes(t *testing.T) {
+	gws := []stats.Gameweek{{Number: 9, TradeDeadlineAt: at("2026-10-21T22:30:00Z"),
+		WaiverDeadlineAt: at("2026-10-22T22:30:00Z"), DeadlineAt: at("2026-10-23T18:30:00Z")}}
+	fx := []stats.Fixture{
+		{ID: "fx1", Gameweek: 9, KickoffAt: kick("2026-10-23T19:00:00Z")},
+		{ID: "fx2", Gameweek: 9, KickoffAt: kick("2026-10-24T14:00:00Z")},
+		{ID: "fx3", Gameweek: 9, KickoffAt: kick("2026-10-24T14:00:00Z")},
+		{ID: "fx4", Gameweek: 0},
+	}
+	got := mirror.FollowTimes(gws, fx, at("2026-10-21T00:00:00Z"), at("2026-10-25T00:00:00Z"))
+	reasons := map[string]string{}
+	for i, s := range got {
+		reasons[s.At.Format(time.RFC3339)] = s.Reason
+		if i > 0 && !got[i-1].At.Before(s.At) {
+			t.Errorf("slots out of order at %d: %+v", i, got)
+		}
+	}
+	for at, want := range map[string]string{
+		"2026-10-21T22:40:00Z": mirror.ReasonAfterTrades,
+		"2026-10-22T22:40:00Z": mirror.ReasonAfterWaivers,
+		"2026-10-23T18:40:00Z": mirror.ReasonAfterDeadline,
+		"2026-10-21T00:00:00Z": mirror.ReasonSafety,
+		"2026-10-22T21:00:00Z": mirror.ReasonSafety,
+		"2026-10-23T18:00:00Z": mirror.ReasonSafety, // 40 min before a slot, 45 before kickoff
+		"2026-10-24T12:00:00Z": mirror.ReasonSafety,
+		"2026-10-24T18:00:00Z": mirror.ReasonSafety,
+	} {
+		if reasons[at] != want {
+			t.Errorf("%s: %q, want %q", at, reasons[at], want)
+		}
+	}
+	// None while matches are on (Friday 18:45-21:10, Saturday 13:45-16:10).
+	for _, at := range []string{"2026-10-23T21:00:00Z", "2026-10-24T15:00:00Z"} {
+		if r, ok := reasons[at]; ok {
+			t.Errorf("%s during matches: %s", at, r)
+		}
+	}
+	// Three FPL steps and 30 safety slots (8 + 8 + 7 + 7).
+	if len(got) != 33 {
+		t.Errorf("%d slots, want 33: %+v", len(got), got)
+	}
+	for _, s := range got {
+		if s.Reason != mirror.ReasonSafety && s.Gameweek != 9 {
+			t.Errorf("slot without its gameweek: %+v", s)
+		}
+		if s.Reason == mirror.ReasonSafety && mirror.Live(fx, s.At) {
+			t.Errorf("safety slot during matches: %+v", s)
+		}
+	}
+
+	// A safety slot within 30 minutes of an FPL step is not needed; an
+	// FPL step runs even while matches are on.
+	gws = []stats.Gameweek{{Number: 10, DeadlineAt: at("2026-10-30T12:05:00Z")}}
+	fx = []stats.Fixture{{ID: "fx5", Gameweek: 10, KickoffAt: kick("2026-10-30T12:10:00Z")}}
+	got = mirror.FollowTimes(gws, fx, at("2026-10-30T11:00:00Z"), at("2026-10-30T19:00:00Z"))
+	want := []mirror.FollowSlot{
+		{At: at("2026-10-30T12:15:00Z"), Reason: mirror.ReasonAfterDeadline, Gameweek: 10},
+		{At: at("2026-10-30T15:00:00Z"), Reason: mirror.ReasonSafety},
+		{At: at("2026-10-30T18:00:00Z"), Reason: mirror.ReasonSafety},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+	for i := range want {
+		if !got[i].At.Equal(want[i].At) || got[i].Reason != want[i].Reason || got[i].Gameweek != want[i].Gameweek {
+			t.Errorf("slot %d = %+v, want %+v", i, got[i], want[i])
+		}
+	}
+	if next := mirror.NextFollowSync(gws, fx, at("2026-10-30T12:20:00Z")); next == nil || !next.Equal(at("2026-10-30T15:00:00Z")) {
+		t.Errorf("next = %v", next)
+	}
+}
+
+// followArgs are the automatic re-syncs among the scheduled jobs.
+func followArgs(rec *recording) []mirror.FollowArgs {
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	var out []mirror.FollowArgs
+	for _, j := range rec.jobs {
+		if a, ok := j.(mirror.FollowArgs); ok {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// The planner schedules the slots of every league that follows FPL Draft,
+// once each, the same arguments from any process (so River's unique jobs
+// refuse a restarted planner's duplicates); a league played here, or
+// whose re-sync the operator turned off, gets none.
+func TestPlanFollow(t *testing.T) {
+	realEnvs(t, func(t *testing.T, e *env) {
+		owner, st, _ := importReal(t, e)
+		rec := &recording{}
+		e.svc.Sched = rec
+		n, err := e.svc.PlanFollow(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		jobs := followArgs(rec)
+		if n == 0 || n != len(jobs) {
+			t.Fatalf("scheduled %d, jobs %d", n, len(jobs))
+		}
+		reasons := map[string]bool{}
+		for _, a := range jobs {
+			if a.LeagueID != st.League.ID || a.Attempt != 0 || a.At.Before(e.now()) || a.At.After(e.now().Add(36*time.Hour)) {
+				t.Errorf("job = %+v", a)
+			}
+			reasons[a.Reason] = true
+		}
+		// Wednesday noon to Thursday midnight: GW7's trade deadline
+		// (Thursday 10:00) and safety re-syncs.
+		if !reasons[mirror.ReasonAfterTrades] || !reasons[mirror.ReasonSafety] {
+			t.Errorf("reasons = %v", reasons)
+		}
+		if again, _ := e.svc.PlanFollow(ctx); again != 0 {
+			t.Errorf("planned again: %d", again)
+		}
+		// A restarted process plans the same jobs, which River refuses.
+		rec2 := &recording{}
+		restarted := &mirror.Service{Source: e.src, Leagues: e.leagues, Stats: e.stats, Store: e.svc.Store, Sched: rec2, Now: e.now, Log: quiet()}
+		if _, err := restarted.PlanFollow(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(followArgs(rec2), jobs) {
+			t.Errorf("restarted planner = %+v, want %+v", followArgs(rec2), jobs)
+		}
+		off := &mirror.Service{Leagues: e.leagues, Stats: e.stats, Store: e.svc.Store, Sched: &recording{}, Now: e.now,
+			ResyncDisabled: []string{st.League.ID}}
+		if n, _ := off.PlanFollow(ctx); n != 0 {
+			t.Errorf("planned with re-sync turned off: %d", n)
+		}
+		playHere(t, e, owner, st.League.ID)
+		here := &mirror.Service{Leagues: e.leagues, Stats: e.stats, Store: e.svc.Store, Sched: &recording{}, Now: e.now}
+		if n, _ := here.PlanFollow(ctx); n != 0 {
+			t.Errorf("planned for a league played here: %d", n)
+		}
+	})
+}
+
+// An automatic re-sync is quiet: while FPL shows what the last re-sync
+// applied it only records that the league still matches (no notice, no
+// event, nothing written to the league); once FPL processes the pending
+// trade it applies it and announces that trade, once.
+func TestFollowIsQuietAndAnnouncesFPLMoves(t *testing.T) {
+	pendingEnvs(t, func(t *testing.T, e *env, stage *fplStage) {
+		_, st, _ := importReal(t, e)
+		lid := st.League.ID
+		if !st.League.FollowsFPL() {
+			t.Fatal("an import does not follow FPL Draft")
+		}
+		notes := &leaguetest.Notes{}
+		e.svc.Notify = notes
+		before := e.state(t, lid)
+
+		*e.clock = e.clock.Add(time.Hour)
+		res, err := e.svc.Follow(ctx, mirror.FollowArgs{LeagueID: lid, At: e.now(), Reason: mirror.ReasonSafety})
+		if err != nil || !res.Unchanged || res.Skipped {
+			t.Fatalf("unchanged follow = %+v %v", res, err)
+		}
+		if k := notes.Kinds(); len(k) != 0 {
+			t.Errorf("changes for an unchanged league: %v", k)
+		}
+		rec, _ := e.svc.Store.Sync(ctx, lid)
+		if rec == nil || !rec.LastSyncedAt.Equal(e.now()) || rec.Note != "" || rec.Pending != "" || rec.Fingerprint == "" {
+			t.Errorf("record after an unchanged follow = %+v", rec)
+		}
+		if after := e.state(t, lid); !slices.Equal(rosterKeys(before), rosterKeys(after)) || len(after.Trades) != len(before.Trades) {
+			t.Error("an unchanged follow changed the league")
+		}
+
+		// FPL processes the trade: applied, and announced.
+		stage.state = "p"
+		*e.clock = e.clock.Add(time.Hour)
+		if res, err = e.svc.Follow(ctx, mirror.FollowArgs{LeagueID: lid, At: e.now(), Reason: mirror.ReasonSafety}); err != nil || res.Unchanged {
+			t.Fatalf("follow after FPL processed = %+v %v", res, err)
+		}
+		tr := importedTrade(t, e, lid, pendingTrade)
+		if tr.Status != league.TradeProcessed {
+			t.Fatalf("trade = %+v", tr)
+		}
+		var trade, leagueChange int
+		for _, c := range notes.Changes {
+			switch {
+			case c.Kind == league.ChangeTrade && c.TradeID == tr.ID:
+				trade++
+			case c.Kind == league.ChangeLeague:
+				leagueChange++
+			}
+		}
+		if trade != 1 || leagueChange != 1 {
+			t.Errorf("changes = %+v", notes.Changes)
+		}
+		if rec, _ = e.svc.Store.Sync(ctx, lid); rec.Note != "" {
+			t.Errorf("an automatic re-sync that cancelled nothing left a notice: %q", rec.Note)
+		}
+		notes.Kinds()
+
+		// Again: nothing new.
+		*e.clock = e.clock.Add(time.Hour)
+		if res, err = e.svc.Follow(ctx, mirror.FollowArgs{LeagueID: lid, At: e.now(), Reason: mirror.ReasonSafety}); err != nil || !res.Unchanged {
+			t.Fatalf("follow again = %+v %v", res, err)
+		}
+		if k := notes.Kinds(); len(k) != 0 {
+			t.Errorf("changes the second time: %v", k)
+		}
+	})
+}
+
+// A waiver slot waits for FPL's run: until FPL's game status says the
+// gameweek's waivers ran (or a waiver transaction for it shows) it tries
+// again every 30 minutes, four times at most. FPL's waiver results reach
+// their managers as waiver_result notifications, once.
+func TestFollowWaiverSlotRetriesUntilFPLRanWaivers(t *testing.T) {
+	var ran, claimed atomic.Bool
+	var entry atomic.Int64
+	fsys := patchedFS{base: os.DirFS(realDir), patch: map[string]func([]byte) []byte{
+		"game.json": func(b []byte) []byte {
+			if ran.Load() {
+				return bytes.Replace(b, []byte(`"waivers_processed": false`), []byte(`"waivers_processed": true`), 1)
+			}
+			return b
+		},
+		"draft/league/90001/transactions.json": func(b []byte) []byte {
+			if !claimed.Load() {
+				return b
+			}
+			// A claim FPL denied in GW7's run (the player was taken):
+			// nobody moves.
+			x := fmt.Sprintf(`{"added": %q, "element_in": 229, "element_out": 356, "entry": %d, "event": 7, "id": 99000001, `+
+				`"index": 1, "kind": "w", "priority": 1, "result": "di"}`, realNow.Add(2*time.Hour).Format(time.RFC3339), entry.Load())
+			return bytes.Replace(b, []byte(`"transactions":[`), []byte(`"transactions":[`+x+`,`), 1)
+		},
+	}}
+	realEnvsFS(t, fsys, func(t *testing.T, e *env) {
+		ran.Store(false)
+		claimed.Store(false)
+		owner, st, _ := importReal(t, e)
+		lid := st.League.ID
+		mine, _ := st.League.TeamOf(owner)
+		entry.Store(mine.FPLEntryID)
+		rec := &recording{}
+		e.svc.Sched = rec
+		alerts := &sent{}
+		e.svc.Alert = alerts
+		slot := mirror.FollowArgs{LeagueID: lid, At: e.now(), Reason: mirror.ReasonAfterWaivers, Gameweek: 7}
+		res, err := e.svc.Follow(ctx, slot)
+		if err != nil || !res.WaitingWaivers {
+			t.Fatalf("follow before FPL's run = %+v %v", res, err)
+		}
+		want := mirror.FollowArgs{LeagueID: lid, At: slot.At.Add(30 * time.Minute), Reason: mirror.ReasonWaiverRetry, Gameweek: 7, Attempt: 1}
+		if got := followArgs(rec); len(got) != 1 || got[0] != want {
+			t.Fatalf("retries = %+v, want %+v", got, want)
+		}
+		// The last try schedules no more.
+		if _, err := e.svc.Follow(ctx, mirror.FollowArgs{LeagueID: lid, At: e.now(), Reason: mirror.ReasonWaiverRetry, Gameweek: 7, Attempt: 4}); err != nil {
+			t.Fatal(err)
+		}
+		if got := followArgs(rec); len(got) != 1 {
+			t.Errorf("retries after the last = %+v", got)
+		}
+
+		// FPL's status says the run happened.
+		ran.Store(true)
+		if res, err = e.svc.Follow(ctx, want); err != nil || res.WaitingWaivers {
+			t.Fatalf("follow after FPL's run = %+v %v", res, err)
+		}
+		// Or a waiver transaction for the gameweek shows it; its result
+		// reaches the manager.
+		ran.Store(false)
+		claimed.Store(true)
+		*e.clock = e.clock.Add(3 * time.Hour)
+		if res, err = e.svc.Follow(ctx, want); err != nil || res.WaitingWaivers || res.Unchanged {
+			t.Fatalf("follow with a waiver transaction = %+v %v", res, err)
+		}
+		if len(alerts.ns) != 1 || alerts.ns[0].UserID != owner || alerts.ns[0].Type != notifications.WaiverResult ||
+			alerts.ns[0].Title != "Waiver claim lost" {
+			t.Errorf("waiver notifications = %+v", alerts.ns)
+		}
+		*e.clock = e.clock.Add(time.Hour)
+		if _, err := e.svc.Follow(ctx, mirror.FollowArgs{LeagueID: lid, At: e.now(), Reason: mirror.ReasonSafety}); err != nil {
+			t.Fatal(err)
+		}
+		if len(alerts.ns) != 1 {
+			t.Errorf("notified again: %+v", alerts.ns)
+		}
+	})
+}
+
+// A failed automatic re-sync is recorded for the commissioner and retried
+// with backoff (5, then 10 minutes…); the league keeps its state. One that
+// works clears the failures. A re-sync or check already pending, a league
+// played here and a league whose re-sync the operator turned off are
+// skipped.
+func TestFollowFailuresRetryWithBackoff(t *testing.T) {
+	var down atomic.Bool
+	fsys := patchedFS{base: os.DirFS(realDir), patch: map[string]func([]byte) []byte{
+		"league/90001/details.json": func(b []byte) []byte {
+			if down.Load() {
+				return []byte("<html>maintenance</html>")
+			}
+			return b
+		},
+	}}
+	realEnvsFS(t, fsys, func(t *testing.T, e *env) {
+		down.Store(false)
+		owner, st, _ := importReal(t, e)
+		lid := st.League.ID
+		rec := &recording{}
+		e.svc.Sched = rec
+		down.Store(true)
+		*e.clock = e.clock.Add(20 * time.Minute) // between safety slots
+		for i, wait := range []time.Duration{5 * time.Minute, 10 * time.Minute} {
+			res, err := e.svc.Follow(ctx, mirror.FollowArgs{LeagueID: lid, At: e.now(), Reason: mirror.ReasonSafety})
+			if err != nil || res.Err == nil {
+				t.Fatalf("follow with FPL down = %+v %v", res, err)
+			}
+			r, _ := e.svc.Store.Sync(ctx, lid)
+			if r.Failures != i+1 || r.LastError == "" || r.Pending != "" || r.RetryAt == nil || !r.RetryAt.Equal(e.now().Add(wait)) {
+				t.Fatalf("record after failure %d = %+v", i+1, r)
+			}
+			jobs := followArgs(rec)
+			if last := jobs[len(jobs)-1]; last.Reason != mirror.ReasonRetry || !last.At.Equal(e.now().Add(wait)) || last.Attempt != i+1 {
+				t.Errorf("retry = %+v", last)
+			}
+			v, err := e.svc.View(ctx, owner, lid)
+			if err != nil || v.NextSyncAt == nil || !v.NextSyncAt.Equal(*r.RetryAt) {
+				t.Errorf("next sync shown = %v %v", v.NextSyncAt, err)
+			}
+		}
+		down.Store(false)
+		if res, err := e.svc.Follow(ctx, mirror.FollowArgs{LeagueID: lid, At: e.now(), Reason: mirror.ReasonRetry, Attempt: 2}); err != nil || res.Err != nil {
+			t.Fatalf("follow after FPL is back = %+v %v", res, err)
+		}
+		if r, _ := e.svc.Store.Sync(ctx, lid); r.Failures != 0 || r.LastError != "" || r.RetryAt != nil {
+			t.Errorf("record after it worked = %+v", r)
+		}
+
+		// Skipped: a check is pending; the operator turned re-syncs off; the
+		// league is played here.
+		if _, err := e.svc.RequestCheck(ctx, owner, lid); err != nil {
+			t.Fatal(err)
+		}
+		if res, _ := e.svc.Follow(ctx, mirror.FollowArgs{LeagueID: lid, At: e.now(), Reason: mirror.ReasonSafety}); !res.Skipped {
+			t.Errorf("follow while a check is pending = %+v", res)
+		}
+		if err := e.svc.Check(ctx, lid); err != nil {
+			t.Fatal(err)
+		}
+		e.svc.ResyncDisabled = []string{lid}
+		if res, _ := e.svc.Follow(ctx, mirror.FollowArgs{LeagueID: lid, At: e.now(), Reason: mirror.ReasonSafety}); !res.Skipped {
+			t.Errorf("follow with re-sync turned off = %+v", res)
+		}
+		e.svc.ResyncDisabled = nil
+		playHere(t, e, owner, lid)
+		if res, _ := e.svc.Follow(ctx, mirror.FollowArgs{LeagueID: lid, At: e.now(), Reason: mirror.ReasonSafety}); !res.Skipped {
+			t.Errorf("follow of a league played here = %+v", res)
+		}
+		if v, _ := e.svc.View(ctx, owner, lid); v.NextSyncAt != nil {
+			t.Errorf("next sync of a league played here = %v", v.NextSyncAt)
+		}
+	})
+}
+
+// Following again after moves were made here: the next automatic re-sync
+// applies FPL's state even though FPL shows the same, and its notice says
+// what it cancelled.
+func TestFollowAgainReplacesMovesMadeHere(t *testing.T) {
+	realEnvs(t, func(t *testing.T, e *env) {
+		owner, st, _ := importReal(t, e)
+		lid := st.League.ID
+		playHere(t, e, owner, lid)
+		w, err := league.SeasonWorld(ctx, e.stats)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mine, _ := st.League.TeamOf(owner)
+		roster, owned := st.Game.RosterAt(mine.ID, 7), st.Game.OwnerAt(7)
+		var add string
+		for id, p := range w.Players {
+			if _, taken := owned[id]; !taken && p.Position == w.Players[roster[3]].Position {
+				add = id
+				break
+			}
+		}
+		if _, _, err := waivers.New(e.leagues, e.stats, e.now, nil).CreateClaim(ctx, owner, lid, add, roster[3]); err != nil {
+			t.Fatal(err)
+		}
+		on := true
+		if _, err := league.NewService(e.leagues, e.now).Update(ctx, owner, lid, nil, league.SettingsInput{FollowFPL: &on}); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.svc.ForgetFingerprint(ctx, lid); err != nil {
+			t.Fatal(err)
+		}
+		*e.clock = e.clock.Add(time.Hour)
+		res, err := e.svc.Follow(ctx, mirror.FollowArgs{LeagueID: lid, At: e.now(), Reason: mirror.ReasonSafety})
+		if err != nil || res.Unchanged {
+			t.Fatalf("follow again = %+v %v", res, err)
+		}
+		after := e.state(t, lid)
+		for _, c := range after.Claims {
+			if c.Status == league.ClaimPending {
+				t.Errorf("claim still pending: %+v", c)
+			}
+		}
+		if r, _ := e.svc.Store.Sync(ctx, lid); r.Note != "Re-synced from FPL. 1 waiver claim was cancelled." {
+			t.Errorf("notice = %q", r.Note)
+		}
+		// No commissioner move: only the commissioner's own requests are.
+		es, _ := e.leagues.Audit(ctx, lid, 0, 10)
+		for _, en := range es {
+			if en.Action == league.AuditLeagueResynced {
+				t.Errorf("automatic re-sync logged as a commissioner move: %+v", en)
+			}
+		}
+	})
 }

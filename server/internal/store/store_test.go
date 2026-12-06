@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -326,6 +327,66 @@ func TestMigrationSwitchesDefaultTradeReview(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT (settings ->> 'teamCount')::int FROM league_settings
 	    WHERE league_id = 'lg_01k7m2xq8rfv3c9a4t6wbn5hd1' ORDER BY version DESC LIMIT 1`).Scan(&teams); err != nil || teams != 4 {
 		t.Errorf("teamCount after migration = %d, %v", teams, err)
+	}
+}
+
+// Migration 26 makes every imported FPL league follow FPL Draft (ADR
+// 0018), in a new settings version that keeps the rest of its settings;
+// native leagues, and an imported league already following, are left
+// alone. The sync record gains the automatic re-syncs' columns.
+func TestMigrationFollowsFPLDraft(t *testing.T) {
+	pool, url := storetest.NewWithURL(t)
+	ctx := context.Background()
+	if err := store.MigrateDown(ctx, url, 25); err != nil {
+		t.Fatal(err)
+	}
+	mustExec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+	mustExec(`INSERT INTO seasons (id) VALUES ('2026-27')`)
+	type want struct {
+		follow   bool
+		versions int
+	}
+	leagues := map[string]struct {
+		source, settings string
+		want             want
+	}{
+		"lg_01k7m2xq8rfv3c9a4t6wbn5hd1": {"fpl_import", `{"teamCount": 12, "tradeReview": "commissioner", "reviewHours": 24}`, want{true, 2}},
+		"lg_01k7m2xq8rfv3c9a4t6wbn5hd2": {"fpl_import", `{"teamCount": 8, "tradeReview": "league_vote", "followFpl": true}`, want{true, 1}},
+		"lg_01k7m2xq8rfv3c9a4t6wbn5hd3": {"native", `{"teamCount": 4, "tradeReview": "league_vote"}`, want{false, 1}},
+	}
+	for id, l := range leagues {
+		mustExec(`INSERT INTO leagues (id, name, season, status, source) VALUES ($1, 'L', '2026-27', 'in_season', $2)`, id, l.source)
+		mustExec(`INSERT INTO league_settings (league_id, version, settings) VALUES ($1, 1, $2)`, id, l.settings)
+	}
+	mustExec(`INSERT INTO mirror_sync (league_id, last_synced_at, note) VALUES ('lg_01k7m2xq8rfv3c9a4t6wbn5hd1', now(), 'Re-synced from FPL.')`)
+	if err := store.Migrate(ctx, url); err != nil {
+		t.Fatal(err)
+	}
+	for id, l := range leagues {
+		var got want
+		var review string
+		if err := pool.QueryRow(ctx, `SELECT coalesce((settings ->> 'followFpl')::boolean, false), settings ->> 'tradeReview',
+		      (SELECT count(*) FROM league_settings WHERE league_id = $1)
+		    FROM league_settings WHERE league_id = $1 ORDER BY version DESC LIMIT 1`, id).Scan(&got.follow, &review, &got.versions); err != nil {
+			t.Fatal(err)
+		}
+		if got != l.want || review == "" {
+			t.Errorf("%s %s: %+v (review %q), want %+v", l.source, l.settings, got, review, l.want)
+		}
+	}
+	var (
+		fingerprint *string
+		failures    int
+		retry       *time.Time
+	)
+	if err := pool.QueryRow(ctx, `SELECT fingerprint, failures, retry_at FROM mirror_sync WHERE league_id = 'lg_01k7m2xq8rfv3c9a4t6wbn5hd1'`).
+		Scan(&fingerprint, &failures, &retry); err != nil || fingerprint != nil || failures != 0 || retry != nil {
+		t.Errorf("sync record = %v %d %v %v", fingerprint, failures, retry, err)
 	}
 }
 

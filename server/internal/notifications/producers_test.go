@@ -210,6 +210,13 @@ func TestDeadlineEvents(t *testing.T) {
 	if got := at(deadline); got != nil {
 		t.Errorf("at the deadline (next gameweek unknown): %v", got)
 	}
+	// A league that follows FPL Draft makes its moves there: no reminders
+	// to act here (docs/adr/0018).
+	l.Source, l.Settings.FollowFPL = league.SourceFPL, true
+	if got := at(deadline.Add(-30 * time.Minute)); got != nil {
+		t.Errorf("following FPL Draft: %v", got)
+	}
+	l.Source, l.Settings.FollowFPL = "", false
 	// A pre-draft league hears about its draft.
 	starts := time.Date(2026, 8, 20, 19, 0, 0, 0, time.UTC)
 	pre := &league.League{ID: league1, Status: league.StatusPreDraft, Teams: l.Teams,
@@ -241,5 +248,30 @@ func TestNewsChangesNotifyOwnerAndOpponentOnce(t *testing.T) {
 	}
 	if again := sendAll(t, n, NewsEvents(l, g, 8, changed)); len(again) != 0 {
 		t.Fatalf("same news twice: %v", who(again))
+	}
+}
+
+// FPL Draft's waiver results, brought in by a re-sync of a league that
+// follows it, reach each team's manager once (docs/adr/0018).
+func TestWaiverTxnEvents(t *testing.T) {
+	l := fourTeams()
+	name := func(id string) string { return map[string]string{"p1": "Ayo", "p2": "Bram", "p3": "Cato"}[id] }
+	txns := []league.Txn{
+		{ID: "txn_1", Kind: league.TxnWaiver, TeamID: "tmA", PlayerIn: "p1", PlayerOut: "p2", Approved: true},
+		{ID: "txn_2", Kind: league.TxnWaiver, TeamID: "tmB", PlayerIn: "p1", PlayerOut: "p3", Reason: league.ClaimInUnavailable},
+		{ID: "txn_3", Kind: league.TxnFreeAgent, TeamID: "tmC", PlayerIn: "p3", Approved: true},
+		{ID: "txn_4", Kind: league.TxnWaiver, TeamID: "tmD", PlayerIn: "p2", Approved: true}, // no manager
+	}
+	ns := WaiverTxnEvents(l, txns, name)
+	if len(ns) != 2 {
+		t.Fatalf("notifications = %+v", ns)
+	}
+	if n := ns[0]; n.UserID != "uA" || n.Type != WaiverResult || n.Title != "Waiver claim won" ||
+		n.Body != "You got Ayo and dropped Bram." || n.Key != "txn:txn_1" {
+		t.Errorf("won = %+v", n)
+	}
+	if n := ns[1]; n.UserID != "uB" || n.Title != "Waiver claim lost" ||
+		n.Body != "You missed out on Ayo: the player was already taken." || n.Key != "txn:txn_2" {
+		t.Errorf("lost = %+v", n)
 	}
 }

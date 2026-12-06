@@ -161,14 +161,22 @@ test('a signed-out friend claims a seat with its link and a name, no email', asy
   expect(again.status()).toBe(409);
 });
 
-test('the imported league is playable, and a re-sync puts FPL’s state back', async ({
+test('once it stops following FPL Draft the league is playable, and a re-sync puts FPL’s state back', async ({
   page,
   request,
 }) => {
   test.setTimeout(90_000);
-  const res = await request.patch(`${API}/v1/leagues/${leagueId}`, {
+  // An imported league follows FPL Draft (docs/adr/0018): FPL owns its name.
+  const refused = await request.patch(`${API}/v1/leagues/${leagueId}`, {
     headers: { Authorization: `Bearer ${token(IMPORTER)}` },
     data: { name: 'Renamed Here' },
+  });
+  expect(refused.status()).toBe(409);
+  expect((await refused.json()).type).toMatch(/league-follows-fpl$/);
+  // The commissioner stops following and renames it in one request.
+  const res = await request.patch(`${API}/v1/leagues/${leagueId}`, {
+    headers: { Authorization: `Bearer ${token(IMPORTER)}` },
+    data: { name: 'Renamed Here', settings: { followFpl: false } },
   });
   expect(res.status()).toBe(200);
 
