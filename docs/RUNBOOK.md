@@ -438,10 +438,19 @@ failed` at warn. Only a code classic's bootstrap does not list counts as
 - By hand: `npm run admin -- fetch-history` (new players and a new
   season only) or `npm run admin -- fetch-history -all` (every player).
   `POLLER_SOURCE=demo` reads the demo world instead of FPL.
-- Backfill (every player refetched, including codes recorded with no
-  seasons): `-all` refetches every code saved before now, whatever
-  `player_history_fetches` says. In production, after deploying the API
-  image that has the fix:
+- After FPL's relaunch only: the yearly batch waits (counted `held`)
+  until the first gameweek deadline of both Draft's and classic's
+  bootstrap is in the new season. They do not always relaunch on the same
+  day, and classic's `history_past` lacks the season just finished until
+  classic relaunches.
+- Backfill: migration 00027 forgets the fetches recorded with no seasons
+  (from when history was read from Draft), so after deploying it the
+  API's `fetch_history` job (on start, then hourly) fetches those players
+  again by itself; nothing needs running by hand. Check
+  `SELECT count(DISTINCT code) FROM player_seasons;` afterwards (via
+  `deploy/deploy.sh psql`). Optional, to refetch every player at once
+  (`-all` refetches every code saved before now, whatever
+  `player_history_fetches` says):
 
   ```bash
   cd ~/myfantasyprem
@@ -449,10 +458,9 @@ failed` at warn. Only a code classic's bootstrap does not list counts as
   ```
 
   It prints `History: N players fetched, 0 already current, M with none
-upstream, F failed.` (about 6 minutes for 700 players). Check
-  `SELECT count(DISTINCT code) FROM player_seasons;` afterwards (via
-  `deploy/deploy.sh psql`); rerun it if `failed` is not 0. Without `-all`,
-  codes already recorded this season are skipped until 1 July.
+upstream, F failed.` (about 6 minutes for 700 players); rerun it if
+  `failed` is not 0. Without `-all`, codes already recorded this season
+  are skipped until 1 July.
 
 - A stat FPL did not track in a season is NULL, never 0 (see
   `server/internal/provider/fpl/history.go` for the first seasons).

@@ -72,9 +72,9 @@ func TestMigrationsRoundTripAndConstraints(t *testing.T) {
 
 	// ADR 0006: a NULL season does not let the same external id map twice.
 	mustExec(`INSERT INTO player_external_id (player_id, provider, external_id, match_method, confidence)
-	          VALUES ('plr_01k7m2xq8v00000000000000a1', 'fpl', '223094', 'exact_key', 1)`)
+	          VALUES ('plr_01k7m2xq8v00000000000000a1', 'fpl', '9000068', 'exact_key', 1)`)
 	_, err = pool.Exec(ctx, `INSERT INTO player_external_id (player_id, provider, external_id, match_method, confidence)
-	          VALUES ('plr_01k7m2xq8v00000000000000a1', 'fpl', '223094', 'exact_key', 1)`)
+	          VALUES ('plr_01k7m2xq8v00000000000000a1', 'fpl', '9000068', 'exact_key', 1)`)
 	if !store.IsUniqueViolation(err) {
 		t.Fatalf("duplicate external id: err = %v, want unique violation", err)
 	}
@@ -330,3 +330,46 @@ func TestMigrationSwitchesDefaultTradeReview(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// Migration 27 forgets history fetches that saved no seasons (FPL Draft
+// has no history_past), so the job fetches those players again; a fetch
+// with seasons is kept. Down changes nothing.
+func TestMigrationForgetsEmptyHistoryFetches(t *testing.T) {
+	pool, url := storetest.NewWithURL(t)
+	ctx := context.Background()
+	if err := store.MigrateDown(ctx, url, 25); err != nil {
+		t.Fatal(err)
+	}
+	mustExec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+	mustExec(`INSERT INTO player_history_fetches (code, fetched_at) VALUES ('154561', now()), ('56979', now()), ('9000068', now())`)
+	mustExec(`INSERT INTO player_seasons (code, season, total_points, fetched_at) VALUES ('154561', '2025/26', 162, now())`)
+	fetched := func() string {
+		t.Helper()
+		var codes []string
+		if err := pool.QueryRow(ctx, `SELECT coalesce(array_agg(code ORDER BY code), '{}') FROM player_history_fetches`).Scan(&codes); err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(codes, ",")
+	}
+	if err := store.Migrate(ctx, url); err != nil {
+		t.Fatal(err)
+	}
+	if got := fetched(); got != "154561" {
+		t.Fatalf("fetches after migration: %s, want 154561", got)
+	}
+	var seasons int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM player_seasons`).Scan(&seasons); err != nil || seasons != 1 {
+		t.Fatalf("player_seasons rows %d, %v", seasons, err)
+	}
+	if err := store.MigrateDown(ctx, url, 25); err != nil {
+		t.Fatal(err)
+	}
+	if got := fetched(); got != "154561" {
+		t.Fatalf("fetches after down: %s, want 154561", got)
+	}
+}
