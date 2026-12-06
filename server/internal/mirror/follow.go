@@ -313,9 +313,10 @@ type FollowResult struct {
 // and, when they are what the last re-sync applied, records that the
 // league still matches FPL; otherwise it re-syncs the league as the
 // commissioner's re-sync does. A waiver slot that finds FPL's run not done
-// yet tries again later; a failure is recorded for the commissioner and
-// retried with backoff. Only a shutdown is returned as an error (River
-// runs the job again).
+// yet tries again later; a failure (a timeout included) is recorded for
+// the commissioner and retried with backoff. Only a shutdown, or an error
+// recording a failure, is returned as an error (River runs the job again,
+// a few times: followMaxAttempts).
 func (s *Service) Follow(ctx context.Context, a FollowArgs) (FollowResult, error) {
 	l, err := s.following(ctx, a.LeagueID)
 	if err != nil || l == nil {
@@ -347,11 +348,16 @@ func (s *Service) Follow(ctx context.Context, a FollowArgs) (FollowResult, error
 		return FollowResult{Skipped: true}, s.release(ctx, l.ID, now)
 	}
 	if err != nil {
-		if ctx.Err() != nil {
+		if errors.Is(ctx.Err(), context.Canceled) {
 			// Shutting down: give the pending mark back so River's retry
 			// of this job can take it.
 			_ = s.release(context.WithoutCancel(ctx), l.ID, now)
 			return res, ctx.Err()
+		}
+		if ctx.Err() != nil {
+			// The job's time ran out (FPL slow): a failure like any other,
+			// recorded and retried with backoff, not River's 25 attempts.
+			ctx = context.WithoutCancel(ctx)
 		}
 		res.Err = err
 		if ferr := s.failed(ctx, l.ID, a, err); ferr != nil {

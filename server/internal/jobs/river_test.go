@@ -165,4 +165,12 @@ func TestRiverFollowSlotsAreUnique(t *testing.T) {
 	if planned == 0 || count() != planned {
 		t.Errorf("%d follow jobs for %d slots", count(), planned)
 	}
+	// River runs one again only after a shutdown: a few times, not 25.
+	var most int
+	if err := pool.QueryRow(e.Ctx, `SELECT max(max_attempts) FROM river_job WHERE kind = 'fpl_follow_sync'`).Scan(&most); err != nil {
+		t.Fatal(err)
+	}
+	if most != followMaxAttempts {
+		t.Errorf("max attempts = %d, want %d", most, followMaxAttempts)
+	}
 }

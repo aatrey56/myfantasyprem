@@ -59,6 +59,9 @@ func (w *runWorker[T]) Timeout(job *river.Job[T]) time.Duration {
 	return 2 * time.Minute
 }
 
+// followMaxAttempts caps River's runs of one automatic re-sync job.
+const followMaxAttempts = 3
+
 // NewRiver returns River jobs on pool, running runner's work. Call Start.
 func NewRiver(pool *pgxpool.Pool, runner *Runner, cfg RiverConfig, log *slog.Logger) (*River, error) {
 	if cfg.TickEvery <= 0 {
@@ -141,6 +144,12 @@ func (r *River) ScheduleTx(ctx context.Context, tx any, args league.JobArgs, at 
 		return errors.New("jobs: arguments are not River job arguments")
 	}
 	opts := &river.InsertOpts{ScheduledAt: at, UniqueOpts: river.UniqueOpts{ByArgs: true}}
+	if ra.Kind() == (mirror.FollowArgs{}).Kind() {
+		// An automatic re-sync retries its own failures with backoff
+		// (mirror.Service.Follow); River runs it again only after a
+		// shutdown or an error recording one.
+		opts.MaxAttempts = followMaxAttempts
+	}
 	var err error
 	if ptx, ok := tx.(pgx.Tx); ok {
 		_, err = r.client.InsertTx(ctx, ptx, ra, opts)

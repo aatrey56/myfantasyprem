@@ -973,3 +973,29 @@ func TestFollowAnnouncesAfterAFailedRetry(t *testing.T) {
 		}
 	})
 }
+
+// A follow job whose time runs out (FPL slow) fails like any other: the
+// failure is recorded and retried with backoff, and River is not asked to
+// run it again (only a shutdown is).
+func TestFollowTimeoutIsAFailure(t *testing.T) {
+	realEnvs(t, func(t *testing.T, e *env) {
+		_, st, _ := importReal(t, e)
+		lid := st.League.ID
+		e.svc.Sched = &recording{}
+		if err := e.svc.ForgetFingerprint(ctx, lid); err != nil {
+			t.Fatal(err)
+		}
+		// The deadline passes mid-run, once it has taken the league.
+		jctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		e.svc.Backfill = hookBackfill{fn: func() { <-jctx.Done() }}
+		*e.clock = e.clock.Add(20 * time.Minute)
+		res, err := e.svc.Follow(jctx, mirror.FollowArgs{LeagueID: lid, At: e.now(), Reason: mirror.ReasonSafety})
+		if err != nil || res.Err == nil {
+			t.Fatalf("follow that timed out = %+v %v", res, err)
+		}
+		if r, _ := e.svc.Store.Sync(ctx, lid); r.Failures != 1 || r.RetryAt == nil || r.Pending != "" {
+			t.Errorf("record = %+v", r)
+		}
+	})
+}
