@@ -596,8 +596,9 @@ func (s *Service) ForgetFingerprintTx(ctx context.Context, tx league.Tx, leagueI
 // fingerprint summarises FPL's league as a re-sync reads it: the league
 // endpoints (without the match scores and standings, which only the
 // verification reads and which move with every live point), the gameweeks
-// whose picks it reads and whether the last of them is finished (FPL
-// reorders a finished gameweek's picks for its auto-subs). With picks, it
+// whose picks it reads and which of them are not finished yet (FPL
+// reorders a gameweek's picks for its auto-subs when it finishes, the
+// newest one or an older one finishing late). With picks, it
 // is "" when a seat's picks of one of those gameweeks were missing (not
 // public yet), so the next re-sync reads them again.
 func fingerprint(snap *Snapshot, w *league.World, now time.Time, picks bool) string {
@@ -617,10 +618,12 @@ func fingerprint(snap *Snapshot, w *league.World, now time.Time, picks bool) str
 	for i, m := range snap.Details.Matches {
 		d.Matches[i] = provider.LeagueMatch{Gameweek: m.Gameweek, HomeEntry: m.HomeEntry, AwayEntry: m.AwayEntry}
 	}
-	last, finished := 0, false
-	if len(gws) > 0 {
-		last = gws[len(gws)-1]
-		finished = w.Gameweeks[last].Finished
+	last, unfinished := 0, []int{}
+	for _, gw := range gws {
+		last = gw
+		if !w.Gameweeks[gw].Finished {
+			unfinished = append(unfinished, gw)
+		}
 	}
 	b, err := json.Marshal(struct {
 		Details      provider.LeagueDetails
@@ -629,8 +632,8 @@ func fingerprint(snap *Snapshot, w *league.World, now time.Time, picks bool) str
 		Transactions []provider.Transaction
 		Trades       []provider.Trade
 		Last         int
-		Finished     bool
-	}{d, snap.Status, snap.Choices, snap.Transactions, snap.Trades, last, finished})
+		Unfinished   []int
+	}{d, snap.Status, snap.Choices, snap.Transactions, snap.Trades, last, unfinished})
 	if err != nil {
 		return ""
 	}

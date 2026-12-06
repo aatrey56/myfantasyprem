@@ -869,3 +869,27 @@ func TestFollowFingerprintsTheWorldThePicksWereReadIn(t *testing.T) {
 		}
 	})
 }
+
+// Every gameweek whose picks can still change counts: an older one that
+// finishes late (FPL reorders its picks) is fetched again, even while a
+// newer one is still on.
+func TestFollowFingerprintsEveryUnfinishedGameweek(t *testing.T) {
+	realEnvs(t, func(t *testing.T, e *env) {
+		_, st, _ := importReal(t, e)
+		lid := st.League.ID
+		if err := e.svc.ForgetFingerprint(ctx, lid); err != nil {
+			t.Fatal(err)
+		}
+		u := &unfinished{Repo: e.stats, gws: map[int]bool{realGameweeks - 1: true, realGameweeks: true}}
+		e.svc.Stats = u
+		*e.clock = e.clock.Add(time.Hour)
+		a := mirror.FollowArgs{LeagueID: lid, At: e.now(), Reason: mirror.ReasonSafety}
+		if res, err := e.svc.Follow(ctx, a); err != nil || res.Err != nil || res.Unchanged {
+			t.Fatalf("follow = %+v %v", res, err)
+		}
+		delete(u.gws, realGameweeks-1)
+		if res, err := e.svc.Follow(ctx, a); err != nil || res.Unchanged {
+			t.Errorf("follow after GW%d finished = %+v %v, want its picks read again", realGameweeks-1, res, err)
+		}
+	})
+}

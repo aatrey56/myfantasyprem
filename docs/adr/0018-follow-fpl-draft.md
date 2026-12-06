@@ -121,8 +121,10 @@ Each job (`mirror.Service.Follow`):
    the league details without match scores and standings (only the
    verification reads those, and they move with every live point),
    element status, draft choices, transactions and trades, the last
-   gameweek whose picks are read and whether it is finished (FPL reorders a
-   finished gameweek's picks). Unchanged: it only records that the league
+   gameweek whose picks are read and which of those gameweeks are not
+   finished yet (FPL reorders a gameweek's picks when it finishes, an
+   older one finishing late included), all as the picks were read (not
+   the world reloaded for the verification). Unchanged: it only records that the league
    still matches FPL (`lastSyncedAt` = now) and writes nothing else — about
    5 requests. Changed: it fetches the picks and re-syncs exactly as the
    commissioner's re-sync does (`refresh`: reset, apply, rescore, verify),
