@@ -191,7 +191,7 @@ func run(ctx context.Context, getenv func(string) string, logOut io.Writer, read
 		Source: fpl.New(fpl.Options{BaseURL: cfg.FPLBaseURL, UserAgent: cfg.FPLUserAgent,
 			Logger: logger.With("component", "mirror-fpl")}),
 		Leagues: opts.Leagues, Stats: opts.Stats, Store: mirrors, Log: logger.With("component", "mirror"),
-		ShadowUntil: cfg.FPLShadowUntil,
+		ShadowUntil: cfg.FPLShadowUntil, ResyncDisabled: cfg.ResyncDisabledLeagues,
 	}
 	opts.Mirror = mir
 	if opts.Assets, err = newAssets(cfg, opts.Stats, logger); err != nil {

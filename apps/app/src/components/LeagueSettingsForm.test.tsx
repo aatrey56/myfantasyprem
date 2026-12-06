@@ -138,3 +138,42 @@ describe('LeagueSettingsForm veto threshold', () => {
     expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ vetoThreshold: 0.5 }));
   });
 });
+
+describe('LeagueSettingsForm following FPL Draft (ADR 0018)', () => {
+  it('says FPL Draft reviews the trades and sets the waiver order, with no controls', async () => {
+    await render(
+      <LeagueSettingsForm
+        value={{ ...DEFAULT_SETTINGS, review: 'league_vote' }}
+        onChange={() => undefined}
+        locked
+        followsFpl
+        waiverNote="Applies from the next waiver run."
+      />,
+    );
+    expect(screen.getByTestId('trade-review-fpl')).toHaveTextContent(
+      "FPL Draft reviews this league's trades.",
+    );
+    for (const id of ['trade-review', 'trade-review-hint', 'review-hours', 'veto-threshold'])
+      expect(screen.queryByTestId(id)).toBeNull();
+    expect(screen.queryByTestId('waiver-order')).toBeNull();
+    expect(screen.getByTestId('waiver-order-value')).toHaveTextContent('Reverse standings');
+    expect(screen.getByTestId('waiver-order-fpl')).toHaveTextContent('Set in FPL Draft');
+    expect(screen.queryByTestId('waiver-order-effect')).toBeNull();
+    expect(screen.getByTestId('settings-locked')).not.toHaveTextContent(/can still change/);
+  });
+
+  it('reads the same for a member', async () => {
+    await render(
+      <LeagueSettingsForm
+        value={DEFAULT_SETTINGS}
+        onChange={() => undefined}
+        locked
+        readOnly
+        followsFpl
+      />,
+    );
+    expect(screen.getByTestId('trade-review-fpl')).toBeOnTheScreen();
+    expect(screen.queryByTestId('review-summary')).toBeNull();
+    expect(screen.getByTestId('waiver-order-fpl')).toBeOnTheScreen();
+  });
+});

@@ -174,6 +174,7 @@ func leagueSettings(st league.Settings) LeagueSettings {
 		},
 		StartGameweek: st.StartGameweek,
 		EndGameweek:   st.EndGameweek,
+		FollowFpl:     st.FollowFPL,
 	}
 }
 
@@ -243,6 +244,7 @@ func settingsInput(ctx context.Context, in *LeagueSettingsInput, path ...string)
 		o := string(*wv.Order)
 		out.WaiverOrder = &o
 	}
+	out.FollowFPL = in.FollowFpl
 	return out
 }
 

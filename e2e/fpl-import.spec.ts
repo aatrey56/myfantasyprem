@@ -3,10 +3,12 @@ import { expect, test, type Page } from './fixtures';
 import { signIn } from './helpers';
 
 // An FPL Draft league imported (ADR 0012), on the mocks
-// (apps/app/src/mocks/imported.ts): import it, see the status, share a claim
-// link, claim a team as someone else, play it like any league (sign, waivers,
-// trades), see a trade pending on FPL, and, as commissioner, re-sync it from
-// FPL or check it against FPL.
+// (apps/app/src/mocks/imported.ts): import it (it then follows FPL Draft,
+// ADR 0018; e2e/follow-fpl.spec.ts covers that mode), see the status, share
+// a claim link, claim a team as someone else, play a league that does not
+// follow FPL Draft like any league (sign, waivers, trades), see a trade
+// pending on FPL, and, as commissioner, re-sync it from FPL or check it
+// against FPL.
 const IMPORTED = '/leagues/lg_01k7m2xq8rfv3c9a4t6wbn5hd5';
 const IMPORTED_NAME = 'Thursday Night Draft';
 const MISMATCH = '/leagues/lg_01k7m2xq8rfv3c9a4t6wbn5hd6';
@@ -22,7 +24,7 @@ const visible = (page: Page, testId: string) =>
 test.describe('signed in', () => {
   test.beforeEach(async ({ page }) => signIn(page));
 
-  test('import a league: preview, pick my team, progress, the league opens playable', async ({
+  test('import a league: preview, pick my team, progress, the league opens following FPL Draft', async ({
     page,
   }) => {
     await page.goto('/import');
@@ -35,7 +37,9 @@ test.describe('signed in', () => {
     await page.getByTestId('import-button').click();
     await expect(page.getByTestId('import-status')).toBeVisible();
     await expect(page).toHaveURL(new RegExp(`${IMPORTED}$`), { timeout: 10_000 });
-    // The FPL status lives in settings only, never on the league's tabs.
+    // A freshly imported league follows FPL Draft (ADR 0018): Status says
+    // when it last synced; the check against FPL lives in settings only.
+    await expect(visible(page, 'follow-fpl-status')).toContainText('Last synced from FPL Draft');
     await expect(page.getByText(/Imported from FPL|Matches FPL/)).toHaveCount(0);
   });
 

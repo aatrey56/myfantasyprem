@@ -12,6 +12,7 @@ import { QueryStatus } from '../QueryStatus';
 import { SectionHeader } from '../SectionHeader';
 import { ConfirmDialog } from '../Sheet';
 import { SkeletonRows } from '../Skeleton';
+import { FollowFplSetting } from './FollowFplSetting';
 import { TextField } from '../TextField';
 import { useToast } from '../Toast';
 import {
@@ -43,45 +44,56 @@ import { useTheme } from '@/theme';
 type Sync = Schemas['LeagueSync'];
 
 /**
- * League settings for an imported league (ADR 0012): where FPL's state
- * stands, then for the commissioner the re-sync, the check against FPL and
- * the claim links.
+ * League settings for an imported league (ADR 0012): whether it follows
+ * FPL Draft (ADR 0018), where FPL's state stands, then for the
+ * commissioner the re-sync, the check against FPL and the claim links.
  */
 export function ImportedLeagueSections({
   leagueId,
   leagueName,
   isCommissioner,
   myTeamId = null,
+  following = false,
 }: {
   leagueId: string;
   leagueName: string;
   isCommissioner: boolean;
   /** The viewer's team, which needs no sign-in link. */
   myTeamId?: string | null;
+  /** The league follows FPL Draft: moves are made there, syncs run by themselves. */
+  following?: boolean;
 }) {
   const sync = useLeagueSync(leagueId);
   return (
-    <QueryStatus
-      query={sync}
-      loading={
-        <Card flush>
-          <SkeletonRows count={3} />
-        </Card>
-      }
-    >
-      {({ data }) => (
-        <>
-          <SectionHeader title="Imported from FPL Draft" />
-          <SyncPanel leagueId={leagueId} sync={data} isCommissioner={isCommissioner} />
-          {isCommissioner ? (
-            <>
-              <SectionHeader title="Claim links" />
-              <ClaimLinks leagueId={leagueId} leagueName={leagueName} myTeamId={myTeamId} />
-            </>
-          ) : null}
-        </>
-      )}
-    </QueryStatus>
+    <>
+      <SectionHeader title="Imported from FPL Draft" />
+      <FollowFplSetting leagueId={leagueId} following={following} isCommissioner={isCommissioner} />
+      <QueryStatus
+        query={sync}
+        loading={
+          <Card flush>
+            <SkeletonRows count={3} />
+          </Card>
+        }
+      >
+        {({ data }) => (
+          <>
+            <SyncPanel
+              leagueId={leagueId}
+              sync={data}
+              isCommissioner={isCommissioner}
+              following={following}
+            />
+            {isCommissioner ? (
+              <>
+                <SectionHeader title="Claim links" />
+                <ClaimLinks leagueId={leagueId} leagueName={leagueName} myTeamId={myTeamId} />
+              </>
+            ) : null}
+          </>
+        )}
+      </QueryStatus>
+    </>
   );
 }
 
@@ -89,10 +101,12 @@ function SyncPanel({
   leagueId,
   sync,
   isCommissioner,
+  following,
 }: {
   leagueId: string;
   sync: Sync;
   isCommissioner: boolean;
+  following: boolean;
 }) {
   const { spacing, colors } = useTheme();
   const toast = useToast();
@@ -107,9 +121,13 @@ function SyncPanel({
     <Card style={{ gap: spacing.md }} testID="sync-panel">
       <AppText weight="semibold">{syncLine(sync)}</AppText>
       <AppText variant="meta" muted>
-        This league is played here like any other. Nothing syncs by itself.
+        {following
+          ? 'This league follows FPL Draft: moves made there sync here automatically.'
+          : 'This league is played here like any other. Nothing syncs by itself.'}
         {isCommissioner
-          ? ' You can re-sync it from FPL whenever you want to start again from there.'
+          ? following
+            ? ' You can also re-sync it from FPL by hand.'
+            : ' You can re-sync it from FPL whenever you want to start again from there.'
           : ''}
       </AppText>
       {pending ? (

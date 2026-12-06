@@ -194,6 +194,34 @@ func TestLeagueStatusOnTheDemoWorld(t *testing.T) {
 	})
 }
 
+// A league that follows FPL Draft (ADR 0018) shows no attention items: its
+// lineups and claims are made there, and the lineup we hold for the next
+// gameweek is FPL's last locked one.
+func TestLeagueStatusFollowingFPLHasNoAttention(t *testing.T) {
+	eachDemo(t, func(t *testing.T, f demoFixture) {
+		f.clock.t = beforeGW8
+		ctx := context.Background()
+		err := f.srv.leagues.Repo().Tx(ctx, func(tx league.Tx) error {
+			l, err := tx.Load(ctx, f.league)
+			if err != nil {
+				return err
+			}
+			l.Source, l.FPLLeagueID, l.Settings.FollowFPL = league.SourceFPL, 90001, true
+			return tx.Save(ctx, l)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var res LeagueStatusPageResponse
+		if rec := f.get(t, f.token, "/v1/leagues/"+f.league+"/status", &res); rec.Code != 200 {
+			t.Fatalf("status = %d %s", rec.Code, rec.Body)
+		}
+		if len(res.Data.Attention) != 0 {
+			t.Errorf("attention while following = %s", mustJSON(t, res.Data.Attention))
+		}
+	})
+}
+
 // rankChange is each manager's move in the table with gameweek 6, the
 // last completed one, worked out here from the matchups (win 3, draw 1,
 // then points for).

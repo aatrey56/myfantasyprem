@@ -258,9 +258,9 @@ func (s *Server) PreviewImport(ctx context.Context, req PreviewImportRequestObje
 // syncBody renders an imported league's FPL status.
 func (s *Server) syncBody(ctx context.Context, v *mirror.View) (LeagueSync, error) {
 	l := v.League
-	out := LeagueSync{FplLeagueId: l.FPLLeagueID}
+	out := LeagueSync{FplLeagueId: l.FPLLeagueID, NextSyncAt: v.NextSyncAt}
 	if r := v.Record; r != nil {
-		out.LastSyncedAt, out.LastAttemptAt = r.LastSyncedAt, r.LastAttemptAt
+		out.LastSyncedAt, out.LastAttemptAt, out.AutoSyncFailures = r.LastSyncedAt, r.LastAttemptAt, r.Failures
 		if r.Pending != "" && r.RequestedAt != nil {
 			out.Pending = &SyncPending{Kind: SyncJobKind(r.Pending), RequestedAt: *r.RequestedAt}
 		}

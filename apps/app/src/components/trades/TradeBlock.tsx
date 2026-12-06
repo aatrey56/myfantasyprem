@@ -15,6 +15,7 @@ import { QueryStatus } from '../QueryStatus';
 import { PlayerAvatar } from '../RosterRow';
 import { SectionHeader } from '../SectionHeader';
 import { useToast } from '../Toast';
+import { useFollowsFpl } from '@/api/hooks';
 import { useSetTradeBlock, useTradeBlock } from '@/api/trade-block-hooks';
 import { describeError } from '@/lib/errors';
 import { formatAgo } from '@/lib/time';
@@ -41,6 +42,8 @@ export function TradeBlockCarousel({
   const { spacing } = useTheme();
   const router = useRouter();
   const block = useTradeBlock(leagueId);
+  // A league that follows FPL Draft trades there (ADR 0018): the cards only show who is on offer.
+  const following = useFollowsFpl(leagueId);
   const entries = carouselEntries(block.data?.data ?? [], myTeamId);
   if (!block.data) return null;
   return (
@@ -69,7 +72,7 @@ export function TradeBlockCarousel({
             <BlockCard
               key={e.player.id}
               entry={e}
-              onPress={() => router.push(tradeHref(leagueId, e) as Href)}
+              onPress={following ? undefined : () => router.push(tradeHref(leagueId, e) as Href)}
             />
           ))}
         </ScrollView>
@@ -78,14 +81,19 @@ export function TradeBlockCarousel({
   );
 }
 
-function BlockCard({ entry, onPress }: { entry: Entry; onPress: () => void }) {
+function BlockCard({ entry, onPress }: { entry: Entry; onPress?: () => void }) {
   const { colors, spacing, radii } = useTheme();
   const { player, team } = entry;
   const pos = positionLabel(player.position);
   return (
     <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`Trade for ${player.displayName} from ${team.name}`}
+      accessibilityRole={onPress ? 'button' : undefined}
+      accessibilityLabel={
+        onPress
+          ? `Trade for ${player.displayName} from ${team.name}`
+          : `${player.displayName}, ${team.name}`
+      }
+      disabled={!onPress}
       accessibilityHint={[wantedText(entry.wanted), entry.note].filter(Boolean).join('. ')}
       onPress={onPress}
       testID={`block-card-${player.id}`}
@@ -147,6 +155,7 @@ export function TradeBlockTable({ leagueId, myTeamId }: { leagueId: string; myTe
   const openCard = usePlayerCard();
   const block = useTradeBlock(leagueId);
   const set = useSetTradeBlock(leagueId);
+  const following = useFollowsFpl(leagueId);
   return (
     <QueryStatus query={block}>
       {({ data }) => {
@@ -208,7 +217,7 @@ export function TradeBlockTable({ leagueId, myTeamId }: { leagueId: string; myTe
                                 )
                               }
                             />
-                          ) : (
+                          ) : following ? null : (
                             <IconButton
                               icon={ArrowLeftRight}
                               label={`Trade for ${e.player.displayName}`}

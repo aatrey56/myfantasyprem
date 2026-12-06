@@ -1,8 +1,10 @@
 // Package mirror imports an FPL Draft league that is already in its
 // season, re-syncs it from FPL when its commissioner asks (resetting it
 // to FPL's state), and checks it against FPL with our own engines
-// (docs/adr/0012). An imported league is playable here from the moment
-// it is imported; nothing syncs it automatically.
+// (docs/adr/0012). An imported league follows FPL Draft by default: its
+// moves are made there and automatic re-syncs, planned from the FPL
+// calendar, mirror them here (docs/adr/0018). Its commissioner can turn
+// that off to play the league here.
 //
 // The work is split so the parts that decide are pure: Build turns what
 // upstream says (a Snapshot) into a Plan, Reset clears what was played
@@ -81,11 +83,17 @@ type Service struct {
 	// stats are missing (the server was down for them), so the league is
 	// rescored and verified on them; nil: none.
 	Backfill Backfiller
+	// ResyncDisabled are the leagues whose re-sync the operator turned off
+	// (FPL_RESYNC_DISABLED_LEAGUES): no automatic re-sync either.
+	ResyncDisabled []string
 
 	// planned remembers the shadow checks this process scheduled, so the
 	// hourly planner does not schedule one twice on the in-memory
 	// scheduler (River also refuses a duplicate by its arguments).
 	planned sync.Map
+	// missingLogged remembers the past picks FPL never published that
+	// this process logged (missingPicks).
+	missingLogged sync.Map
 }
 
 // Backfiller fetches finished gameweeks' stats the poller has not loaded
@@ -359,7 +367,7 @@ func (s *Service) RunImport(ctx context.Context, id string) error {
 			s.log().WarnContext(ctx, "import progress not saved", "import", id, "err", err)
 		}
 	}
-	_, err = s.refresh(ctx, imp.LeagueID, imp, progress)
+	_, err = s.refresh(ctx, imp.LeagueID, refreshOpts{create: imp, progress: progress})
 	imp.UpdatedAt = s.now()
 	if err != nil {
 		if ctx.Err() != nil {
@@ -397,7 +405,7 @@ func (s *Service) Resync(ctx context.Context, leagueID string) error {
 	if err != nil || l == nil || l.Source != league.SourceFPL {
 		return err
 	}
-	if _, err = s.refresh(ctx, leagueID, nil, nil); err == nil {
+	if _, err = s.refresh(ctx, leagueID, refreshOpts{}); err == nil {
 		return nil
 	}
 	if ctx.Err() != nil {
@@ -467,6 +475,29 @@ func (s *Service) finish(ctx context.Context, leagueID string, err error) error 
 // endpoints and each seat's picks for every gameweek whose deadline has
 // passed (cached once the gameweek is finished).
 func (s *Service) fetch(ctx context.Context, fplLeagueID int64, w *league.World, now time.Time, progress func(done, total int)) (*Snapshot, error) {
+	snap, err := s.fetchLeague(ctx, fplLeagueID, w, now, progress)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.fetchPicks(ctx, snap, w, now, progress); err != nil {
+		return nil, err
+	}
+	return snap, nil
+}
+
+// pickGameweeks are the gameweeks whose picks a snapshot reads: from the
+// league's start to the last one whose deadline has passed.
+func pickGameweeks(d *provider.LeagueDetails, w *league.World, now time.Time) []int {
+	var gws []int
+	for gw := d.StartGameweek; gw <= min(w.UpcomingGW(now)-1, d.EndGameweek); gw++ {
+		gws = append(gws, gw)
+	}
+	return gws
+}
+
+// fetchLeague reads the five league endpoints (no picks yet): what an
+// automatic re-sync compares first to skip an unchanged league.
+func (s *Service) fetchLeague(ctx context.Context, fplLeagueID int64, w *league.World, now time.Time, progress func(done, total int)) (*Snapshot, error) {
 	id := fplID(fplLeagueID)
 	snap := &Snapshot{Picks: map[string]map[int]*provider.EntryPicks{}}
 	var err error
@@ -476,13 +507,7 @@ func (s *Service) fetch(ctx context.Context, fplLeagueID int64, w *league.World,
 	if e := Unsupported(snap.Details); e != nil {
 		return nil, e
 	}
-	seats := realSeats(snap.Details)
-	last := min(w.UpcomingGW(now)-1, snap.Details.EndGameweek)
-	var gws []int
-	for gw := snap.Details.StartGameweek; gw <= last; gw++ {
-		gws = append(gws, gw)
-	}
-	total, done := 5+len(seats)*len(gws), 1
+	total, done := 5+len(realSeats(snap.Details))*len(pickGameweeks(snap.Details, w, now)), 1
 	report := func() {
 		if progress != nil {
 			progress(done, total)
@@ -502,12 +527,25 @@ func (s *Service) fetch(ctx context.Context, fplLeagueID int64, w *league.World,
 		done++
 		report()
 	}
+	return snap, nil
+}
+
+// fetchPicks reads each seat's picks for every gameweek whose deadline has
+// passed into snap (cached once the gameweek is finished).
+func (s *Service) fetchPicks(ctx context.Context, snap *Snapshot, w *league.World, now time.Time, progress func(done, total int)) error {
+	seats, gws := realSeats(snap.Details), pickGameweeks(snap.Details, w, now)
+	total, done := 5+len(seats)*len(gws), 5
+	report := func() {
+		if progress != nil {
+			progress(done, total)
+		}
+	}
 	for _, e := range seats {
 		snap.Picks[e.ExternalID] = map[int]*provider.EntryPicks{}
 		for _, gw := range gws {
 			p, err := s.Store.Picks(ctx, Provider, e.EntryID, gw)
 			if err != nil {
-				return nil, err
+				return err
 			}
 			if p == nil {
 				p, err = s.Source.EntryEventPicks(ctx, e.EntryID, gw)
@@ -515,10 +553,10 @@ func (s *Service) fetch(ctx context.Context, fplLeagueID int64, w *league.World,
 				case errors.Is(err, provider.ErrNotYetAvailable), errors.Is(err, provider.ErrNotFound):
 					p, err = nil, nil // not public yet, or the entry had no team then
 				case err != nil:
-					return nil, err
+					return err
 				case w.Gameweeks[gw].Finished:
 					if err := s.Store.SavePicks(ctx, Provider, p); err != nil {
-						return nil, err
+						return err
 					}
 				}
 			}
@@ -529,46 +567,81 @@ func (s *Service) fetch(ctx context.Context, fplLeagueID int64, w *league.World,
 			report()
 		}
 	}
-	return snap, nil
+	return nil
 }
 
 // plan fetches the FPL league and builds what it says the league should be.
 func (s *Service) plan(ctx context.Context, fplLeague int64, now time.Time, progress func(done, total int)) (*league.World, *Snapshot, *Plan, error) {
-	if e, err := s.statsProblem(ctx); err != nil {
-		return nil, nil, nil, err
-	} else if e != nil {
-		return nil, nil, nil, e
-	}
-	w, err := league.LoadWorld(ctx, s.Stats)
+	w, err := s.world(ctx, now)
 	if err != nil {
 		return nil, nil, nil, err
-	}
-	w.SyncCalendar(now)
-	if len(w.Gameweeks) == 0 {
-		return nil, nil, nil, league.ErrNoSeasonData
 	}
 	snap, err := s.fetch(ctx, fplLeague, w, now, progress)
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	players, err := s.Stats.ExternalIDs(ctx, Provider, "player")
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	plan, err := Build(snap, players, func(id string) scoring.Position { return w.Players[id].Position })
+	plan, err := s.build(ctx, w, snap)
 	if err != nil {
 		return nil, nil, nil, err
 	}
 	return w, snap, plan, nil
 }
 
+// world is the season an import or re-sync plans against.
+func (s *Service) world(ctx context.Context, now time.Time) (*league.World, error) {
+	if e, err := s.statsProblem(ctx); err != nil {
+		return nil, err
+	} else if e != nil {
+		return nil, e
+	}
+	w, err := league.LoadWorld(ctx, s.Stats)
+	if err != nil {
+		return nil, err
+	}
+	w.SyncCalendar(now)
+	if len(w.Gameweeks) == 0 {
+		return nil, league.ErrNoSeasonData
+	}
+	return w, nil
+}
+
+// build plans the league from a fetched snapshot.
+func (s *Service) build(ctx context.Context, w *league.World, snap *Snapshot) (*Plan, error) {
+	players, err := s.Stats.ExternalIDs(ctx, Provider, "player")
+	if err != nil {
+		return nil, err
+	}
+	return Build(snap, players, func(id string) scoring.Position { return w.Players[id].Position })
+}
+
+// refreshOpts tunes refresh.
+type refreshOpts struct {
+	// create is the import that makes the league on its first run.
+	create   *Import
+	progress func(done, total int)
+	// pre is FPL's league endpoints, already fetched by an automatic
+	// re-sync (the picks are fetched here).
+	pre *fetched
+	// auto marks an automatic re-sync (docs/adr/0018): its notice only
+	// says what it cancelled.
+	auto bool
+}
+
+// fetched is FPL's league as an automatic re-sync read it first.
+type fetched struct {
+	w    *league.World
+	snap *Snapshot
+}
+
 // refresh is an import's or re-sync's work on one league: fetch, plan,
 // then in one transaction clear what was played here (Reset) and apply
 // FPL's state (Apply); rescore, verify, and store the report and the sync
-// record (with the re-sync's notice). create is the import that makes the
-// league on its first run.
-func (s *Service) refresh(ctx context.Context, leagueID string, create *Import, progress func(done, total int)) (*Report, error) {
+// record (with the re-sync's notice and FPL's fingerprint). In a league
+// that follows FPL Draft it then tells the members about FPL's recent
+// moves (announce).
+func (s *Service) refresh(ctx context.Context, leagueID string, o refreshOpts) (*Report, error) {
 	now := s.now()
+	create := o.create
 	var fplLeague int64
 	if create != nil {
 		fplLeague = create.FPLLeagueID
@@ -585,10 +658,36 @@ func (s *Service) refresh(ctx context.Context, leagueID string, create *Import, 
 	// A re-sync first fills in the finished gameweeks with no stats, so
 	// the rescore below and the verify score them.
 	var bf backfilled
+	// since is when the league started following FPL Draft (announce): the
+	// import's own time, or as stored before this re-sync. Its fingerprint
+	// is stored only if since is unchanged then (SaveSync): follow mode
+	// turned off and on meanwhile forgot it, for the moves made here.
+	since := &now
 	if create == nil {
+		rec, err := s.Store.Sync(ctx, leagueID)
+		if err != nil {
+			return nil, err
+		}
+		since = nil
+		if rec != nil {
+			since = rec.FollowSince
+		}
 		bf = s.backfill(ctx, leagueID)
 	}
-	w, snap, plan, err := s.plan(ctx, fplLeague, now, progress)
+	var (
+		w    *league.World
+		snap *Snapshot
+		plan *Plan
+		err  error
+	)
+	if o.pre != nil {
+		w, snap = o.pre.w, o.pre.snap
+		if err = s.fetchPicks(ctx, snap, w, now, nil); err == nil {
+			plan, err = s.build(ctx, w, snap)
+		}
+	} else {
+		w, snap, plan, err = s.plan(ctx, fplLeague, now, o.progress)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -615,6 +714,12 @@ func (s *Service) refresh(ctx context.Context, leagueID string, create *Import, 
 		}
 		if st.League.Source != league.SourceFPL {
 			return errNotImported
+		}
+		// An automatic re-sync resets only a league that still follows FPL
+		// Draft: one switched to play here while it fetched keeps the moves
+		// made since (checked under the league's lock).
+		if o.auto && !st.League.FollowsFPL() {
+			return errNotFollowing
 		}
 		cancelled = Reset(st, plan, now)
 		Apply(st, plan, w, now)
@@ -647,8 +752,10 @@ func (s *Service) refresh(ctx context.Context, leagueID string, create *Import, 
 			return nil, err
 		}
 	}
-	// Verify against the world the scores were made from (rescored rows
-	// included).
+	// The fingerprint is of the world the picks were read in (which
+	// gameweeks, finished or not); verify against the world the scores
+	// were made from (rescored rows included).
+	fp := fingerprint(snap, w, now, true)
 	if w, err = league.LoadWorld(ctx, s.Stats); err != nil {
 		return nil, err
 	}
@@ -667,20 +774,29 @@ func (s *Service) refresh(ctx context.Context, leagueID string, create *Import, 
 	if rec == nil {
 		rec = &SyncRecord{LeagueID: leagueID}
 	}
+	rec.FollowSince = since
 	done := s.now()
 	rec.LastAttemptAt, rec.LastSyncedAt, rec.LastError, rec.Pending, rec.RequestedAt = &done, &now, "", "", nil
 	rec.Note = ""
 	if create == nil {
-		rec.Note = cancelled.Note()
+		// An automatic re-sync says only what it cancelled (the first one
+		// after follow mode was turned on): no notice every few hours.
+		if !o.auto || cancelled != (Cancelled{}) {
+			rec.Note = cancelled.Note()
+		}
 		if n := bf.note(); n != "" {
-			rec.Note += " " + n
+			rec.Note = strings.TrimSpace(rec.Note + " " + n)
 		}
 	}
+	rec.Fingerprint, rec.Failures, rec.RetryAt = fp, 0, nil
 	if err := s.Store.SaveSync(ctx, *rec); err != nil {
 		return nil, err
 	}
 	if s.Notify != nil {
 		s.Notify.Notify(ctx, league.Change{LeagueID: leagueID, Kind: league.ChangeLeague})
+	}
+	if create == nil {
+		s.announce(ctx, st, w, now, since)
 	}
 	return &rep, nil
 }

@@ -74,6 +74,8 @@ func (t pgTx) Schedule(ctx context.Context, args JobArgs, at time.Time) error {
 	return t.sched.ScheduleTx(ctx, t.tx, args, at)
 }
 
+func (t pgTx) Raw() any { return t.tx }
+
 func (t pgTx) ScheduleOn(ctx context.Context, s Scheduler, args JobArgs, at time.Time) error {
 	return s.ScheduleTx(ctx, t.tx, args, at)
 }
@@ -454,6 +456,58 @@ func (t pgTx) Save(ctx context.Context, l *League) error {
 		return err
 	}
 	return t.saveParts(ctx, l)
+}
+
+// RestoreFollowFPL puts the followFpl key (docs/adr/0018) back into every
+// imported league whose newest settings lack it: a server older than
+// follow mode saved them (a rollback, or the old API still running during
+// a deploy) and dropped the key, which turned follow mode off with nobody
+// asking. The value is the newest settings version's that has the key (a
+// commissioner's switch stores it, false included), or on when none has.
+// Each league is repaired in its own transaction under the league's lock,
+// as every settings change is. It returns the leagues it turned back on.
+func (p *Postgres) RestoreFollowFPL(ctx context.Context) ([]string, error) {
+	rows, err := p.pool.Query(ctx,
+		`SELECT s.league_id
+		 FROM (SELECT DISTINCT ON (league_id) league_id, settings FROM league_settings
+		       ORDER BY league_id, version DESC) s
+		 JOIN leagues l ON l.id = s.league_id
+		 WHERE l.source = $1 AND NOT s.settings ? 'followFpl'`, SourceFPL)
+	if err != nil {
+		return nil, err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, err
+	}
+	var restored []string
+	for _, id := range ids {
+		var on bool
+		err := store.InTx(ctx, p.pool, pgx.ReadCommitted, func(tx pgx.Tx) error {
+			var one int
+			if err := tx.QueryRow(ctx, `SELECT 1 FROM leagues WHERE id = $1 FOR UPDATE`, id).Scan(&one); err != nil {
+				return err
+			}
+			return tx.QueryRow(ctx,
+				`INSERT INTO league_settings (league_id, version, settings)
+				 SELECT s.league_id, s.version + 1, s.settings || jsonb_build_object('followFpl', coalesce(
+				   (SELECT (k.settings ->> 'followFpl')::boolean FROM league_settings k
+				    WHERE k.league_id = s.league_id AND k.settings ? 'followFpl' ORDER BY k.version DESC LIMIT 1), true))
+				 FROM (SELECT league_id, version, settings FROM league_settings WHERE league_id = $1
+				       ORDER BY version DESC LIMIT 1) s
+				 WHERE NOT s.settings ? 'followFpl'
+				 RETURNING (settings ->> 'followFpl')::boolean`, id).Scan(&on)
+		})
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			// Deleted, or its settings saved with the key meanwhile.
+		case err != nil:
+			return restored, err
+		case on:
+			restored = append(restored, id)
+		}
+	}
+	return restored, nil
 }
 
 // saveParts writes settings (a new version when changed), teams and invites.

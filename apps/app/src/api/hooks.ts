@@ -8,6 +8,7 @@ import {
 } from '@tanstack/react-query';
 
 import { api, timeoutFetchFor } from './client';
+import { followsFpl } from '@/lib/follow-fpl';
 import type { PlayerSort } from '@/lib/playerSort';
 import { refetchIntervalFor, shouldRetry } from './query-client';
 import { useScreenFocus } from './screen-focus';
@@ -139,6 +140,23 @@ export function useLeagueShell(leagueId: string) {
     // No `retry` override: this observer often starts the shared fetch, and
     // the fetch runs with the starting observer's retry policy.
   });
+}
+
+/**
+ * True while the league follows FPL Draft (ADR 0018): moves are made there
+ * and refused here. A passive observer of the league-home cache entry, like
+ * {@link useLeagueShell}; false until the league home has loaded.
+ */
+export function useFollowsFpl(leagueId: string): boolean {
+  const q = useQuery({
+    ...leagueHomeQuery(leagueId),
+    select: (envelope) => followsFpl(envelope.data),
+    staleTime: Infinity,
+    refetchInterval: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+  return q.data ?? false;
 }
 
 /** `gw` is undefined until the current gameweek is known; nothing is fetched until then. */

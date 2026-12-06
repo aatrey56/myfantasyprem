@@ -85,8 +85,18 @@ func TestImportWithATradePendingOnFPL(t *testing.T) {
 		t.Fatalf("%d trades in review, want 1: %s", len(pending), rec.Body)
 	}
 
-	// FPL decides it: the commissioner cannot review it here.
+	// The league follows FPL Draft (ADR 0018): no review here at all.
 	p := decodeProblem(t, do(h, http.MethodPost, "/v1/leagues/"+leagueID+"/trades/"+pending[0].Id+"/review",
+		`{"decision":"approve"}`), http.StatusConflict)
+	if problemType(p) != problemTypeBase+"league-follows-fpl" {
+		t.Errorf("review while following = %q", problemType(p))
+	}
+	// Played here instead, FPL still decides it: the commissioner cannot
+	// review it here.
+	if rec := do(h, http.MethodPatch, "/v1/leagues/"+leagueID, `{"settings":{"followFpl":false}}`); rec.Code != http.StatusOK {
+		t.Fatalf("stop following = %d %s", rec.Code, rec.Body)
+	}
+	p = decodeProblem(t, do(h, http.MethodPost, "/v1/leagues/"+leagueID+"/trades/"+pending[0].Id+"/review",
 		`{"decision":"approve"}`), http.StatusConflict)
 	if problemType(p) != problemTypeBase+"pending-on-fpl" {
 		t.Errorf("review = %q", problemType(p))

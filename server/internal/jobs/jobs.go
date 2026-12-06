@@ -2,8 +2,9 @@
 // a request (ADR 0010): draft starts and pick clocks, lineup-lock
 // announcements, waiver runs, trade expiry and review windows, and the
 // housekeeping (realtime replay buffer, stat snapshots), and importing,
-// re-syncing and checking FPL Draft leagues on request (package mirror).
-// Nothing syncs an imported league automatically (docs/adr/0012).
+// re-syncing and checking FPL Draft leagues (package mirror): on request,
+// and automatically, from the FPL calendar, for an imported league that
+// follows FPL Draft (docs/adr/0018).
 //
 // Runner holds the work; Tick does everything that is due across all
 // leagues and is idempotent, so running it twice, late or on two instances
@@ -269,6 +270,20 @@ func (r *Runner) Run(ctx context.Context, args league.JobArgs) error {
 			return nil
 		}
 		_, err := r.Mirror.PlanShadow(ctx)
+		return err
+	case mirror.FollowArgs:
+		if r.Mirror == nil {
+			return errors.New("jobs: no mirror service for " + a.Kind())
+		}
+		// A failure is recorded and retried by the mirror itself (with
+		// backoff); only a shutdown comes back, for River to run it again.
+		_, err := r.Mirror.Follow(ctx, a)
+		return err
+	case mirror.FollowPlanArgs:
+		if r.Mirror == nil {
+			return nil
+		}
+		_, err := r.Mirror.PlanFollow(ctx)
 		return err
 	}
 	return errors.New("jobs: unknown job " + args.Kind())

@@ -33,6 +33,8 @@ const sync = (over: Partial<Schemas['LeagueSync']> = {}): Schemas['LeagueSync'] 
   fplLeagueId: 12345,
   lastSyncedAt: '2026-10-14T11:55:00Z',
   lastAttemptAt: '2026-10-14T11:55:00Z',
+  nextSyncAt: null,
+  autoSyncFailures: 0,
   pending: null,
   lastError: null,
   note: null,

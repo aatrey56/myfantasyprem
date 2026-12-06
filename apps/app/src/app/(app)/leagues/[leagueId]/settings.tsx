@@ -42,6 +42,7 @@ import { useToast } from '@/components/Toast';
 import { startBlocker, startExplanation } from '@/lib/draft';
 import { wantsMovesSection } from '@/lib/commissioner-moves';
 import { describeError } from '@/lib/errors';
+import { followsFpl, SET_IN_FPL } from '@/lib/follow-fpl';
 import { leagueStatus } from '@/lib/leagues';
 import { formatDateTime } from '@/lib/time';
 import { waiverOrderEffect } from '@/lib/waivers';
@@ -90,6 +91,8 @@ function SettingsBody({
 }) {
   const isCommissioner = home.viewer.role === 'commissioner';
   const imported = home.league.source === 'fpl_import';
+  // ADR 0018: moves, the trade review and the waiver order come from FPL Draft.
+  const following = followsFpl(home);
   const preDraft = home.league.status === 'pre_draft';
   const { spacing } = useTheme();
   const st = leagueStatus(home.league.status);
@@ -139,6 +142,7 @@ function SettingsBody({
           leagueName={home.league.name}
           isCommissioner={isCommissioner}
           myTeamId={home.viewer.team?.id ?? null}
+          following={following}
         />
       ) : null}
 
@@ -156,6 +160,7 @@ function SettingsBody({
           locked
           readOnly
           managers={home.league.memberCount}
+          followsFpl={following}
         />
       )}
 
@@ -183,7 +188,10 @@ function CommissionerSettings({
   const [name, setName] = useState(home.league.name);
   const [settings, setSettings] = useState<EditableSettings>(initial);
   const locked = home.league.status !== 'pre_draft';
-  const nameChanged = name.trim() !== home.league.name;
+  // Following FPL Draft (ADR 0018): the name, trade review and waiver order
+  // are set there; with the draft settings locked, nothing is left to save.
+  const following = followsFpl(home);
+  const nameChanged = !following && name.trim() !== home.league.name;
   const settingsChanged = JSON.stringify(settings) !== JSON.stringify(initial);
 
   const save = () => {
@@ -227,13 +235,25 @@ function CommissionerSettings({
   return (
     <View style={{ gap: spacing.lg }}>
       <Card>
-        <TextField
-          label="League name"
-          value={name}
-          onChangeText={setName}
-          maxLength={40}
-          testID="settings-name"
-        />
+        {following ? (
+          <View style={{ gap: 2 }}>
+            <AppText variant="meta" weight="semibold">
+              League name
+            </AppText>
+            <AppText testID="settings-name-value">{home.league.name}</AppText>
+            <AppText variant="meta" muted testID="settings-name-fpl">
+              {SET_IN_FPL}
+            </AppText>
+          </View>
+        ) : (
+          <TextField
+            label="League name"
+            value={name}
+            onChangeText={setName}
+            maxLength={40}
+            testID="settings-name"
+          />
+        )}
       </Card>
       <LeagueSettingsForm
         value={settings}
@@ -242,15 +262,18 @@ function CommissionerSettings({
         minTeams={home.league.memberCount}
         managers={home.league.memberCount}
         waiverNote={waiverOrderEffect(waivers.data?.data, home.league.status)}
+        followsFpl={following}
       />
-      <Button
-        label="Save settings"
-        onPress={save}
-        disabled={!nameChanged && !settingsChanged}
-        loading={update.isPending}
-        testID="save-settings"
-        style={{ alignSelf: 'flex-start' }}
-      />
+      {following && locked ? null : (
+        <Button
+          label="Save settings"
+          onPress={save}
+          disabled={!nameChanged && !settingsChanged}
+          loading={update.isPending}
+          testID="save-settings"
+          style={{ alignSelf: 'flex-start' }}
+        />
+      )}
     </View>
   );
 }

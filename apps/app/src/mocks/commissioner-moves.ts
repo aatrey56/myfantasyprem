@@ -124,6 +124,15 @@ export function settingsChange(
       before.waivers.order,
       after.waivers.order,
     );
+  if (before.followFpl !== after.followFpl)
+    note(
+      'followFpl',
+      after.followFpl
+        ? 'league to follow FPL Draft (moves are made there)'
+        : 'league to stop following FPL Draft (moves are made here)',
+      before.followFpl,
+      after.followFpl,
+    );
   if (parts.length === 0) return null;
   return { summary: `Changed the ${parts.join(', ')}.`, before: from, after: to };
 }

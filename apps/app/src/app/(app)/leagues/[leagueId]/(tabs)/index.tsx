@@ -13,6 +13,7 @@ import { QueryStatus } from '@/components/QueryStatus';
 import { Screen } from '@/components/Screen';
 import { Skeleton } from '@/components/Skeleton';
 import { CommissionerMovesBanner } from '@/components/status/CommissionerMovesBanner';
+import { FollowSyncCard } from '@/components/status/FollowSyncCard';
 import {
   AttentionStrip,
   DeadlineCards,
@@ -26,6 +27,7 @@ import {
 } from '@/components/status/StatusSections';
 import { useLayout } from '@/hooks/useLayout';
 import { useLeagueId } from '@/hooks/useLeagueId';
+import { followsFpl } from '@/lib/follow-fpl';
 import { seasonOverUnplayed } from '@/lib/leagues';
 import { defaultAwardsGameweek, gameweekSummary, leagueTable, myFixtures } from '@/lib/status';
 import { transactionPhaseLabel } from '@/lib/waivers';
@@ -118,6 +120,8 @@ function StatusBody({ leagueId, home, page }: { leagueId: string; home: Home; pa
   const maxGw = weeks.length > 0 ? Math.max(...weeks.map((w) => w.gameweek)) : 1;
 
   const phase = transactionPhaseLabel(page.transactionPhase);
+  // ADR 0018: moves are made in FPL Draft; the league mirrors it.
+  const following = followsFpl(home);
 
   const main = (
     <View style={{ gap: spacing.xl, flex: isDesktop ? 1 : undefined, minWidth: 0 }}>
@@ -125,6 +129,9 @@ function StatusBody({ leagueId, home, page }: { leagueId: string; home: Home; pa
         <Card testID="transaction-phase">
           <AppText weight="semibold">{phase}</AppText>
         </Card>
+      ) : null}
+      {following ? (
+        <FollowSyncCard leagueId={leagueId} isCommissioner={home.viewer.role === 'commissioner'} />
       ) : null}
       <CommissionerMovesBanner leagueId={leagueId} />
       <AttentionStrip items={page.attention} leagueId={leagueId} />
@@ -138,7 +145,7 @@ function StatusBody({ leagueId, home, page }: { leagueId: string; home: Home; pa
       ) : null}
       <TopAvailable
         players={page.topAvailable}
-        canSign={Boolean(myTeamId)}
+        canSign={Boolean(myTeamId) && !following}
         onOpen={open}
         onSign={(id) => openCard?.(id, { drop: true })}
       />

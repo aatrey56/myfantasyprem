@@ -286,7 +286,9 @@ func inSeason(st *league.State, actor string) (league.Team, error) {
 	if st.League.Status != league.StatusInSeason {
 		return t, league.ErrSeasonNotStarted
 	}
-	return t, nil
+	// A league that follows FPL Draft takes its moves from there
+	// (docs/adr/0018).
+	return t, league.CheckMoves(st.League)
 }
 
 func notFound(what string) error {
@@ -648,7 +650,9 @@ func (s *Service) RunDue(ctx context.Context, leagueID string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if st.League.Status != league.StatusInSeason {
+	// A league that follows FPL Draft has its waivers run there; the
+	// re-sync brings the results (docs/adr/0018).
+	if st.League.Status != league.StatusInSeason || st.League.FollowsFPL() {
 		return false, nil
 	}
 	if gw, ok := due(st, w, s.now()); ok {
@@ -697,7 +701,10 @@ func overdue(st *league.State, w *league.World, now time.Time) (int, bool) {
 func (s *Service) Run(ctx context.Context, leagueID string, gw int) (bool, error) {
 	ran := false
 	_, err := s.change(ctx, leagueID, func(st *league.State, w *league.World, now time.Time, ch *[]league.Change) error {
-		if _, done := st.Ran(league.RunWaivers, gw); done || st.League.Status != league.StatusInSeason {
+		// Checked again under the league's lock: a league that follows FPL
+		// Draft has its waivers run there, even if it started following
+		// since RunDue read it (docs/adr/0018).
+		if _, done := st.Ran(league.RunWaivers, gw); done || st.League.Status != league.StatusInSeason || st.League.FollowsFPL() {
 			return nil
 		}
 		ran = true

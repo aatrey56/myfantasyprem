@@ -260,6 +260,8 @@ func tradeFeed(t *testing.T, e *env, leagueID string) []league.Txn {
 func TestRealPendingTradeIsImportedAsPending(t *testing.T) {
 	pendingEnvs(t, func(t *testing.T, e *env, _ *fplStage) {
 		owner, st, rep := importReal(t, e)
+		playHere(t, e, owner, st.League.ID)
+		st.League.Settings.FollowFPL = false
 		l := st.League
 		for _, it := range rep.Items {
 			if it.Status == mirror.ItemMismatch || it.Status == mirror.ItemUnverified {
@@ -462,6 +464,8 @@ func TestRealPendingTradeDisagreementIsAMismatch(t *testing.T) {
 func TestResyncKeepsATradePendingOnFPL(t *testing.T) {
 	pendingEnvs(t, func(t *testing.T, e *env, stage *fplStage) {
 		owner, st, _ := importReal(t, e)
+		playHere(t, e, owner, st.League.ID)
+		st.League.Settings.FollowFPL = false
 		l := st.League
 		fplTrade := importedTrade(t, e, l.ID, pendingTrade)
 		w, err := league.SeasonWorld(ctx, e.stats)

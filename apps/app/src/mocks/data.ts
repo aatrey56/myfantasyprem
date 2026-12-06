@@ -25,13 +25,15 @@
  * - {@link DUO_LEAGUE_ID} "Two-Up League": inviting (2 of 6), Sam is
  *   commissioner and can start the draft at once; the other 4 places
  *   become open seats.
- * - Imported from FPL Draft, playable like any league (imported.ts, ADR
- *   0012): {@link IMPORTED_LEAGUE_ID} (Sam is commissioner, verification
- *   clean, six seats to claim), {@link MISMATCH_LEAGUE_ID} (Sam is
- *   commissioner, two mismatches in the check), {@link PENDING_LEAGUE_ID}
- *   (Sam is commissioner, a 3-for-3 trade accepted on FPL and pending
- *   there) and {@link CLAIM_LEAGUE_ID} (Sam claims a team with
- *   {@link CLAIM_CODE}).
+ * - Imported from FPL Draft, playable here (imported.ts, ADR 0012):
+ *   {@link IMPORTED_LEAGUE_ID} (Sam is commissioner, verification clean,
+ *   six seats to claim), {@link MISMATCH_LEAGUE_ID} (Sam is commissioner,
+ *   two mismatches in the check), {@link PENDING_LEAGUE_ID} (Sam is
+ *   commissioner, a 3-for-3 trade accepted on FPL and pending there) and
+ *   {@link CLAIM_LEAGUE_ID} (Sam claims a team with {@link CLAIM_CODE}).
+ * - Imported and following FPL Draft (ADR 0018): {@link FOLLOW_LEAGUE_ID}
+ *   "Fireside Draft League", Sam is commissioner; moves are made in FPL
+ *   Draft and refused here until he turns following off.
  *
  * Everything is invented: clubs, players and managers are fictional.
  */
@@ -72,6 +74,9 @@ export const CLAIM_TEAM_NAME = 'Away End Allstars';
 /** Imported; Sam is commissioner; a trade accepted on FPL is pending there. */
 export const PENDING_LEAGUE_ID = 'lg_01k7m2xq8rfv3c9a4t6wbn5hd9';
 export const PENDING_LEAGUE_NAME = 'Midweek Draft Club';
+/** Imported and following FPL Draft (ADR 0018); Sam is commissioner. */
+export const FOLLOW_LEAGUE_ID = 'lg_01k7m2xq8rfv3c9a4t6wbn5hda';
+export const FOLLOW_LEAGUE_NAME = 'Fireside Draft League';
 /** An 8-character code from before codes grew to 10: still accepted. */
 export const PUB_INVITE_CODE = 'DERBY7XQ';
 
@@ -159,6 +164,17 @@ const PENDING_TEAMS = [
   ['Cup Run Collective', 'Theo H.'],
   ['Squad Rotation Rovers', 'Uma K.'],
   ['Late Winner XI', 'Vik S.'],
+] as const;
+
+const FOLLOW_TEAMS = [
+  ['Fireside Fixers', 'Sam P.'],
+  ['Hearth and Home FC', 'Wren B.'],
+  ['Kindling Athletic', 'Ines C.'],
+  ['Ember City', 'Joel F.'],
+  ['The Log Pile', 'Maya R.'],
+  ['Chimney Sweepers', 'Noor T.'],
+  ['Slow Burn United', 'Otto L.'],
+  ['Toasted Marshmallows', 'Ruby S.'],
 ] as const;
 
 const CLAIM_TEAMS = [
@@ -377,6 +393,21 @@ function buildLeagues(): Map<string, MockLeague> {
       joined: true,
       claimedBy: { 1: 'Quinn A.' },
       pendingTrade: { fplTradeId: 343149, from: 2, to: 3, positions: ['DEF', 'MID', 'FWD'] },
+    }),
+    createImportedLeague({
+      id: FOLLOW_LEAGUE_ID,
+      name: FOLLOW_LEAGUE_NAME,
+      idOffset: 12_000_000,
+      teams: FOLLOW_TEAMS,
+      myTeamIndex: 0,
+      commissionerIndex: 0,
+      seed: 35,
+      createdAt: new Date(NOW - 9 * 24 * HOUR).toISOString(),
+      fplLeagueId: 56789,
+      joined: true,
+      claimedBy: { 1: 'Wren B.', 2: 'Ines C.' },
+      followFpl: true,
+      lastSyncedMinutesAgo: 12,
     }),
     createImportedLeague({
       id: CLAIM_LEAGUE_ID,

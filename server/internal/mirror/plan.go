@@ -213,6 +213,8 @@ func Build(snap *Snapshot, players map[string]string, position func(playerID str
 		StartGameweek: d.StartGameweek, EndGameweek: d.EndGameweek,
 		// FPL Draft's waiver order (ADR 0008 rule 12, amended 2026-10-15).
 		WaiverOrder: league.WaiverReverseStandings,
+		// A new import follows FPL Draft (ADR 0018).
+		FollowFPL: true,
 	}
 	if d.TradeMode != provider.TradeModeCommissioner {
 		p.Problems = append(p.Problems, Item{Key: "setting:trades", Kind: KindSetting, Status: ItemUnverified,

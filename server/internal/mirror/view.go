@@ -26,6 +26,9 @@ type View struct {
 	Pending []Item
 	// Shadow is the latest shadow check (nil before the first).
 	Shadow *ShadowReport
+	// NextSyncAt is the next automatic re-sync of a league that follows
+	// FPL Draft (nil otherwise).
+	NextSyncAt *time.Time
 }
 
 // staleRequest is when a pending re-sync or check no longer blocks a new
@@ -58,6 +61,9 @@ func (s *Service) View(ctx context.Context, actor, leagueID string) (*View, erro
 	}
 	v := &View{League: l, Commissioner: l.CommissionerID == actor}
 	if v.Record, err = s.Store.Sync(ctx, leagueID); err != nil {
+		return nil, err
+	}
+	if err := s.followView(ctx, v); err != nil {
 		return nil, err
 	}
 	if !v.Commissioner {

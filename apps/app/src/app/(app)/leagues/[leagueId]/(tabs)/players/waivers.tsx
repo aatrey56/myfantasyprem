@@ -17,6 +17,7 @@ import { IconButton } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { Pill } from '@/components/Chip';
 import { EmptyState } from '@/components/EmptyState';
+import { FollowFplNote } from '@/components/FollowFplNote';
 import { ArrowDown, ArrowUp, Clock, ListOrdered, Trash } from '@/components/icons';
 import { ListRow } from '@/components/ListRow';
 import { PlayerName } from '@/components/players/PlayerCardContext';
@@ -27,6 +28,7 @@ import { ConfirmDialog } from '@/components/Sheet';
 import { useToast } from '@/components/Toast';
 import { useLayout } from '@/hooks/useLayout';
 import { describeError } from '@/lib/errors';
+import { followsFpl } from '@/lib/follow-fpl';
 import { originBack } from '@/lib/navigation';
 import { formatDateTime, formatRelative } from '@/lib/time';
 import { claimFailureText, moveClaim, sortClaims, waiverOrderText } from '@/lib/waivers';
@@ -53,7 +55,8 @@ export default function WaiversScreen() {
   const [cancelling, setCancelling] = useState<{ id: string; name: string } | null>(null);
   const freshness = useFreshness(pending);
   const myTeamId = home.data?.data.viewer.team?.id;
-  // FPL runs the waivers while the league syncs: nothing here can change.
+  // A league that follows FPL Draft runs its claims there (ADR 0018): no reorder or cancel.
+  const following = followsFpl(home.data?.data);
 
   const move = (ids: string[], id: string, delta: -1 | 1) =>
     // Shown at once; moves queue one after another; a refusal rolls back.
@@ -76,7 +79,11 @@ export default function WaiversScreen() {
                 <EmptyState
                   icon={ListOrdered}
                   title="No pending claims"
-                  body="Claim a player on waivers from the Players tab. Your claims stay private until they run."
+                  body={
+                    following
+                      ? 'Claims are made in FPL Draft.'
+                      : 'Claim a player on waivers from the Players tab. Your claims stay private until they run.'
+                  }
                   testID="claims-empty"
                 />
               </Card>
@@ -118,31 +125,35 @@ export default function WaiversScreen() {
                       color={colors.loss}
                     />
                   </View>
-                  <IconButton
-                    icon={ArrowUp}
-                    label={`Move ${c.add.displayName} claim up`}
-                    disabled={i === 0 || settling}
-                    onPress={() => move(ids, c.id, -1)}
-                    testID={`claim-up-${c.id}`}
-                    size={18}
-                  />
-                  <IconButton
-                    icon={ArrowDown}
-                    label={`Move ${c.add.displayName} claim down`}
-                    disabled={i === claims.length - 1 || settling}
-                    onPress={() => move(ids, c.id, 1)}
-                    testID={`claim-down-${c.id}`}
-                    size={18}
-                  />
-                  <IconButton
-                    icon={Trash}
-                    label={`Cancel claim for ${c.add.displayName}`}
-                    disabled={isOptimisticClaim(c.id)}
-                    onPress={() => setCancelling({ id: c.id, name: c.add.displayName })}
-                    testID={`claim-cancel-${c.id}`}
-                    size={18}
-                    color={colors.loss}
-                  />
+                  {following ? null : (
+                    <>
+                      <IconButton
+                        icon={ArrowUp}
+                        label={`Move ${c.add.displayName} claim up`}
+                        disabled={i === 0 || settling}
+                        onPress={() => move(ids, c.id, -1)}
+                        testID={`claim-up-${c.id}`}
+                        size={18}
+                      />
+                      <IconButton
+                        icon={ArrowDown}
+                        label={`Move ${c.add.displayName} claim down`}
+                        disabled={i === claims.length - 1 || settling}
+                        onPress={() => move(ids, c.id, 1)}
+                        testID={`claim-down-${c.id}`}
+                        size={18}
+                      />
+                      <IconButton
+                        icon={Trash}
+                        label={`Cancel claim for ${c.add.displayName}`}
+                        disabled={isOptimisticClaim(c.id)}
+                        onPress={() => setCancelling({ id: c.id, name: c.add.displayName })}
+                        testID={`claim-cancel-${c.id}`}
+                        size={18}
+                        color={colors.loss}
+                      />
+                    </>
+                  )}
                 </View>
               ))}
             </Card>
@@ -242,6 +253,7 @@ export default function WaiversScreen() {
 
   return (
     <Screen title="Waivers" back={originBack(leagueId, from, 'players')} freshness={freshness}>
+      {following ? <FollowFplNote /> : null}
       <QueryStatus query={state}>
         {({ data }) => (
           <Card

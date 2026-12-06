@@ -68,6 +68,23 @@ type SyncRecord struct {
 	// Note is the last re-sync's notice for the members (what it
 	// cancelled).
 	Note string
+	// Fingerprint is FPL's league as the last re-sync applied it
+	// (fingerprint): an automatic re-sync that finds the same skips the
+	// work. "" makes the next one apply.
+	Fingerprint string
+	// Failures counts the automatic re-syncs that failed in a row; RetryAt
+	// is when the next retry is due (nil: none).
+	Failures int
+	RetryAt  *time.Time
+	// FollowSince is when the league last started following FPL Draft
+	// (imported, follow mode turned on or restored, migration 26): FPL's
+	// moves from before are not news (docs/adr/0018). Only StartFollowing
+	// changes it; SaveSync writes it only for a new record, and stores
+	// Fingerprint only while the stored value is still r's (read with r):
+	// otherwise follow mode was turned on since, which forgot the
+	// fingerprint, and it stays forgotten. nil: unknown,
+	// nothing is announced until the next automatic re-sync sets it.
+	FollowSince *time.Time
 }
 
 // Explanation is the commissioner's note on a failing report item. It
@@ -104,7 +121,28 @@ type Store interface {
 	SavePicks(ctx context.Context, provider string, p *provider.EntryPicks) error
 
 	Sync(ctx context.Context, leagueID string) (*SyncRecord, error)
+	// SaveSync writes the record; FollowSince only when there is none yet,
+	// and Fingerprint only when FollowSince is unchanged (SyncRecord).
 	SaveSync(ctx context.Context, r SyncRecord) error
+	// Matched records that an automatic re-sync found the league still
+	// matching FPL at at: last attempted and synced then, no error,
+	// failures or retry, and the pending re-sync it marked at at released.
+	// It writes nothing else (the fingerprint stays). tx is a league
+	// transaction's (league.Tx.Raw), so it commits under the league's lock,
+	// or nil.
+	Matched(ctx context.Context, tx any, leagueID string, at time.Time) error
+	// StartFollowing records that the league starts following FPL Draft
+	// at at (FollowSince) and clears its sync fingerprint, and writes
+	// nothing else (one atomic write). tx is a league transaction's
+	// (league.Tx.Raw) to commit with it, or nil.
+	StartFollowing(ctx context.Context, tx any, leagueID string, at time.Time) error
+	// SetRetryAt records that an automatic re-sync retry is due at at
+	// (shown as the next sync), unless one already due after now comes
+	// sooner. It writes nothing else.
+	SetRetryAt(ctx context.Context, leagueID string, at, now time.Time) error
+	// Release clears the pending mark of kind set at at (Request), and
+	// leaves any other.
+	Release(ctx context.Context, leagueID, kind string, at time.Time) error
 	// Request marks a re-sync or check pending at at, unless one is
 	// already pending since staleBefore or later; it reports whether it
 	// did. Atomic, so two requests cannot both win.
@@ -229,7 +267,64 @@ func (m *Memory) Sync(_ context.Context, leagueID string) (*SyncRecord, error) {
 func (m *Memory) SaveSync(_ context.Context, r SyncRecord) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if old, ok := m.syncs[r.LeagueID]; ok {
+		if !sameTime(old.FollowSince, r.FollowSince) {
+			r.Fingerprint = old.Fingerprint
+		}
+		r.FollowSince = old.FollowSince
+	}
 	m.syncs[r.LeagueID] = r
+	return nil
+}
+
+func (m *Memory) Matched(_ context.Context, _ any, leagueID string, at time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	r, ok := m.syncs[leagueID]
+	if !ok {
+		r = SyncRecord{LeagueID: leagueID}
+	}
+	r.LastAttemptAt, r.LastSyncedAt, r.LastError, r.Failures, r.RetryAt = &at, &at, "", 0, nil
+	if r.Pending == PendingResync && r.RequestedAt != nil && r.RequestedAt.Equal(at) {
+		r.Pending, r.RequestedAt = "", nil
+	}
+	m.syncs[leagueID] = r
+	return nil
+}
+
+func (m *Memory) StartFollowing(_ context.Context, _ any, leagueID string, at time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	r, ok := m.syncs[leagueID]
+	if !ok {
+		r = SyncRecord{LeagueID: leagueID}
+	}
+	r.Fingerprint, r.FollowSince = "", &at
+	m.syncs[leagueID] = r
+	return nil
+}
+
+func (m *Memory) SetRetryAt(_ context.Context, leagueID string, at, now time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	r, ok := m.syncs[leagueID]
+	if !ok {
+		r = SyncRecord{LeagueID: leagueID}
+	}
+	if r.RetryAt == nil || !r.RetryAt.After(now) || at.Before(*r.RetryAt) {
+		r.RetryAt = &at
+	}
+	m.syncs[leagueID] = r
+	return nil
+}
+
+func (m *Memory) Release(_ context.Context, leagueID, kind string, at time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if r, ok := m.syncs[leagueID]; ok && r.Pending == kind && r.RequestedAt != nil && r.RequestedAt.Equal(at) {
+		r.Pending, r.RequestedAt = "", nil
+		m.syncs[leagueID] = r
+	}
 	return nil
 }
 
@@ -330,6 +425,10 @@ func (m *Memory) LatestShadow(_ context.Context, leagueID string) (*ShadowReport
 	r := rs[len(rs)-1]
 	r.Items = slices.Clone(r.Items)
 	return &r, nil
+}
+
+func sameTime(a, b *time.Time) bool {
+	return a == nil && b == nil || a != nil && b != nil && a.Equal(*b)
 }
 
 func clonePtr[T any](p *T) *T {

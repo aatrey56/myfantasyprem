@@ -8,6 +8,7 @@ import (
 	"github.com/aatrey56/myfantasyprem/server/internal/history"
 	"github.com/aatrey56/myfantasyprem/server/internal/league"
 	"github.com/aatrey56/myfantasyprem/server/internal/leaguetest"
+	"github.com/aatrey56/myfantasyprem/server/internal/mirror"
 	"github.com/aatrey56/myfantasyprem/server/internal/store/storetest"
 )
 
@@ -115,5 +116,61 @@ func TestRiverHourlyJobsInsertEveryHour(t *testing.T) {
 	// The next hour runs again although the first run is still retained.
 	if !insert(now.Add(time.Hour)) {
 		t.Error("next hour's insert skipped as a duplicate of a completed run")
+	}
+}
+
+// An automatic re-sync slot is one River job however often it is planned:
+// a planner on another instance, or after a restart, inserts the same
+// arguments, which River refuses (docs/adr/0018).
+func TestRiverFollowSlotsAreUnique(t *testing.T) {
+	pool := storetest.New(t)
+	e := leaguetest.New(t, pool)
+	l, _ := e.InSeason(t, 4, league.SettingsInput{})
+	err := e.Repo.Tx(e.Ctx, func(tx league.Tx) error {
+		lg, err := tx.Load(e.Ctx, l.ID)
+		if err != nil {
+			return err
+		}
+		lg.Source, lg.FPLLeagueID, lg.Settings.FollowFPL = league.SourceFPL, 90001, true
+		return tx.Save(e.Ctx, lg)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := func() int {
+		var n int
+		if err := pool.QueryRow(e.Ctx, `SELECT count(*) FROM river_job WHERE kind = 'fpl_follow_sync'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	planned := 0
+	for range 2 { // two processes, each with its own planner memory
+		r := runner(e, nil)
+		svc := &mirror.Service{Leagues: e.Repo, Stats: e.Stats, Store: mirror.NewPostgresStore(pool), Now: e.Clock.Now}
+		r.Mirror = svc // registers the follow workers
+		riv, err := NewRiver(pool, r, RiverConfig{TickEvery: time.Hour}, e.Log)
+		if err != nil {
+			t.Fatal(err)
+		}
+		svc.Sched = riv
+		n, err := svc.PlanFollow(e.Ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if planned == 0 {
+			planned = n
+		}
+	}
+	if planned == 0 || count() != planned {
+		t.Errorf("%d follow jobs for %d slots", count(), planned)
+	}
+	// River runs one again only after a shutdown: a few times, not 25.
+	var most int
+	if err := pool.QueryRow(e.Ctx, `SELECT max(max_attempts) FROM river_job WHERE kind = 'fpl_follow_sync'`).Scan(&most); err != nil {
+		t.Fatal(err)
+	}
+	if most != followMaxAttempts {
+		t.Errorf("max attempts = %d, want %d", most, followMaxAttempts)
 	}
 }

@@ -27,6 +27,13 @@ type Imported = Extract<data.MockLeague, { imported: true }>;
 const imported = (id = data.IMPORTED_LEAGUE_ID) => data.leagues.get(id)! as Imported;
 
 describe('imported leagues', () => {
+  it('lists no attention items while the league follows FPL Draft (ADR 0018)', async () => {
+    const status = unwrap(
+      await api.GET('/v1/leagues/{leagueId}/status', path(data.FOLLOW_LEAGUE_ID)),
+    ).data;
+    expect(status.attention).toEqual([]);
+  });
+
   it('shows the commissioner where FPL stands and a clean check', async () => {
     const sync = unwrap(
       await api.GET('/v1/leagues/{leagueId}/sync', path(data.IMPORTED_LEAGUE_ID)),
@@ -317,5 +324,154 @@ describe('imported leagues', () => {
     expect(slug(resync.error)).toBe('not-commissioner');
     const check = await api.POST('/v1/leagues/{leagueId}/sync/check', path(data.CLAIM_LEAGUE_ID));
     expect(slug(check.error)).toBe('not-commissioner');
+  });
+
+  it('follows FPL Draft (ADR 0018): moves refused, trades without actions, syncs scheduled', async () => {
+    const league = path(data.FOLLOW_LEAGUE_ID);
+    const l = imported(data.FOLLOW_LEAGUE_ID);
+    const home = unwrap(await api.GET('/v1/leagues/{leagueId}', league)).data;
+    expect(home.league.source).toBe('fpl_import');
+    expect(home.settings.followFpl).toBe(true);
+    expect(home.viewer.role).toBe('commissioner');
+    const sync = unwrap(await api.GET('/v1/leagues/{leagueId}/sync', league)).data;
+    expect(sync.nextSyncAt).not.toBeNull();
+    expect(Date.parse(sync.nextSyncAt!)).toBeGreaterThan(Date.now());
+    expect(sync.autoSyncFailures).toBe(0);
+
+    const me = l.viewer().team!;
+    const roster = l.teamDetail(me.id)!.roster.map((r) => r.player);
+    const free = data.PLAYERS.find(
+      (p) => p.position === roster[0]!.position && l.rosterStatus(p.id) === 'free_agent',
+    )!;
+    const signed = await api.POST('/v1/leagues/{leagueId}/free-agent-moves', {
+      ...league,
+      body: { addPlayerId: free.id, dropPlayerId: roster[0]!.id },
+    });
+    expect(signed.response.status).toBe(409);
+    expect(signed.error).toMatchObject({
+      title: 'Made in FPL Draft',
+      detail:
+        'This league follows FPL Draft: make this move in FPL Draft. It shows here after the next sync.',
+    });
+    expect(slug(signed.error)).toBe('league-follows-fpl');
+    expect(l.ownerOf(free.id)).toBeNull();
+
+    const lineup = unwrap(
+      await api.GET('/v1/leagues/{leagueId}/teams/{teamId}/lineup', {
+        params: { path: { leagueId: data.FOLLOW_LEAGUE_ID, teamId: me.id } },
+      }),
+    ).data;
+    const saved = await api.PUT('/v1/leagues/{leagueId}/teams/{teamId}/lineup', {
+      params: { path: { leagueId: data.FOLLOW_LEAGUE_ID, teamId: me.id } },
+      body: {
+        gameweek: lineup.gameweek,
+        starters: lineup.starters.map((e) => e.player.id),
+        bench: lineup.bench.map((e) => e.player.id),
+      },
+    });
+    expect(slug(saved.error)).toBe('league-follows-fpl');
+
+    const other = l.members().find((m) => m.team!.id !== me.id)!.team!;
+    const offer = await api.POST('/v1/leagues/{leagueId}/trades', {
+      ...league,
+      body: {
+        receivingTeamId: other.id,
+        offeredPlayerIds: [roster[0]!.id],
+        requestedPlayerIds: [l.teamDetail(other.id)!.roster[0]!.player.id],
+      },
+    });
+    expect(slug(offer.error)).toBe('league-follows-fpl');
+    const rename = await api.PATCH('/v1/leagues/{leagueId}/teams/{teamId}', {
+      params: { path: { leagueId: data.FOLLOW_LEAGUE_ID, teamId: me.id } },
+      body: { name: 'Renamed' },
+    });
+    expect(slug(rename.error)).toBe('league-follows-fpl');
+    const trades = unwrap(await api.GET('/v1/leagues/{leagueId}/trades', league)).data;
+    expect(trades.every((t) => t.viewerActions.length === 0)).toBe(true);
+
+    // League settings FPL Draft decides: refused when changed, fine when sent unchanged.
+    const named = await api.PATCH('/v1/leagues/{leagueId}', { ...league, body: { name: 'New' } });
+    expect(slug(named.error)).toBe('league-follows-fpl');
+    const order = home.settings.waivers.order === 'rolling' ? 'reverse_standings' : 'rolling';
+    const waivers = await api.PATCH('/v1/leagues/{leagueId}', {
+      ...league,
+      body: { settings: { waivers: { order } } },
+    });
+    expect(slug(waivers.error)).toBe('league-follows-fpl');
+    const same = await api.PATCH('/v1/leagues/{leagueId}', {
+      ...league,
+      body: {
+        name: home.league.name,
+        settings: { waivers: { order: home.settings.waivers.order } },
+      },
+    });
+    expect(same.response.status).toBe(200);
+  });
+
+  it('lets the commissioner stop and restart following, logged as commissioner moves', async () => {
+    const league = path(data.FOLLOW_LEAGUE_ID);
+    const l = imported(data.FOLLOW_LEAGUE_ID);
+    // Turning following off in the same request as a rename is allowed.
+    const off = unwrap(
+      await api.PATCH('/v1/leagues/{leagueId}', {
+        ...league,
+        body: { name: 'Fireside Played Here', settings: { followFpl: false } },
+      }),
+    ).data;
+    expect(off.settings.followFpl).toBe(false);
+    expect(off.league.name).toBe('Fireside Played Here');
+    const sync = unwrap(await api.GET('/v1/leagues/{leagueId}/sync', league)).data;
+    expect(sync.nextSyncAt).toBeNull();
+
+    const me = l.viewer().team!;
+    const roster = l.teamDetail(me.id)!.roster.map((r) => r.player);
+    const free = data.PLAYERS.find(
+      (p) => p.position === roster[0]!.position && l.rosterStatus(p.id) === 'free_agent',
+    )!;
+    const signed = await api.POST('/v1/leagues/{leagueId}/free-agent-moves', {
+      ...league,
+      body: { addPlayerId: free.id, dropPlayerId: roster[0]!.id },
+    });
+    expect(signed.response.status).toBe(201);
+
+    const on = unwrap(
+      await api.PATCH('/v1/leagues/{leagueId}', {
+        ...league,
+        body: { settings: { followFpl: true } },
+      }),
+    ).data;
+    expect(on.settings.followFpl).toBe(true);
+    const moves = unwrap(await api.GET('/v1/leagues/{leagueId}/commissioner-moves', league)).data;
+    expect(moves.slice(0, 2).map((m) => m.summary)).toEqual([
+      'Changed the league to follow FPL Draft (moves are made there).',
+      'Changed the league to stop following FPL Draft (moves are made here).',
+    ]);
+    expect(moves[1]!.details).toEqual({ before: { followFpl: true }, after: { followFpl: false } });
+  });
+
+  it('refuses followFpl for a league created here', async () => {
+    const res = await api.PATCH('/v1/leagues/{leagueId}', {
+      ...path(data.OFFICE_LEAGUE_ID),
+      body: { settings: { followFpl: true } },
+    });
+    expect(res.response.status).toBe(409);
+    expect(slug(res.error)).toBe('not-imported');
+  });
+
+  it('a league imported here follows FPL Draft from the start', async () => {
+    expect(imported().settings.followFpl).toBe(false);
+    const started = unwrap(
+      await api.POST('/v1/imports', { body: { fplLeagueId: data.FPL_LEAGUE_ID, seat: 1 } }),
+    ).data;
+    const done = await new Promise<string | null>((resolve) =>
+      setTimeout(async () => {
+        const job = unwrap(
+          await api.GET('/v1/imports/{importId}', { params: { path: { importId: started.id } } }),
+        ).data;
+        resolve(job.leagueId);
+      }, 1300),
+    );
+    expect(done).toBe(data.IMPORTED_LEAGUE_ID);
+    expect(imported().settings.followFpl).toBe(true);
   });
 });
