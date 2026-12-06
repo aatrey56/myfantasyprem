@@ -182,7 +182,9 @@ func (p *Postgres) SaveSync(ctx context.Context, r SyncRecord) error {
 		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 		 ON CONFLICT (league_id) DO UPDATE SET last_attempt_at = EXCLUDED.last_attempt_at,
 		   last_synced_at = EXCLUDED.last_synced_at, last_error = EXCLUDED.last_error, pending = EXCLUDED.pending,
-		   requested_at = EXCLUDED.requested_at, note = EXCLUDED.note, fingerprint = EXCLUDED.fingerprint,
+		   requested_at = EXCLUDED.requested_at, note = EXCLUDED.note,
+		   fingerprint = CASE WHEN mirror_sync.follow_since IS NOT DISTINCT FROM EXCLUDED.follow_since
+		                      THEN EXCLUDED.fingerprint ELSE mirror_sync.fingerprint END,
 		   failures = EXCLUDED.failures, retry_at = EXCLUDED.retry_at`,
 		r.LeagueID, r.LastAttemptAt, r.LastSyncedAt, nullable(r.LastError), nullable(r.Pending), r.RequestedAt, nullable(r.Note),
 		nullable(r.Fingerprint), r.Failures, r.RetryAt, r.FollowSince)

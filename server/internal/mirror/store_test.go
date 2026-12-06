@@ -140,8 +140,24 @@ func TestStore(t *testing.T) {
 		if err := s.SaveSync(ctx, r); err != nil {
 			t.Fatal(err)
 		}
-		if b, _ := s.Sync(ctx, l.ID); b == nil || b.FollowSince == nil || !b.FollowSince.Equal(since) {
+		if b, _ := s.Sync(ctx, l.ID); b == nil || b.FollowSince == nil || !b.FollowSince.Equal(since) || b.Fingerprint != "" {
 			t.Errorf("follow since = %+v, want %v", b, since)
+		}
+		// A fingerprint is stored only by a record read since then: one read
+		// before (other) leaves the forgotten one.
+		r.Fingerprint = "def456"
+		if err := s.SaveSync(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+		if b, _ := s.Sync(ctx, l.ID); b == nil || b.Fingerprint != "" {
+			t.Errorf("fingerprint stored by a record read before StartFollowing: %+v", b)
+		}
+		r.FollowSince = &since
+		if err := s.SaveSync(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+		if b, _ := s.Sync(ctx, l.ID); b == nil || b.Fingerprint != "def456" {
+			t.Errorf("fingerprint = %+v, want def456", b)
 		}
 
 		for i := range 52 {

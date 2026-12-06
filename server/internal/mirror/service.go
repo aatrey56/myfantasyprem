@@ -659,7 +659,9 @@ func (s *Service) refresh(ctx context.Context, leagueID string, o refreshOpts) (
 	// the rescore below and the verify score them.
 	var bf backfilled
 	// since is when the league started following FPL Draft (announce): the
-	// import's own time, or as stored before this re-sync.
+	// import's own time, or as stored before this re-sync. Its fingerprint
+	// is stored only if since is unchanged then (SaveSync): follow mode
+	// turned off and on meanwhile forgot it, for the moves made here.
 	since := &now
 	if create == nil {
 		rec, err := s.Store.Sync(ctx, leagueID)
@@ -770,8 +772,9 @@ func (s *Service) refresh(ctx context.Context, leagueID string, o refreshOpts) (
 		return nil, err
 	}
 	if rec == nil {
-		rec = &SyncRecord{LeagueID: leagueID, FollowSince: since}
+		rec = &SyncRecord{LeagueID: leagueID}
 	}
+	rec.FollowSince = since
 	done := s.now()
 	rec.LastAttemptAt, rec.LastSyncedAt, rec.LastError, rec.Pending, rec.RequestedAt = &done, &now, "", "", nil
 	rec.Note = ""

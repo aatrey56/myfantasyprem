@@ -912,17 +912,67 @@ func (u *unfinished) Gameweeks(ctx context.Context) ([]stats.Gameweek, error) {
 	return gws, err
 }
 
-// leagueTxHook runs fn when a league transaction starts.
+// leagueTxHook runs fn when a league transaction starts, and after when
+// it ended.
 type leagueTxHook struct {
 	league.Repo
-	fn func()
+	fn, after func()
 }
 
 func (h leagueTxHook) Tx(ctx context.Context, fn func(tx league.Tx) error) error {
 	if h.fn != nil {
 		h.fn()
 	}
-	return h.Repo.Tx(ctx, fn)
+	err := h.Repo.Tx(ctx, fn)
+	if h.after != nil {
+		h.after()
+	}
+	return err
+}
+
+// The commissioner turns follow mode off, makes a move and turns it back on
+// while a re-sync finishes (after it applied FPL's state): the re-sync does
+// not store its fingerprint over the one the switch forgot, so the next
+// re-sync replaces the move.
+func TestFollowKeepsAFingerprintForgottenMidSync(t *testing.T) {
+	realEnvs(t, func(t *testing.T, e *env) {
+		owner, st, _ := importReal(t, e)
+		lid := st.League.ID
+		if err := e.svc.StartFollowing(ctx, lid); err != nil {
+			t.Fatal(err)
+		}
+		on := true
+		leagues := league.NewService(e.leagues, e.now).WithFollowOn(e.svc.StartFollowingTx)
+		var claim league.Claim
+		done := false
+		e.svc.Leagues = leagueTxHook{Repo: e.leagues, after: func() {
+			if done {
+				return
+			}
+			done = true
+			playHere(t, e, owner, lid)
+			claim = freeClaim(t, e, owner, lid)
+			*e.clock = e.clock.Add(time.Minute)
+			if _, err := leagues.Update(ctx, owner, lid, nil, league.SettingsInput{FollowFPL: &on}); err != nil {
+				t.Fatal(err)
+			}
+		}}
+		*e.clock = e.clock.Add(time.Hour)
+		if res, err := e.svc.Follow(ctx, mirror.FollowArgs{LeagueID: lid, At: e.now(), Reason: mirror.ReasonAfterTrades}); err != nil || res.Err != nil || res.Unchanged {
+			t.Fatalf("follow = %+v %v", res, err)
+		}
+		e.svc.Leagues = e.leagues
+		if r, _ := e.svc.Store.Sync(ctx, lid); r.Fingerprint != "" {
+			t.Error("the re-sync stored its fingerprint over the switch's forget")
+		}
+		*e.clock = e.clock.Add(time.Hour)
+		if res, err := e.svc.Follow(ctx, mirror.FollowArgs{LeagueID: lid, At: e.now(), Reason: mirror.ReasonAfterTrades}); err != nil || res.Unchanged {
+			t.Fatalf("next follow = %+v %v", res, err)
+		}
+		if c := e.state(t, lid).Claim(claim.ID); c != nil && c.Status == league.ClaimPending {
+			t.Errorf("the claim made while follow mode was off = %+v, want it gone", c)
+		}
+	})
 }
 
 // The fingerprint is of the world the picks were read in: a gameweek that

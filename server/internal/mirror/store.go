@@ -79,7 +79,10 @@ type SyncRecord struct {
 	// FollowSince is when the league last started following FPL Draft
 	// (imported, follow mode turned on or restored, migration 26): FPL's
 	// moves from before are not news (docs/adr/0018). Only StartFollowing
-	// changes it; SaveSync writes it only for a new record. nil: unknown,
+	// changes it; SaveSync writes it only for a new record, and stores
+	// Fingerprint only while the stored value is still r's (read with r):
+	// otherwise follow mode was turned on since, which forgot the
+	// fingerprint, and it stays forgotten. nil: unknown,
 	// nothing is announced until the next automatic re-sync sets it.
 	FollowSince *time.Time
 }
@@ -118,7 +121,8 @@ type Store interface {
 	SavePicks(ctx context.Context, provider string, p *provider.EntryPicks) error
 
 	Sync(ctx context.Context, leagueID string) (*SyncRecord, error)
-	// SaveSync writes the record; FollowSince only when there is none yet.
+	// SaveSync writes the record; FollowSince only when there is none yet,
+	// and Fingerprint only when FollowSince is unchanged (SyncRecord).
 	SaveSync(ctx context.Context, r SyncRecord) error
 	// StartFollowing records that the league starts following FPL Draft
 	// at at (FollowSince) and clears its sync fingerprint, and writes
@@ -257,6 +261,9 @@ func (m *Memory) SaveSync(_ context.Context, r SyncRecord) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if old, ok := m.syncs[r.LeagueID]; ok {
+		if !sameTime(old.FollowSince, r.FollowSince) {
+			r.Fingerprint = old.Fingerprint
+		}
 		r.FollowSince = old.FollowSince
 	}
 	m.syncs[r.LeagueID] = r
@@ -396,6 +403,10 @@ func (m *Memory) LatestShadow(_ context.Context, leagueID string) (*ShadowReport
 	r := rs[len(rs)-1]
 	r.Items = slices.Clone(r.Items)
 	return &r, nil
+}
+
+func sameTime(a, b *time.Time) bool {
+	return a == nil && b == nil || a != nil && b != nil && a.Equal(*b)
 }
 
 func clonePtr[T any](p *T) *T {
