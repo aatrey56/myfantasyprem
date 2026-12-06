@@ -12,11 +12,17 @@ import (
 
 // DirTransport answers FPL API requests from recorded JSON files instead
 // of the network: GET <base>/event/7/live reads event/7/live.json from
-// fsys. Missing files answer 404. Tests and the demo data use it, so
-// neither ever calls FPL.
+// fsys. Requests to classic FPL's host (DefaultClassicBaseURL) read under
+// classic/: GET .../element-summary/201/ reads
+// classic/element-summary/201.json. Missing files answer 404. Tests and
+// the demo data use it, so neither ever calls FPL.
 type DirTransport struct {
 	FS fs.FS
 }
+
+// classicHost is DefaultClassicBaseURL's host; DirTransport serves it from
+// classic/.
+const classicHost = "fantasy.premierleague.com"
 
 // RoundTrip implements http.RoundTripper.
 func (t DirTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -28,6 +34,9 @@ func (t DirTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		p = p[i+len("/api/"):]
 	}
 	p = strings.Trim(path.Clean("/"+p), "/") + ".json"
+	if req.URL.Host == classicHost {
+		p = "classic/" + p
+	}
 	body, err := fs.ReadFile(t.FS, p)
 	status := http.StatusOK
 	switch {

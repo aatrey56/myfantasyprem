@@ -2,7 +2,10 @@
 // (https://draft.premierleague.com/api, RESEARCH.md §6): bootstrap-static
 // (players, clubs, gameweeks, fixtures, settings), event/{gw}/live, game
 // and pl/event-status; and provider.LeagueMirrorSource on its public
-// league endpoints (league.go, docs/adr/0012). It never needs a login.
+// league endpoints (league.go, docs/adr/0012). Players' previous seasons
+// come from classic FPL (https://fantasy.premierleague.com/api), the only
+// one with element-summary history_past (history.go). It never needs a
+// login.
 //
 // The client is polite and defensive (RESEARCH.md §9.4, ADR 0005):
 //
@@ -45,6 +48,10 @@ import (
 // DefaultBaseURL is FPL Draft's public API.
 const DefaultBaseURL = "https://draft.premierleague.com/api"
 
+// DefaultClassicBaseURL is classic FPL's public API: Draft has no
+// history_past, so previous seasons are read here (history.go).
+const DefaultClassicBaseURL = "https://fantasy.premierleague.com/api"
+
 // DefaultUserAgent names the app and where to reach its maintainers.
 const DefaultUserAgent = "MyFantasyPrem-stats/0.1 (+https://github.com/aatrey56/myfantasyprem)"
 
@@ -53,8 +60,10 @@ const maxBody = 32 << 20
 
 // Options configures a Client. Zero values get the defaults.
 type Options struct {
-	BaseURL   string
-	UserAgent string
+	BaseURL string
+	// ClassicBaseURL is classic FPL's API, for previous seasons only.
+	ClassicBaseURL string
+	UserAgent      string
 	// Transport is the HTTP transport; tests and the demo pass a DirTransport.
 	Transport http.RoundTripper
 	// Timeout bounds one attempt. Default 15s.
@@ -81,8 +90,9 @@ type Client struct {
 
 	mu       sync.Mutex
 	lastReq  time.Time
-	cache    map[string]cached       // conditional-request validators and bodies, by path
+	cache    map[string]cached       // conditional-request validators and bodies, by URL
 	lastBoot *bootstrapIndex         // per-season id joins from the last good bootstrap
+	classic  *classicIndex           // from classic's last good bootstrap
 	leagues  map[string]*leagueIndex // per league, from its last good details
 }
 
@@ -99,6 +109,10 @@ func New(opts Options) *Client {
 		opts.BaseURL = DefaultBaseURL
 	}
 	opts.BaseURL = strings.TrimRight(opts.BaseURL, "/")
+	if opts.ClassicBaseURL == "" {
+		opts.ClassicBaseURL = DefaultClassicBaseURL
+	}
+	opts.ClassicBaseURL = strings.TrimRight(opts.ClassicBaseURL, "/")
 	if opts.UserAgent == "" {
 		opts.UserAgent = DefaultUserAgent
 	}
@@ -166,13 +180,22 @@ func retryableStatus(code int) bool {
 	return code == http.StatusTooManyRequests || code >= 500
 }
 
-// get fetches path (for example "/bootstrap-static") with retries and
-// returns the body. A 404 is provider.ErrNotFound; other failures wrap
-// provider.ErrUpstream.
+// get fetches path (for example "/bootstrap-static") from FPL Draft with
+// retries and returns the body. A 404 is provider.ErrNotFound; other
+// failures wrap provider.ErrUpstream.
 func (c *Client) get(ctx context.Context, path string) ([]byte, error) {
+	return c.getFrom(ctx, c.opts.BaseURL, path)
+}
+
+// getClassic is get on classic FPL, with the same pacing and User-Agent.
+func (c *Client) getClassic(ctx context.Context, path string) ([]byte, error) {
+	return c.getFrom(ctx, c.opts.ClassicBaseURL, path)
+}
+
+func (c *Client) getFrom(ctx context.Context, base, path string) ([]byte, error) {
 	var lastErr error
 	for attempt := 1; attempt <= c.opts.MaxAttempts; attempt++ {
-		body, err := c.once(ctx, path)
+		body, err := c.once(ctx, base+path)
 		if err == nil {
 			return body, nil
 		}
@@ -228,20 +251,20 @@ func (c *Client) pace(ctx context.Context) error {
 	return c.opts.Sleep(ctx, wait)
 }
 
-func (c *Client) once(ctx context.Context, path string) ([]byte, error) {
+func (c *Client) once(ctx context.Context, url string) ([]byte, error) {
 	if err := c.pace(ctx); err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, c.opts.Timeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.opts.BaseURL+path, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("User-Agent", c.opts.UserAgent)
 	req.Header.Set("Accept", "application/json")
 	c.mu.Lock()
-	prev, hasPrev := c.cache[path]
+	prev, hasPrev := c.cache[url]
 	c.mu.Unlock()
 	if hasPrev {
 		if prev.etag != "" {
@@ -273,7 +296,7 @@ func (c *Client) once(ctx context.Context, path string) ([]byte, error) {
 	}
 	if etag, lm := resp.Header.Get("ETag"), resp.Header.Get("Last-Modified"); etag != "" || lm != "" {
 		c.mu.Lock()
-		c.cache[path] = cached{etag: etag, lastModified: lm, body: body}
+		c.cache[url] = cached{etag: etag, lastModified: lm, body: body}
 		c.mu.Unlock()
 	}
 	return body, nil
@@ -298,11 +321,14 @@ func invalid(what string, err error) error {
 	return fmt.Errorf("fpl: %s: %w: %w: %w", what, provider.ErrUpstream, provider.ErrInvalid, err)
 }
 
-// forget drops the cached body for path, so a body that failed validation
-// is fetched in full next time instead of being answered from a 304.
-func (c *Client) forget(path string) {
+// forget drops the cached body for Draft's path, so a body that failed
+// validation is fetched in full next time instead of being answered from a
+// 304.
+func (c *Client) forget(path string) { c.forgetURL(c.opts.BaseURL + path) }
+
+func (c *Client) forgetURL(url string) {
 	c.mu.Lock()
-	delete(c.cache, path)
+	delete(c.cache, url)
 	c.mu.Unlock()
 }
 
