@@ -631,11 +631,13 @@ func (s *Service) failed(ctx context.Context, leagueID string, a FollowArgs, cau
 	var next *FollowArgs
 	if rec.Failures <= maxRetries {
 		at := now.Add(retryDelay(rec.Failures)).Truncate(time.Second)
-		reason := ReasonRetry
+		reason, attempt := ReasonRetry, rec.Failures
 		if waiverSlot(a) {
-			reason = ReasonWaiverRetry
+			// The slot's own try count (retryWaivers caps it), not the
+			// failures in a row, which a try that works resets.
+			reason, attempt = ReasonWaiverRetry, a.Attempt+1
 		}
-		next = &FollowArgs{LeagueID: leagueID, At: at, Reason: reason, Gameweek: a.Gameweek, Attempt: rec.Failures,
+		next = &FollowArgs{LeagueID: leagueID, At: at, Reason: reason, Gameweek: a.Gameweek, Attempt: attempt,
 			Origin: origin(a)}
 		rec.RetryAt = &at
 	}

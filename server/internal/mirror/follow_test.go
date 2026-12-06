@@ -410,6 +410,46 @@ func TestFollowFailuresRetryWithBackoff(t *testing.T) {
 	})
 }
 
+// A waiver slot's tries are counted per slot, failures included: a failed
+// try does not restart the count (failures in a row reset once one works),
+// so the slot stops after its fourth try.
+func TestFollowWaiverRetriesStopAfterAFailure(t *testing.T) {
+	var down atomic.Bool
+	fsys := patchedFS{base: os.DirFS(realDir), patch: map[string]func([]byte) []byte{
+		"league/90001/details.json": func(b []byte) []byte {
+			if down.Load() {
+				return []byte("<html>maintenance</html>")
+			}
+			return b
+		},
+	}}
+	realEnvsFS(t, fsys, func(t *testing.T, e *env) {
+		down.Store(false)
+		_, st, _ := importReal(t, e)
+		lid := st.League.ID
+		rec := &recording{}
+		e.svc.Sched = rec
+		down.Store(true)
+		third := mirror.FollowArgs{LeagueID: lid, At: e.now(), Reason: mirror.ReasonWaiverRetry, Gameweek: 7, Attempt: 3,
+			Origin: mirror.ReasonAfterWaivers}
+		if res, err := e.svc.Follow(ctx, third); err != nil || res.Err == nil {
+			t.Fatalf("follow with FPL down = %+v %v", res, err)
+		}
+		got := followArgs(rec)
+		if len(got) != 1 || got[0].Reason != mirror.ReasonWaiverRetry || got[0].Attempt != 4 {
+			t.Fatalf("retry after the failure = %+v, want the fourth try", got)
+		}
+		down.Store(false)
+		*e.clock = got[0].At
+		if res, err := e.svc.Follow(ctx, got[0]); err != nil || res.Err != nil || !res.WaitingWaivers {
+			t.Fatalf("fourth try = %+v %v", res, err)
+		}
+		if got := followArgs(rec); len(got) != 1 {
+			t.Errorf("tries after the fourth: %+v", got)
+		}
+	})
+}
+
 // Following again after moves were made here: the next automatic re-sync
 // applies FPL's state even though FPL shows the same, and its notice says
 // what it cancelled.
