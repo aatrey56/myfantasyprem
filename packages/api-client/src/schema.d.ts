@@ -150,6 +150,16 @@ export interface paths {
          *     run is due (its deadline passed, not yet processed) it answers 409
          *     `waivers-processing`. A switch to `rolling` starts from the order the
          *     next run would have used.
+         *
+         *     `followFpl` (imported leagues only, 409 `not-imported` otherwise;
+         *     ADR 0018) turns follow mode on or off; each change is a commissioner
+         *     move (`settings_changed`). While the league follows FPL Draft, FPL
+         *     Draft owns its name, trade review and deadline, and waiver order:
+         *     changing `name`, `trades.*` or `waivers.order` answers 409
+         *     `league-follows-fpl` (sending the current values changes nothing and
+         *     is accepted). Turning follow mode off and changing those in one
+         *     request is allowed. Turning it back on means the next automatic
+         *     re-sync replaces every move made here since the last sync.
          */
         patch: operations["updateLeague"];
         trace?: never;
@@ -237,7 +247,11 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Rename a team (owner) */
+        /**
+         * Rename a team (owner)
+         * @description Owner only. 409 `league-follows-fpl` while the league follows FPL
+         *     Draft (ADR 0018): team names come from FPL Draft.
+         */
         patch: operations["updateTeam"];
         trace?: never;
     };
@@ -1341,7 +1355,9 @@ export interface paths {
          * An imported league's FPL status
          * @description Members see when FPL's state was last applied (the import or the
          *     last re-sync), a re-sync or check that is queued or running, and
-         *     the last re-sync's notice (moves it cancelled). The commissioner
+         *     the last re-sync's notice (moves it cancelled). In follow mode
+         *     (ADR 0018) also when the next automatic re-sync is due and how many
+         *     failed in a row. The commissioner
          *     also gets the latest check against FPL. 409 `not-imported` for a
          *     league created here.
          */
@@ -1776,6 +1792,7 @@ export interface paths {
          *     player's slot goes to the arrival of his position. No captain. 409
          *     `lineup-locked` after the gameweek deadline. 422 `invalid-lineup` lists
          *     every violation in `errors`.
+         *     409 `league-follows-fpl` while the league follows FPL Draft (`settings.followFpl`, ADR 0018): the move is made in FPL Draft and arrives with the next sync.
          */
         put: operations["setLineup"];
         post?: never;
@@ -1941,6 +1958,7 @@ export interface paths {
          *     `duplicate-claim`, `player-locked` (the drop was added since the last
          *     run) and `player-in-trade` (the drop is in a trade that counts from
          *     the next gameweek).
+         *     409 `league-follows-fpl` while the league follows FPL Draft (`settings.followFpl`, ADR 0018): the move is made in FPL Draft and arrives with the next sync.
          */
         post: operations["createWaiverClaim"];
         delete?: never;
@@ -1962,6 +1980,7 @@ export interface paths {
         /**
          * Cancel a pending claim
          * @description 409 `waivers-processing` once the claim's waiver deadline has passed.
+         *     409 `league-follows-fpl` while the league follows FPL Draft (`settings.followFpl`, ADR 0018): the move is made in FPL Draft and arrives with the next sync.
          */
         delete: operations["cancelWaiverClaim"];
         options?: never;
@@ -1971,6 +1990,7 @@ export interface paths {
          * @description Same checks on the new drop as creating a claim (`position-mismatch`,
          *     `player-locked`, `player-in-trade`). 409 `waivers-processing` once the
          *     claim's waiver deadline has passed.
+         *     409 `league-follows-fpl` while the league follows FPL Draft (`settings.followFpl`, ADR 0018): the move is made in FPL Draft and arrives with the next sync.
          */
         patch: operations["updateWaiverClaim"];
         trace?: never;
@@ -1987,6 +2007,7 @@ export interface paths {
          * Reorder pending claims
          * @description The ids of every pending claim of the caller's team, in the new order (422 if the set differs).
          *     409 `waivers-processing` while a claim's waiver deadline has passed and its run is due.
+         *     409 `league-follows-fpl` while the league follows FPL Draft (`settings.followFpl`, ADR 0018): the move is made in FPL Draft and arrives with the next sync.
          */
         put: operations["reorderWaiverClaims"];
         post?: never;
@@ -2016,6 +2037,7 @@ export interface paths {
          *     gameweek; until then neither team can move its players).
          *     409 `transactions-locked` from the gameweek deadline until the
          *     gameweek is finished; `reopensAt` is the next waiver run.
+         *     409 `league-follows-fpl` while the league follows FPL Draft (`settings.followFpl`, ADR 0018): the move is made in FPL Draft and arrives with the next sync.
          */
         post: operations["addFreeAgent"];
         delete?: never;
@@ -2048,6 +2070,7 @@ export interface paths {
          *     `player-in-trade` (a player is in a processed trade that counts from
          *     the next gameweek). Unanswered
          *     offers expire at the next waiver run.
+         *     409 `league-follows-fpl` while the league follows FPL Draft (`settings.followFpl`, ADR 0018): the move is made in FPL Draft and arrives with the next sync.
          */
         post: operations["proposeTrade"];
         delete?: never;
@@ -2090,6 +2113,7 @@ export interface paths {
          *     409 `trade-not-open`, `trade-expired` (at or after `expiresAt`),
          *     `player-no-longer-available`,
          *     `player-in-trade-review`, `player-in-trade`.
+         *     409 `league-follows-fpl` while the league follows FPL Draft (`settings.followFpl`, ADR 0018): the move is made in FPL Draft and arrives with the next sync.
          */
         post: operations["acceptTrade"];
         delete?: never;
@@ -2110,6 +2134,7 @@ export interface paths {
         /**
          * Decline a trade (receiving team)
          * @description Receiving team only. 409 `trade-not-open`, `trade-expired`.
+         *     409 `league-follows-fpl` while the league follows FPL Draft (`settings.followFpl`, ADR 0018): the move is made in FPL Draft and arrives with the next sync.
          */
         post: operations["declineTrade"];
         delete?: never;
@@ -2131,6 +2156,7 @@ export interface paths {
          * Withdraw a trade (offering team)
          * @description Offering team only, while `offered`. 409 `trade-not-open`,
          *     `trade-expired`.
+         *     409 `league-follows-fpl` while the league follows FPL Draft (`settings.followFpl`, ADR 0018): the move is made in FPL Draft and arrives with the next sync.
          */
         post: operations["withdrawTrade"];
         delete?: never;
@@ -2156,6 +2182,7 @@ export interface paths {
          *     `review.votesNeeded`, otherwise it processes at `review.endsAt`.
          *     409 `trade-not-in-review`, `trade-review-closed` (at or after
          *     `review.endsAt`); 403 for the two teams in the trade.
+         *     409 `league-follows-fpl` while the league follows FPL Draft (`settings.followFpl`, ADR 0018): the move is made in FPL Draft and arrives with the next sync.
          */
         post: operations["voteOnTrade"];
         delete?: never;
@@ -2184,6 +2211,7 @@ export interface paths {
          *     `trade-not-in-review`, `trade-review-closed` (at or after
          *     `review.endsAt`), `pending-on-fpl` (a trade FPL accepted and has
          *     not processed or vetoed yet, `review.endsAt` null: FPL decides it).
+         *     409 `league-follows-fpl` while the league follows FPL Draft (`settings.followFpl`, ADR 0018): the move is made in FPL Draft and arrives with the next sync.
          */
         post: operations["reviewTrade"];
         delete?: never;
@@ -2809,15 +2837,28 @@ export interface components {
             fplLeagueId: components["schemas"]["FplLeagueId"];
             /**
              * Format: date-time
-             * @description When FPL's state was last applied: the import or the last
-             *     re-sync. A re-sync replaces every move made here since then.
+             * @description When the league last matched FPL: the import, the last re-sync,
+             *     or an automatic re-sync that found nothing changed on FPL (ADR
+             *     0018). A re-sync replaces every move made here since then.
              */
             lastSyncedAt: string | null;
             /**
              * Format: date-time
-             * @description When the last re-sync or check ran.
+             * @description When the last re-sync (manual or automatic) or check ran.
              */
             lastAttemptAt: string | null;
+            /**
+             * Format: date-time
+             * @description While the league follows FPL Draft (`settings.followFpl`): when
+             *     the next automatic re-sync is due (the FPL calendar's next slot,
+             *     or a retry after a failure). Null otherwise.
+             */
+            nextSyncAt: string | null;
+            /**
+             * @description Automatic re-syncs that failed in a row (0 after one works).
+             *     Each failure is retried with backoff; `lastError` says why.
+             */
+            autoSyncFailures: number;
             pending: components["schemas"]["SyncPending"] | null;
             /** @description Why the last re-sync or check failed; the league kept its state. */
             lastError: string | null;
@@ -2972,6 +3013,19 @@ export interface components {
              */
             startGameweek: components["schemas"]["GameweekNumber"];
             endGameweek: components["schemas"]["GameweekNumber"];
+            /**
+             * @description `true`: the league follows FPL Draft (ADR 0018). It is a live
+             *     mirror of a league still played on FPL Draft: lineups, waiver
+             *     claims, free agents, trades and the commissioner's trade review
+             *     are made there, and the server answers them here with 409
+             *     `league-follows-fpl`; automatic re-syncs keep the league up to
+             *     date (`GET /v1/leagues/{leagueId}/sync`). The trade review
+             *     settings do not apply: FPL Draft reviews its own trades. On by
+             *     default for an imported league; always `false` for a league
+             *     created here. The commissioner can turn it off to play the
+             *     league here.
+             */
+            followFpl: boolean;
         };
         /**
          * @description Open enum. `pre_draft`: inviting managers. `drafting`: the draft is
@@ -4133,6 +4187,11 @@ export interface components {
                 order?: components["schemas"]["WaiverOrderRule"];
             };
             startGameweek?: components["schemas"]["GameweekNumber"];
+            /**
+             * @description Imported leagues only (409 `not-imported` otherwise). See
+             *     `LeagueSettings.followFpl`.
+             */
+            followFpl?: boolean;
         };
         CommissionerTransfer: {
             userId: components["schemas"]["UserId"];
@@ -5020,7 +5079,10 @@ export interface components {
          *     draft_started, draft_paused, draft_resumed, draft_pick_for_team,
          *     member_removed, commissioner_transferred, invite_created,
          *     invite_revoked, seat_link_issued, signin_link_issued, trade_vetoed,
-         *     trade_approved (the commissioner's early approval), league_resynced.
+         *     trade_approved (the commissioner's early approval), league_resynced
+         *     (requested by the commissioner; automatic re-syncs are not logged).
+         *     Turning follow mode on or off is a settings_changed with `followFpl`
+         *     before and after.
          * @example trade_vetoed
          */
         CommissionerMoveAction: string;

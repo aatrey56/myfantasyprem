@@ -1771,7 +1771,10 @@ type CommissionerMove struct {
 	// draft_started, draft_paused, draft_resumed, draft_pick_for_team,
 	// member_removed, commissioner_transferred, invite_created,
 	// invite_revoked, seat_link_issued, signin_link_issued, trade_vetoed,
-	// trade_approved (the commissioner's early approval), league_resynced.
+	// trade_approved (the commissioner's early approval), league_resynced
+	// (requested by the commissioner; automatic re-syncs are not logged).
+	// Turning follow mode on or off is a settings_changed with `followFpl`
+	// before and after.
 	//
 	//
 	// Examples: trade_vetoed
@@ -1803,7 +1806,10 @@ type CommissionerMove struct {
 // draft_started, draft_paused, draft_resumed, draft_pick_for_team,
 // member_removed, commissioner_transferred, invite_created,
 // invite_revoked, seat_link_issued, signin_link_issued, trade_vetoed,
-// trade_approved (the commissioner's early approval), league_resynced.
+// trade_approved (the commissioner's early approval), league_resynced
+// (requested by the commissioner; automatic re-syncs are not logged).
+// Turning follow mode on or off is a settings_changed with `followFpl`
+// before and after.
 //
 // Examples: trade_vetoed
 type CommissionerMoveAction = string
@@ -2795,6 +2801,18 @@ type LeagueSettings struct {
 	Draft       DraftSettings  `json:"draft"`
 	EndGameweek GameweekNumber `json:"endGameweek"`
 
+	// FollowFpl `true`: the league follows FPL Draft (ADR 0018). It is a live
+	// mirror of a league still played on FPL Draft: lineups, waiver
+	// claims, free agents, trades and the commissioner's trade review
+	// are made there, and the server answers them here with 409
+	// `league-follows-fpl`; automatic re-syncs keep the league up to
+	// date (`GET /v1/leagues/{leagueId}/sync`). The trade review
+	// settings do not apply: FPL Draft reviews its own trades. On by
+	// default for an imported league; always `false` for a league
+	// created here. The commissioner can turn it off to play the
+	// league here.
+	FollowFpl bool `json:"followFpl"`
+
 	// Lineup The starting XI. v1: exactly 11 starters with 1 GKP, 3-5 DEF, 2-5
 	// MID and 1-3 FWD; the first bench slot is the backup goalkeeper. No
 	// captain.
@@ -2839,6 +2857,10 @@ type LeagueSettingsInput struct {
 		PickTimerSeconds *int       `json:"pickTimerSeconds,omitempty"`
 		StartsAt         *time.Time `json:"startsAt,omitempty"`
 	} `json:"draft,omitempty"`
+
+	// FollowFpl Imported leagues only (409 `not-imported` otherwise). See
+	// `LeagueSettings.followFpl`.
+	FollowFpl     *bool           `json:"followFpl,omitempty"`
 	StartGameweek *GameweekNumber `json:"startGameweek,omitempty"`
 	TeamCount     *int            `json:"teamCount,omitempty"`
 	Trades        *struct {
@@ -2953,20 +2975,30 @@ type LeagueSummary struct {
 
 // LeagueSync defines model for LeagueSync.
 type LeagueSync struct {
+	// AutoSyncFailures Automatic re-syncs that failed in a row (0 after one works).
+	// Each failure is retried with backoff; `lastError` says why.
+	AutoSyncFailures int `json:"autoSyncFailures"`
+
 	// FplLeagueId FPL Draft's numeric league id. An attribute, never a public id.
 	//
 	// Examples: 12345
 	FplLeagueId FplLeagueId `json:"fplLeagueId"`
 
-	// LastAttemptAt When the last re-sync or check ran.
+	// LastAttemptAt When the last re-sync (manual or automatic) or check ran.
 	LastAttemptAt *time.Time `json:"lastAttemptAt"`
 
 	// LastError Why the last re-sync or check failed; the league kept its state.
 	LastError *string `json:"lastError"`
 
-	// LastSyncedAt When FPL's state was last applied: the import or the last
-	// re-sync. A re-sync replaces every move made here since then.
+	// LastSyncedAt When the league last matched FPL: the import, the last re-sync,
+	// or an automatic re-sync that found nothing changed on FPL (ADR
+	// 0018). A re-sync replaces every move made here since then.
 	LastSyncedAt *time.Time `json:"lastSyncedAt"`
+
+	// NextSyncAt While the league follows FPL Draft (`settings.followFpl`): when
+	// the next automatic re-sync is due (the FPL calendar's next slot,
+	// or a retry after a failure). Null otherwise.
+	NextSyncAt *time.Time `json:"nextSyncAt"`
 
 	// Note The last re-sync's notice for every member, e.g. the trades and claims it cancelled.
 	Note    *string      `json:"note"`
