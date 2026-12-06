@@ -435,7 +435,7 @@ func TestFollowAgainReplacesMovesMadeHere(t *testing.T) {
 			t.Fatal(err)
 		}
 		on := true
-		leagues := league.NewService(e.leagues, e.now).WithFollowOn(e.svc.ForgetFingerprintTx)
+		leagues := league.NewService(e.leagues, e.now).WithFollowOn(e.svc.StartFollowingTx)
 		// The fingerprint is forgotten with the switch, or not at all.
 		store := &saveFails{Store: e.svc.Store}
 		e.svc.Store = store
@@ -518,7 +518,7 @@ func TestFollowSkipsWhenFollowModeIsTurnedOffMidSync(t *testing.T) {
 	realEnvs(t, func(t *testing.T, e *env) {
 		owner, st, _ := importReal(t, e)
 		lid := st.League.ID
-		if err := e.svc.ForgetFingerprint(ctx, lid); err != nil {
+		if err := e.svc.StartFollowing(ctx, lid); err != nil {
 			t.Fatal(err)
 		}
 		var claim league.Claim
@@ -557,10 +557,10 @@ func (s *racyStore) Sync(ctx context.Context, leagueID string) (*mirror.SyncReco
 	return r, err
 }
 
-// Forgetting the fingerprint (follow mode turned back on) changes only the
-// fingerprint: a re-sync another worker marks pending meanwhile stays
-// pending.
-func TestForgetFingerprintKeepsAPendingMark(t *testing.T) {
+// Starting to follow (follow mode turned back on) changes only the
+// fingerprint and since when the league follows: a re-sync another worker
+// marks pending meanwhile stays pending.
+func TestStartFollowingKeepsAPendingMark(t *testing.T) {
 	realEnvs(t, func(t *testing.T, e *env) {
 		_, st, _ := importReal(t, e)
 		lid := st.League.ID
@@ -572,7 +572,7 @@ func TestForgetFingerprintKeepsAPendingMark(t *testing.T) {
 				t.Fatalf("request = %v %v", ok, err)
 			}
 		}
-		if err := e.svc.ForgetFingerprint(ctx, lid); err != nil {
+		if err := e.svc.StartFollowing(ctx, lid); err != nil {
 			t.Fatal(err)
 		}
 		if f := store.afterSync; f != nil { // it read nothing: the request comes after
@@ -580,7 +580,8 @@ func TestForgetFingerprintKeepsAPendingMark(t *testing.T) {
 			f()
 		}
 		r, _ := store.Sync(ctx, lid)
-		if r.Fingerprint != "" || r.Pending != mirror.PendingResync || r.RequestedAt == nil || !r.RequestedAt.Equal(at) {
+		if r.Fingerprint != "" || r.Pending != mirror.PendingResync || r.RequestedAt == nil || !r.RequestedAt.Equal(at) ||
+			r.FollowSince == nil || !r.FollowSince.Equal(e.now()) {
 			t.Errorf("record = %+v", r)
 		}
 	})
@@ -730,6 +731,75 @@ func TestFollowAnnouncesATradeProcessedDaysAfterItsAcceptance(t *testing.T) {
 	})
 }
 
+// Moves FPL made before the league started following (here: follow mode
+// turned back on; on a deploy, migration 26) are not news, though recent:
+// members saw them on FPL. The first re-sync announces nothing; a move
+// after it, once.
+func TestFollowAnnouncesOnlyMovesSinceTheLeagueStartedFollowing(t *testing.T) {
+	var old, recent atomic.Bool
+	var entry atomic.Int64
+	claim := func(id int, added time.Time) string {
+		// A claim FPL denied in GW7's run: nobody moves.
+		return fmt.Sprintf(`{"added": %q, "element_in": 229, "element_out": 356, "entry": %d, "event": 7, "id": %d, `+
+			`"index": 1, "kind": "w", "priority": 1, "result": "di"},`, added.Format(time.RFC3339), entry.Load(), id)
+	}
+	started := realNow.Add(72 * time.Hour)
+	fsys := patchedFS{base: os.DirFS(realDir), patch: map[string]func([]byte) []byte{
+		"draft/league/90001/transactions.json": func(b []byte) []byte {
+			x := ""
+			if old.Load() {
+				x += claim(99000001, started.Add(-48*time.Hour))
+			}
+			if recent.Load() {
+				x += claim(99000002, started.Add(time.Hour))
+			}
+			return bytes.Replace(b, []byte(`"transactions":[`), []byte(`"transactions":[`+x), 1)
+		},
+	}}
+	realEnvsFS(t, fsys, func(t *testing.T, e *env) {
+		old.Store(false)
+		recent.Store(false)
+		owner, st, _ := importReal(t, e)
+		lid := st.League.ID
+		mine, _ := st.League.TeamOf(owner)
+		entry.Store(mine.FPLEntryID)
+		playHere(t, e, owner, lid)
+		old.Store(true) // two days before follow mode is back on, after the import
+		*e.clock = started
+		on := true
+		leagues := league.NewService(e.leagues, e.now).WithFollowOn(e.svc.StartFollowingTx)
+		if _, err := leagues.Update(ctx, owner, lid, nil, league.SettingsInput{FollowFPL: &on}); err != nil {
+			t.Fatal(err)
+		}
+		notes := &leaguetest.Notes{}
+		e.svc.Notify = notes
+		alerts := &sent{}
+		e.svc.Alert = alerts
+		waiverChanges := func() int {
+			return len(slices.DeleteFunc(slices.Clone(notes.Changes), func(c league.Change) bool { return c.Kind != league.ChangeWaivers }))
+		}
+		*e.clock = started.Add(10 * time.Minute)
+		if res, err := e.svc.Follow(ctx, mirror.FollowArgs{LeagueID: lid, At: e.now(), Reason: mirror.ReasonAfterTrades}); err != nil || res.Err != nil || res.Unchanged {
+			t.Fatalf("first follow = %+v %v", res, err)
+		}
+		if len(alerts.ns) != 0 || waiverChanges() != 0 {
+			t.Errorf("moves from before the league followed announced: %+v %+v", alerts.ns, notes.Changes)
+		}
+
+		recent.Store(true)
+		*e.clock = started.Add(2 * time.Hour)
+		for range 2 {
+			if res, err := e.svc.Follow(ctx, mirror.FollowArgs{LeagueID: lid, At: e.now(), Reason: mirror.ReasonAfterTrades}); err != nil || res.Err != nil {
+				t.Fatalf("follow = %+v %v", res, err)
+			}
+			*e.clock = e.clock.Add(time.Hour)
+		}
+		if len(alerts.ns) != 1 || alerts.ns[0].UserID != owner || alerts.ns[0].Type != notifications.WaiverResult || waiverChanges() == 0 {
+			t.Errorf("the move after = %+v %+v, want announced once", alerts.ns, notes.Changes)
+		}
+	})
+}
+
 // A server older than follow mode (a rollback, or the old API still up
 // during a deploy) saves an imported league's settings without followFpl,
 // which turns follow mode off. The planner, at start and hourly, turns it
@@ -788,11 +858,11 @@ type saveFails struct {
 	forgetFails bool
 }
 
-func (s *saveFails) ForgetFingerprint(ctx context.Context, tx any, leagueID string) error {
+func (s *saveFails) StartFollowing(ctx context.Context, tx any, leagueID string, at time.Time) error {
 	if s.forgetFails {
 		return errors.New("database down")
 	}
-	return s.Store.ForgetFingerprint(ctx, tx, leagueID)
+	return s.Store.StartFollowing(ctx, tx, leagueID, at)
 }
 
 func (s *saveFails) SaveSync(ctx context.Context, r mirror.SyncRecord) error {
@@ -862,7 +932,7 @@ func TestFollowFingerprintsTheWorldThePicksWereReadIn(t *testing.T) {
 	realEnvs(t, func(t *testing.T, e *env) {
 		_, st, _ := importReal(t, e)
 		lid := st.League.ID
-		if err := e.svc.ForgetFingerprint(ctx, lid); err != nil {
+		if err := e.svc.StartFollowing(ctx, lid); err != nil {
 			t.Fatal(err)
 		}
 		u := &unfinished{Repo: e.stats, gws: map[int]bool{realGameweeks: true}}
@@ -887,7 +957,7 @@ func TestFollowFingerprintsEveryUnfinishedGameweek(t *testing.T) {
 	realEnvs(t, func(t *testing.T, e *env) {
 		_, st, _ := importReal(t, e)
 		lid := st.League.ID
-		if err := e.svc.ForgetFingerprint(ctx, lid); err != nil {
+		if err := e.svc.StartFollowing(ctx, lid); err != nil {
 			t.Fatal(err)
 		}
 		u := &unfinished{Repo: e.stats, gws: map[int]bool{realGameweeks - 1: true, realGameweeks: true}}
@@ -982,7 +1052,7 @@ func TestFollowTimeoutIsAFailure(t *testing.T) {
 		_, st, _ := importReal(t, e)
 		lid := st.League.ID
 		e.svc.Sched = &recording{}
-		if err := e.svc.ForgetFingerprint(ctx, lid); err != nil {
+		if err := e.svc.StartFollowing(ctx, lid); err != nil {
 			t.Fatal(err)
 		}
 		// The deadline passes mid-run, once it has taken the league.

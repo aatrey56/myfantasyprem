@@ -12,8 +12,11 @@
 --
 -- mirror_sync keeps what the automatic re-syncs need: the fingerprint of
 -- FPL's league at the last re-sync (an unchanged league is not re-synced
--- again), the automatic re-syncs that failed in a row, and when the next
--- retry is due.
+-- again), the automatic re-syncs that failed in a row, when the next
+-- retry is due, and since when the league follows FPL Draft: FPL's moves
+-- from before are not announced, so the first re-syncs after this deploy do
+-- not tell members about the last days' moves they saw on FPL. Every
+-- imported league starts following now.
 
 -- +goose Up
 INSERT INTO league_settings (league_id, version, settings)
@@ -28,9 +31,14 @@ WHERE l.source = 'fpl_import'
   AND coalesce((s.settings ->> 'followFpl')::boolean, false) = false;
 
 ALTER TABLE mirror_sync
-    ADD COLUMN fingerprint text NULL,
-    ADD COLUMN failures    int NOT NULL DEFAULT 0 CHECK (failures >= 0),
-    ADD COLUMN retry_at    timestamptz NULL;
+    ADD COLUMN fingerprint  text NULL,
+    ADD COLUMN failures     int NOT NULL DEFAULT 0 CHECK (failures >= 0),
+    ADD COLUMN retry_at     timestamptz NULL,
+    ADD COLUMN follow_since timestamptz NULL;
+
+INSERT INTO mirror_sync (league_id, follow_since)
+SELECT id, now() FROM leagues WHERE source = 'fpl_import'
+ON CONFLICT (league_id) DO UPDATE SET follow_since = EXCLUDED.follow_since;
 
 -- +goose Down
 -- The earlier settings versions are kept; the newest one keeps followFpl,
@@ -38,4 +46,5 @@ ALTER TABLE mirror_sync
 ALTER TABLE mirror_sync
     DROP COLUMN fingerprint,
     DROP COLUMN failures,
-    DROP COLUMN retry_at;
+    DROP COLUMN retry_at,
+    DROP COLUMN follow_since;

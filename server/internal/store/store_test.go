@@ -3,6 +3,7 @@ package store_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"strings"
@@ -388,6 +389,16 @@ func TestMigrationFollowsFPLDraft(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT fingerprint, failures, retry_at FROM mirror_sync WHERE league_id = 'lg_01k7m2xq8rfv3c9a4t6wbn5hd1'`).
 		Scan(&fingerprint, &failures, &retry); err != nil || fingerprint != nil || failures != 0 || retry != nil {
 		t.Errorf("sync record = %v %d %v %v", fingerprint, failures, retry, err)
+	}
+	// Every imported league follows from now: FPL's moves from before (the
+	// last days', which members saw on FPL) are not announced.
+	for id, l := range leagues {
+		var since *time.Time
+		err := pool.QueryRow(ctx, `SELECT follow_since FROM mirror_sync WHERE league_id = $1`, id).Scan(&since)
+		if imported := l.source == "fpl_import"; imported && (err != nil || since == nil || time.Since(*since) > time.Minute) ||
+			!imported && !errors.Is(err, pgx.ErrNoRows) {
+			t.Errorf("%s: follow since %v %v", l.source, since, err)
+		}
 	}
 }
 

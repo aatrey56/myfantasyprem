@@ -76,6 +76,12 @@ type SyncRecord struct {
 	// is when the next retry is due (nil: none).
 	Failures int
 	RetryAt  *time.Time
+	// FollowSince is when the league last started following FPL Draft
+	// (imported, follow mode turned on or restored, migration 26): FPL's
+	// moves from before are not news (docs/adr/0018). Only StartFollowing
+	// changes it; SaveSync writes it only for a new record. nil: unknown,
+	// nothing is announced until the next automatic re-sync sets it.
+	FollowSince *time.Time
 }
 
 // Explanation is the commissioner's note on a failing report item. It
@@ -112,11 +118,13 @@ type Store interface {
 	SavePicks(ctx context.Context, provider string, p *provider.EntryPicks) error
 
 	Sync(ctx context.Context, leagueID string) (*SyncRecord, error)
+	// SaveSync writes the record; FollowSince only when there is none yet.
 	SaveSync(ctx context.Context, r SyncRecord) error
-	// ForgetFingerprint clears the league's sync fingerprint and nothing
-	// else (one atomic write). tx is a league transaction's
+	// StartFollowing records that the league starts following FPL Draft
+	// at at (FollowSince) and clears its sync fingerprint, and writes
+	// nothing else (one atomic write). tx is a league transaction's
 	// (league.Tx.Raw) to commit with it, or nil.
-	ForgetFingerprint(ctx context.Context, tx any, leagueID string) error
+	StartFollowing(ctx context.Context, tx any, leagueID string, at time.Time) error
 	// SetRetryAt records that an automatic re-sync retry is due at at
 	// (shown as the next sync), unless one already due after now comes
 	// sooner. It writes nothing else.
@@ -248,17 +256,22 @@ func (m *Memory) Sync(_ context.Context, leagueID string) (*SyncRecord, error) {
 func (m *Memory) SaveSync(_ context.Context, r SyncRecord) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if old, ok := m.syncs[r.LeagueID]; ok {
+		r.FollowSince = old.FollowSince
+	}
 	m.syncs[r.LeagueID] = r
 	return nil
 }
 
-func (m *Memory) ForgetFingerprint(_ context.Context, _ any, leagueID string) error {
+func (m *Memory) StartFollowing(_ context.Context, _ any, leagueID string, at time.Time) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if r, ok := m.syncs[leagueID]; ok {
-		r.Fingerprint = ""
-		m.syncs[leagueID] = r
+	r, ok := m.syncs[leagueID]
+	if !ok {
+		r = SyncRecord{LeagueID: leagueID}
 	}
+	r.Fingerprint, r.FollowSince = "", &at
+	m.syncs[leagueID] = r
 	return nil
 }
 

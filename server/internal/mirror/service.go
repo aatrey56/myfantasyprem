@@ -658,7 +658,18 @@ func (s *Service) refresh(ctx context.Context, leagueID string, o refreshOpts) (
 	// A re-sync first fills in the finished gameweeks with no stats, so
 	// the rescore below and the verify score them.
 	var bf backfilled
+	// since is when the league started following FPL Draft (announce): the
+	// import's own time, or as stored before this re-sync.
+	since := &now
 	if create == nil {
+		rec, err := s.Store.Sync(ctx, leagueID)
+		if err != nil {
+			return nil, err
+		}
+		since = nil
+		if rec != nil {
+			since = rec.FollowSince
+		}
 		bf = s.backfill(ctx, leagueID)
 	}
 	var (
@@ -759,7 +770,7 @@ func (s *Service) refresh(ctx context.Context, leagueID string, o refreshOpts) (
 		return nil, err
 	}
 	if rec == nil {
-		rec = &SyncRecord{LeagueID: leagueID}
+		rec = &SyncRecord{LeagueID: leagueID, FollowSince: since}
 	}
 	done := s.now()
 	rec.LastAttemptAt, rec.LastSyncedAt, rec.LastError, rec.Pending, rec.RequestedAt = &done, &now, "", "", nil
@@ -782,7 +793,7 @@ func (s *Service) refresh(ctx context.Context, leagueID string, o refreshOpts) (
 		s.Notify.Notify(ctx, league.Change{LeagueID: leagueID, Kind: league.ChangeLeague})
 	}
 	if create == nil {
-		s.announce(ctx, st, w, now)
+		s.announce(ctx, st, w, now, since)
 	}
 	return &rep, nil
 }

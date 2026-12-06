@@ -145,10 +145,10 @@ func (p *Postgres) Sync(ctx context.Context, leagueID string) (*SyncRecord, erro
 	var r SyncRecord
 	err := p.pool.QueryRow(ctx,
 		`SELECT league_id, last_attempt_at, last_synced_at, coalesce(last_error, ''), coalesce(pending, ''), requested_at,
-		        coalesce(note, ''), coalesce(fingerprint, ''), failures, retry_at
+		        coalesce(note, ''), coalesce(fingerprint, ''), failures, retry_at, follow_since
 		 FROM mirror_sync WHERE league_id = $1`, leagueID).
 		Scan(&r.LeagueID, &r.LastAttemptAt, &r.LastSyncedAt, &r.LastError, &r.Pending, &r.RequestedAt, &r.Note,
-			&r.Fingerprint, &r.Failures, &r.RetryAt)
+			&r.Fingerprint, &r.Failures, &r.RetryAt, &r.FollowSince)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -156,7 +156,7 @@ func (p *Postgres) Sync(ctx context.Context, leagueID string) (*SyncRecord, erro
 		return nil, err
 	}
 	r.LastAttemptAt, r.LastSyncedAt, r.RequestedAt = utc(r.LastAttemptAt), utc(r.LastSyncedAt), utc(r.RequestedAt)
-	r.RetryAt = utc(r.RetryAt)
+	r.RetryAt, r.FollowSince = utc(r.RetryAt), utc(r.FollowSince)
 	return &r, nil
 }
 
@@ -178,23 +178,25 @@ func nullable(s string) *string {
 func (p *Postgres) SaveSync(ctx context.Context, r SyncRecord) error {
 	_, err := p.pool.Exec(ctx,
 		`INSERT INTO mirror_sync (league_id, last_attempt_at, last_synced_at, last_error, pending, requested_at, note,
-		   fingerprint, failures, retry_at)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		   fingerprint, failures, retry_at, follow_since)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 		 ON CONFLICT (league_id) DO UPDATE SET last_attempt_at = EXCLUDED.last_attempt_at,
 		   last_synced_at = EXCLUDED.last_synced_at, last_error = EXCLUDED.last_error, pending = EXCLUDED.pending,
 		   requested_at = EXCLUDED.requested_at, note = EXCLUDED.note, fingerprint = EXCLUDED.fingerprint,
 		   failures = EXCLUDED.failures, retry_at = EXCLUDED.retry_at`,
 		r.LeagueID, r.LastAttemptAt, r.LastSyncedAt, nullable(r.LastError), nullable(r.Pending), r.RequestedAt, nullable(r.Note),
-		nullable(r.Fingerprint), r.Failures, r.RetryAt)
+		nullable(r.Fingerprint), r.Failures, r.RetryAt, r.FollowSince)
 	return err
 }
 
-func (p *Postgres) ForgetFingerprint(ctx context.Context, tx any, leagueID string) error {
+func (p *Postgres) StartFollowing(ctx context.Context, tx any, leagueID string, at time.Time) error {
 	var db store.DB = p.pool
 	if t, ok := tx.(pgx.Tx); ok {
 		db = t
 	}
-	_, err := db.Exec(ctx, `UPDATE mirror_sync SET fingerprint = NULL WHERE league_id = $1`, leagueID)
+	_, err := db.Exec(ctx,
+		`INSERT INTO mirror_sync (league_id, follow_since) VALUES ($1, $2)
+		 ON CONFLICT (league_id) DO UPDATE SET follow_since = EXCLUDED.follow_since, fingerprint = NULL`, leagueID, at)
 	return err
 }
 

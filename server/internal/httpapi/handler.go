@@ -185,7 +185,7 @@ func NewAPI(opts Options) *API {
 	if srv.mirror != nil {
 		// Turning follow mode on forgets the sync fingerprint in the same
 		// transaction (docs/adr/0018).
-		srv.leagues.WithFollowOn(srv.mirror.ForgetFingerprintTx)
+		srv.leagues.WithFollowOn(srv.mirror.StartFollowingTx)
 	}
 	srv.healthCheck = opts.HealthCheck
 	srv.resyncDisabled = opts.ResyncDisabledLeagues

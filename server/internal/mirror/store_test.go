@@ -125,6 +125,24 @@ func TestStore(t *testing.T) {
 		if b, _ := s.Sync(ctx, l.ID); b == nil || b.Fingerprint != "" || b.Failures != 0 || b.RetryAt != nil {
 			t.Errorf("cleared follow fields = %+v", b)
 		}
+		// Since when the league follows: StartFollowing sets it (and forgets
+		// the fingerprint); a saved record keeps it.
+		r.Fingerprint = "abc123"
+		if err := s.SaveSync(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+		since := now.Add(2 * time.Hour)
+		if err := s.StartFollowing(ctx, nil, l.ID, since); err != nil {
+			t.Fatal(err)
+		}
+		other := now.Add(3 * time.Hour)
+		r.FollowSince = &other
+		if err := s.SaveSync(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+		if b, _ := s.Sync(ctx, l.ID); b == nil || b.FollowSince == nil || !b.FollowSince.Equal(since) {
+			t.Errorf("follow since = %+v, want %v", b, since)
+		}
 
 		for i := range 52 {
 			rep := mirror.Report{CheckedAt: now.Add(time.Duration(i) * time.Minute), Status: mirror.ReportIncomplete,

@@ -266,8 +266,8 @@ func (s *Service) restoreFollow(ctx context.Context) {
 		s.log().ErrorContext(ctx, "follow mode was lost (settings saved by an older server); turned back on: deploy with the old API stopped",
 			"league", id)
 		// Moves were made here meanwhile: the next re-sync replaces them.
-		if err := s.ForgetFingerprint(ctx, id); err != nil {
-			s.log().ErrorContext(ctx, "follow mode self-check: forget the sync fingerprint", "league", id, "err", err)
+		if err := s.StartFollowing(ctx, id); err != nil {
+			s.log().ErrorContext(ctx, "follow mode self-check: start following", "league", id, "err", err)
 		}
 	}
 }
@@ -398,6 +398,15 @@ func (s *Service) follow(ctx context.Context, l *league.League, a FollowArgs, no
 	rec, err := s.Store.Sync(ctx, l.ID)
 	if err != nil {
 		return res, err
+	}
+	if rec == nil || rec.FollowSince == nil {
+		// Not known since when the league follows FPL Draft (it should
+		// be: import, switch, migration 26): from now, so the moves FPL
+		// made before are not announced.
+		if err := s.StartFollowing(ctx, l.ID); err != nil {
+			return res, err
+		}
+		rec = nil
 	}
 	if fp := fingerprint(snap, w, now, false); rec != nil && rec.Fingerprint != "" && rec.Fingerprint == fp {
 		res.Unchanged = true
@@ -601,20 +610,21 @@ func (s *Service) failed(ctx context.Context, leagueID string, a FollowArgs, cau
 	return nil
 }
 
-// ForgetFingerprint makes the league's next automatic re-sync apply FPL's
-// state even if FPL shows the same as at the last one: follow mode was
-// turned (back) on, and moves made here meanwhile must be replaced.
-// Only the fingerprint is written, so a pending mark another worker sets
-// meanwhile stays.
-func (s *Service) ForgetFingerprint(ctx context.Context, leagueID string) error {
-	return s.Store.ForgetFingerprint(ctx, nil, leagueID)
+// StartFollowing records that the league follows FPL Draft from now:
+// follow mode was turned (back) on. Its next automatic re-sync applies
+// FPL's state even if FPL shows the same as at the last one (it forgets
+// the fingerprint), so moves made here meanwhile are replaced, and only
+// FPL's moves from now on are announced (SyncRecord.FollowSince). Nothing
+// else is written, so a pending mark another worker sets meanwhile stays.
+func (s *Service) StartFollowing(ctx context.Context, leagueID string) error {
+	return s.Store.StartFollowing(ctx, nil, leagueID, s.now())
 }
 
-// ForgetFingerprintTx is ForgetFingerprint in a league transaction: the
+// StartFollowingTx is StartFollowing in a league transaction: the
 // settings change that turns follow mode on (league.Service.WithFollowOn),
 // so the two commit together.
-func (s *Service) ForgetFingerprintTx(ctx context.Context, tx league.Tx, leagueID string) error {
-	return s.Store.ForgetFingerprint(ctx, tx.Raw(), leagueID)
+func (s *Service) StartFollowingTx(ctx context.Context, tx league.Tx, leagueID string) error {
+	return s.Store.StartFollowing(ctx, tx.Raw(), leagueID, s.now())
 }
 
 // fingerprint summarises FPL's league as a re-sync reads it: the league
@@ -669,14 +679,20 @@ func fingerprint(snap *Snapshot, w *league.World, now time.Time, picks bool) str
 // moves (docs/adr/0018), with the notification types the same moves made
 // here use: a trade's (trade.updated, so the trade's notifications) and
 // each waiver result to its team's manager. Moves older than notifyWithin,
-// or from before the league was imported, are not news. It works from
+// or from before the league started following FPL Draft (since: imported,
+// follow mode turned on, the deploy of follow mode; nil: unknown, nothing
+// is), are not news: members saw them on FPL. It works from
 // the stored league, not from what this re-sync changed, so a re-sync that
 // failed after applying FPL's moves (its retry finds nothing new to apply)
 // still announces them; the notifications' keys (per trade and status,
 // per feed entry) send each once.
-func (s *Service) announce(ctx context.Context, st *league.State, w *league.World, now time.Time) {
-	if st == nil || !st.League.FollowsFPL() {
+func (s *Service) announce(ctx context.Context, st *league.State, w *league.World, now time.Time, since *time.Time) {
+	if st == nil || !st.League.FollowsFPL() || since == nil {
 		return
+	}
+	floor := st.League.CreatedAt
+	if since.After(floor) {
+		floor = *since
 	}
 	id := st.League.ID
 	fpl := map[string]bool{}
@@ -686,7 +702,7 @@ func (s *Service) announce(ctx context.Context, st *league.State, w *league.Worl
 		}
 	}
 	recent := func(t time.Time) bool {
-		return !t.IsZero() && t.After(st.League.CreatedAt) && now.Sub(t) <= notifyWithin
+		return !t.IsZero() && t.After(floor) && now.Sub(t) <= notifyWithin
 	}
 	trades, err := s.Leagues.Trades(ctx, id)
 	if err != nil {
