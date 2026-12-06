@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/aatrey56/myfantasyprem/server/internal/league"
@@ -62,6 +63,9 @@ const (
 	ReasonRetry = "retry"
 	// ReasonBusyRetry: another re-sync or check held the league.
 	ReasonBusyRetry = "busy_retry"
+	// ReasonPicksRetry: FPL had not published every lineup of the
+	// gameweek just locked.
+	ReasonPicksRetry = "picks_retry"
 )
 
 // The automatic re-sync calendar (docs/adr/0018).
@@ -93,6 +97,12 @@ const (
 	// which a crashed one's mark is stale.
 	busyRetryEvery = 10 * time.Minute
 	busyRetries    = 4
+	// picksRetryBase and picksRetries: a re-sync that finds a seat's picks
+	// of the gameweek just locked missing (FPL publishes them some minutes
+	// after the deadline) tries again 10, 20 and 40 minutes later, matches
+	// or not: until then that team plays its last gameweek's lineup.
+	picksRetryBase = 10 * time.Minute
+	picksRetries   = 3
 	// A failed re-sync is retried after retryBase, doubling to retryMax,
 	// at most maxRetries times in a row; the next slot covers it after.
 	retryBase  = 5 * time.Minute
@@ -259,6 +269,9 @@ type FollowResult struct {
 	// WaitingWaivers: a waiver slot found FPL's run not done yet (a retry
 	// is scheduled).
 	WaitingWaivers bool
+	// MissingPicks: a seat's picks of the gameweek just locked were not
+	// public yet (a retry is scheduled).
+	MissingPicks bool
 	// Err is why it failed (a retry is scheduled); the league kept its
 	// state.
 	Err error
@@ -304,8 +317,11 @@ func (s *Service) Follow(ctx context.Context, a FollowArgs) (FollowResult, error
 	if res.WaitingWaivers {
 		s.retryWaivers(ctx, a)
 	}
+	if res.MissingPicks {
+		s.retryPicks(ctx, a)
+	}
 	s.log().InfoContext(ctx, "automatic re-sync", "league", l.ID, "reason", a.Reason, "unchanged", res.Unchanged,
-		"waiting_waivers", res.WaitingWaivers)
+		"waiting_waivers", res.WaitingWaivers, "missing_picks", res.MissingPicks)
 	return res, nil
 }
 
@@ -333,8 +349,52 @@ func (s *Service) follow(ctx context.Context, l *league.League, a FollowArgs, no
 		rec.Failures, rec.RetryAt = 0, nil
 		return res, s.Store.SaveSync(ctx, *rec)
 	}
-	_, err = s.refresh(ctx, l.ID, refreshOpts{pre: &fetched{w: w, snap: snap}, auto: true})
-	return res, err
+	if _, err = s.refresh(ctx, l.ID, refreshOpts{pre: &fetched{w: w, snap: snap}, auto: true}); err != nil {
+		return res, err
+	}
+	res.MissingPicks = s.missingPicks(ctx, l.ID, snap, w, now)
+	return res, nil
+}
+
+// missingPicks reports whether a seat's picks of the newest gameweek whose
+// deadline has passed are missing from snap. A seat missing an older
+// gameweek's (FPL never published them) is logged once: each re-sync
+// fetches them again (no fingerprint is stored without them).
+func (s *Service) missingPicks(ctx context.Context, leagueID string, snap *Snapshot, w *league.World, now time.Time) bool {
+	gws := pickGameweeks(snap.Details, w, now)
+	if len(gws) == 0 {
+		return false
+	}
+	last, missing := gws[len(gws)-1], false
+	for _, e := range realSeats(snap.Details) {
+		for _, gw := range gws {
+			if snap.Picks[e.ExternalID][gw] != nil {
+				continue
+			}
+			if gw == last {
+				missing = true
+			} else if _, seen := s.missingLogged.LoadOrStore(leagueID+"/"+e.ExternalID+"/"+strconv.Itoa(gw), true); !seen {
+				s.log().WarnContext(ctx, "automatic re-sync: FPL has no picks for a past gameweek; every re-sync applies in full",
+					"league", leagueID, "entry", e.EntryID, "gameweek", gw)
+			}
+		}
+	}
+	return missing
+}
+
+// retryPicks schedules the next try for the gameweek's missing picks,
+// picksRetryBase after this one and doubling, picksRetries times.
+func (s *Service) retryPicks(ctx context.Context, a FollowArgs) {
+	n := 1
+	if a.Reason == ReasonPicksRetry {
+		n = a.Attempt + 1
+	}
+	if n > picksRetries {
+		s.log().WarnContext(ctx, "automatic re-sync: FPL's picks still missing; the next slot fetches them", "league", a.LeagueID)
+		return
+	}
+	s.retry(ctx, FollowArgs{LeagueID: a.LeagueID, At: a.At.Add(picksRetryBase << (n - 1)), Reason: ReasonPicksRetry,
+		Gameweek: a.Gameweek, Attempt: n, Origin: origin(a)})
 }
 
 func waiverSlot(a FollowArgs) bool {

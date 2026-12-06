@@ -634,3 +634,54 @@ func TestFollowBusySlotRetries(t *testing.T) {
 		}
 	})
 }
+
+// gameweek is gameweek n of the stored calendar.
+func gameweek(t *testing.T, e *env, n int) stats.Gameweek {
+	t.Helper()
+	gws, err := e.stats.Gameweeks(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range gws {
+		if g.Number == n {
+			return g
+		}
+	}
+	t.Fatalf("no gameweek %d", n)
+	return stats.Gameweek{}
+}
+
+// The deadline's re-sync finds FPL has not published the locked picks yet:
+// it tries again 10, 20 and 40 minutes later (matches or not), then
+// leaves it to the next slot.
+func TestFollowRetriesMissingPicksAfterTheDeadline(t *testing.T) {
+	realEnvs(t, func(t *testing.T, e *env) {
+		_, st, _ := importReal(t, e)
+		lid := st.League.ID
+		rec := &recording{}
+		e.svc.Sched = rec
+		*e.clock = gameweek(t, e, 7).DeadlineAt.Add(10 * time.Minute)
+		slot := mirror.FollowArgs{LeagueID: lid, At: e.now(), Reason: mirror.ReasonAfterDeadline, Gameweek: 7}
+		res, err := e.svc.Follow(ctx, slot)
+		if err != nil || res.Err != nil || !res.MissingPicks {
+			t.Fatalf("follow without GW7's picks = %+v %v", res, err)
+		}
+		a := slot
+		for i, wait := range []time.Duration{10 * time.Minute, 20 * time.Minute, 40 * time.Minute} {
+			want := mirror.FollowArgs{LeagueID: lid, At: a.At.Add(wait), Reason: mirror.ReasonPicksRetry, Gameweek: 7,
+				Attempt: i + 1, Origin: mirror.ReasonAfterDeadline}
+			got := followArgs(rec)
+			if len(got) != i+1 || got[i] != want {
+				t.Fatalf("retry %d = %+v, want %+v", i+1, got, want)
+			}
+			a = want
+			*e.clock = a.At
+			if res, err := e.svc.Follow(ctx, a); err != nil || !res.MissingPicks {
+				t.Fatalf("retry %d = %+v %v", i+1, res, err)
+			}
+		}
+		if got := followArgs(rec); len(got) != 3 {
+			t.Errorf("retried after the third: %+v", got)
+		}
+	})
+}

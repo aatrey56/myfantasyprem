@@ -91,6 +91,9 @@ type Service struct {
 	// hourly planner does not schedule one twice on the in-memory
 	// scheduler (River also refuses a duplicate by its arguments).
 	planned sync.Map
+	// missingLogged remembers the past picks FPL never published that
+	// this process logged (missingPicks).
+	missingLogged sync.Map
 }
 
 // Backfiller fetches finished gameweeks' stats the poller has not loaded
