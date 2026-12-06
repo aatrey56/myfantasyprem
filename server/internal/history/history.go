@@ -86,7 +86,9 @@ func SeasonStart(now time.Time) time.Time {
 // Run fetches every code not saved since `since`: with SeasonStart, each
 // player once per season plus any player seen for the first time. A zero
 // `since` fetches only codes never fetched. A failure for one player is
-// logged and counted, and the run goes on; the context ending stops it.
+// logged and counted, is not recorded as fetched (the next run tries
+// again), and the run goes on; the context ending stops it. A batch in
+// which every fetch failed is logged at warn as a whole.
 func (f *Fetcher) Run(ctx context.Context, since time.Time) (Result, error) {
 	var res Result
 	codes, err := f.Codes(ctx)
@@ -164,6 +166,9 @@ func (f *Fetcher) Run(ctx context.Context, since time.Time) (Result, error) {
 			continue
 		}
 		res.Fetched++
+	}
+	if res.Failed > 0 && res.Fetched == 0 {
+		log.WarnContext(ctx, "player history: every fetch in the batch failed", "failed", res.Failed, "missing", res.Missing)
 	}
 	return res, nil
 }
