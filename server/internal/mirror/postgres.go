@@ -189,6 +189,15 @@ func (p *Postgres) SaveSync(ctx context.Context, r SyncRecord) error {
 	return err
 }
 
+func (p *Postgres) ForgetFingerprint(ctx context.Context, tx any, leagueID string) error {
+	var db store.DB = p.pool
+	if t, ok := tx.(pgx.Tx); ok {
+		db = t
+	}
+	_, err := db.Exec(ctx, `UPDATE mirror_sync SET fingerprint = NULL WHERE league_id = $1`, leagueID)
+	return err
+}
+
 func (p *Postgres) Request(ctx context.Context, leagueID, kind string, at, staleBefore time.Time) (bool, error) {
 	tag, err := p.pool.Exec(ctx,
 		`INSERT INTO mirror_sync (league_id, pending, requested_at) VALUES ($1, $2, $3)

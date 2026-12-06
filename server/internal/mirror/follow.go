@@ -427,13 +427,10 @@ func (s *Service) failed(ctx context.Context, leagueID string, a FollowArgs, cau
 // ForgetFingerprint makes the league's next automatic re-sync apply FPL's
 // state even if FPL shows the same as at the last one: follow mode was
 // turned (back) on, and moves made here meanwhile must be replaced.
+// Only the fingerprint is written, so a pending mark another worker sets
+// meanwhile stays.
 func (s *Service) ForgetFingerprint(ctx context.Context, leagueID string) error {
-	rec, err := s.Store.Sync(ctx, leagueID)
-	if err != nil || rec == nil || rec.Fingerprint == "" {
-		return err
-	}
-	rec.Fingerprint = ""
-	return s.Store.SaveSync(ctx, *rec)
+	return s.Store.ForgetFingerprint(ctx, nil, leagueID)
 }
 
 // fingerprint summarises FPL's league as a re-sync reads it: the league

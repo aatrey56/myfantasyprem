@@ -113,6 +113,10 @@ type Store interface {
 
 	Sync(ctx context.Context, leagueID string) (*SyncRecord, error)
 	SaveSync(ctx context.Context, r SyncRecord) error
+	// ForgetFingerprint clears the league's sync fingerprint and nothing
+	// else (one atomic write). tx is a league transaction's
+	// (league.Tx.Raw) to commit with it, or nil.
+	ForgetFingerprint(ctx context.Context, tx any, leagueID string) error
 	// Request marks a re-sync or check pending at at, unless one is
 	// already pending since staleBefore or later; it reports whether it
 	// did. Atomic, so two requests cannot both win.
@@ -238,6 +242,16 @@ func (m *Memory) SaveSync(_ context.Context, r SyncRecord) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.syncs[r.LeagueID] = r
+	return nil
+}
+
+func (m *Memory) ForgetFingerprint(_ context.Context, _ any, leagueID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if r, ok := m.syncs[leagueID]; ok {
+		r.Fingerprint = ""
+		m.syncs[leagueID] = r
+	}
 	return nil
 }
 

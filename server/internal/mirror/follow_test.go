@@ -519,3 +519,48 @@ func TestFollowSkipsWhenFollowModeIsTurnedOffMidSync(t *testing.T) {
 		}
 	})
 }
+
+// racyStore lets another worker act between a read of the sync record and
+// what follows it.
+type racyStore struct {
+	mirror.Store
+	afterSync func()
+}
+
+func (s *racyStore) Sync(ctx context.Context, leagueID string) (*mirror.SyncRecord, error) {
+	r, err := s.Store.Sync(ctx, leagueID)
+	if f := s.afterSync; f != nil {
+		s.afterSync = nil
+		f()
+	}
+	return r, err
+}
+
+// Forgetting the fingerprint (follow mode turned back on) changes only the
+// fingerprint: a re-sync another worker marks pending meanwhile stays
+// pending.
+func TestForgetFingerprintKeepsAPendingMark(t *testing.T) {
+	realEnvs(t, func(t *testing.T, e *env) {
+		_, st, _ := importReal(t, e)
+		lid := st.League.ID
+		store := &racyStore{Store: e.svc.Store}
+		e.svc.Store = store
+		at := e.now()
+		store.afterSync = func() {
+			if ok, err := store.Request(ctx, lid, mirror.PendingResync, at, at.Add(-time.Hour)); err != nil || !ok {
+				t.Fatalf("request = %v %v", ok, err)
+			}
+		}
+		if err := e.svc.ForgetFingerprint(ctx, lid); err != nil {
+			t.Fatal(err)
+		}
+		if f := store.afterSync; f != nil { // it read nothing: the request comes after
+			store.afterSync = nil
+			f()
+		}
+		r, _ := store.Sync(ctx, lid)
+		if r.Fingerprint != "" || r.Pending != mirror.PendingResync || r.RequestedAt == nil || !r.RequestedAt.Equal(at) {
+			t.Errorf("record = %+v", r)
+		}
+	})
+}
