@@ -637,8 +637,8 @@ type fetched struct {
 // then in one transaction clear what was played here (Reset) and apply
 // FPL's state (Apply); rescore, verify, and store the report and the sync
 // record (with the re-sync's notice and FPL's fingerprint). In a league
-// that follows FPL Draft it then tells the members about FPL's new moves
-// (moved).
+// that follows FPL Draft it then tells the members about FPL's recent
+// moves (announce).
 func (s *Service) refresh(ctx context.Context, leagueID string, o refreshOpts) (*Report, error) {
 	now := s.now()
 	create := o.create
@@ -679,10 +679,7 @@ func (s *Service) refresh(ctx context.Context, leagueID string, o refreshOpts) (
 		return nil, err
 	}
 
-	var (
-		cancelled Cancelled
-		mv        moved
-	)
+	var cancelled Cancelled
 	err = s.Leagues.Tx(ctx, func(tx league.Tx) error {
 		st, err := tx.LoadState(ctx, leagueID)
 		if err != nil {
@@ -711,12 +708,8 @@ func (s *Service) refresh(ctx context.Context, leagueID string, o refreshOpts) (
 		if o.auto && !st.League.FollowsFPL() {
 			return errNotFollowing
 		}
-		was := tradeStatuses(st)
 		cancelled = Reset(st, plan, now)
 		Apply(st, plan, w, now)
-		if create == nil && st.League.FollowsFPL() {
-			mv = movesSince(st, was)
-		}
 		if create != nil {
 			if _, owns := st.League.TeamOf(create.UserID); !owns {
 				mine := Seats(st)[plan.Seats[create.Seat-1].ExternalID]
@@ -788,7 +781,9 @@ func (s *Service) refresh(ctx context.Context, leagueID string, o refreshOpts) (
 	if s.Notify != nil {
 		s.Notify.Notify(ctx, league.Change{LeagueID: leagueID, Kind: league.ChangeLeague})
 	}
-	s.announce(ctx, st, mv, w, now)
+	if create == nil {
+		s.announce(ctx, st, w, now)
+	}
 	return &rep, nil
 }
 

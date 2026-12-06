@@ -659,59 +659,41 @@ func fingerprint(snap *Snapshot, w *league.World, now time.Time, picks bool) str
 	return hex.EncodeToString(sum[:])
 }
 
-// moved is what FPL did that a re-sync of a following league brought in:
-// the imported trades whose status changed (new ones included) and the
-// waiver results.
-type moved struct {
-	trades []league.Trade
-	txns   []league.Txn
-}
-
-// tradeStatuses is each trade's status, before a re-sync.
-func tradeStatuses(st *league.State) map[string]string {
-	out := make(map[string]string, len(st.Trades))
-	for _, tr := range st.Trades {
-		out[tr.ID] = tr.Status
-	}
-	return out
-}
-
-// movesSince lists FPL's moves the re-sync just applied to st (was: the
-// trade statuses before it). Trades made here that the re-sync cancelled
-// are not FPL's moves; the notice counts them.
-func movesSince(st *league.State, was map[string]string) moved {
-	imported := map[string]bool{}
-	for k, id := range st.Refs {
-		if k.Entity == league.RefTrade && k.Provider == Provider {
-			imported[id] = true
-		}
-	}
-	var mv moved
-	for _, tr := range st.Trades {
-		if imported[tr.ID] && was[tr.ID] != tr.Status {
-			mv.trades = append(mv.trades, tr)
-		}
-	}
-	for _, x := range st.NewTxns {
-		if x.Kind == league.TxnWaiver {
-			mv.txns = append(mv.txns, x)
-		}
-	}
-	return mv
-}
-
 // announce tells the members of a following league about FPL's recent
 // moves (docs/adr/0018), with the notification types the same moves made
 // here use: a trade's (trade.updated, so the trade's notifications) and
-// each waiver result to its team's manager. Moves older than notifyWithin
-// are not news. A re-sync that brought nothing new says nothing.
-func (s *Service) announce(ctx context.Context, st *league.State, mv moved, w *league.World, now time.Time) {
-	if st == nil || (len(mv.trades) == 0 && len(mv.txns) == 0) {
+// each waiver result to its team's manager. Moves older than notifyWithin,
+// or from before the league was imported, are not news. It works from
+// the stored league, not from what this re-sync changed, so a re-sync that
+// failed after applying FPL's moves (its retry finds nothing new to apply)
+// still announces them; the notifications' keys (per trade and status,
+// per feed entry) send each once.
+func (s *Service) announce(ctx context.Context, st *league.State, w *league.World, now time.Time) {
+	if st == nil || !st.League.FollowsFPL() {
 		return
 	}
-	recent := func(t time.Time) bool { return !t.IsZero() && now.Sub(t) <= notifyWithin }
+	id := st.League.ID
+	fpl := map[string]bool{}
+	for k, v := range st.Refs {
+		if k.Provider == Provider && (k.Entity == league.RefTrade || k.Entity == league.RefTransaction) {
+			fpl[v] = true
+		}
+	}
+	recent := func(t time.Time) bool {
+		return !t.IsZero() && t.After(st.League.CreatedAt) && now.Sub(t) <= notifyWithin
+	}
+	trades, err := s.Leagues.Trades(ctx, id)
+	if err != nil {
+		s.log().WarnContext(ctx, "re-sync: FPL's moves not announced", "league", id, "err", err)
+		return
+	}
+	feed, err := s.Leagues.Transactions(ctx, id)
+	if err != nil {
+		s.log().WarnContext(ctx, "re-sync: FPL's moves not announced", "league", id, "err", err)
+		return
+	}
 	var changes []league.Change
-	for _, tr := range mv.trades {
+	for _, tr := range trades {
 		at := tr.CreatedAt
 		switch {
 		case tr.Status == league.TradeProcessed:
@@ -721,20 +703,20 @@ func (s *Service) announce(ctx context.Context, st *league.State, mv moved, w *l
 		case tr.RespondedAt != nil:
 			at = *tr.RespondedAt
 		}
-		if recent(at) {
-			changes = append(changes, league.Change{LeagueID: st.League.ID, Kind: league.ChangeTrade, TradeID: tr.ID})
+		if fpl[tr.ID] && recent(at) {
+			changes = append(changes, league.Change{LeagueID: id, Kind: league.ChangeTrade, TradeID: tr.ID})
 		}
 	}
 	var txns []league.Txn
 	gws := map[int]bool{}
-	for _, x := range mv.txns {
-		if recent(x.OccurredAt) {
+	for _, x := range feed {
+		if x.Kind == league.TxnWaiver && fpl[x.ID] && recent(x.OccurredAt) {
 			txns = append(txns, x)
 			gws[x.Gameweek] = true
 		}
 	}
 	for gw := range gws {
-		changes = append(changes, league.Change{LeagueID: st.League.ID, Kind: league.ChangeWaivers, Gameweek: gw})
+		changes = append(changes, league.Change{LeagueID: id, Kind: league.ChangeWaivers, Gameweek: gw})
 	}
 	if s.Notify != nil && len(changes) > 0 {
 		s.Notify.Notify(ctx, changes...)
@@ -749,27 +731,34 @@ func (s *Service) announce(ctx context.Context, st *league.State, mv moved, w *l
 		return "a player"
 	}
 	if _, err := s.Alert.Send(ctx, notifications.WaiverTxnEvents(st.League, txns, name)...); err != nil {
-		s.log().WarnContext(ctx, "re-sync: waiver result notifications", "league", st.League.ID, "err", err)
+		s.log().WarnContext(ctx, "re-sync: waiver result notifications", "league", id, "err", err)
 	}
 }
 
-// processedAt is when FPL processed a trade this re-sync first sees
-// processed. FPL's times are the offer's and the acceptance's (days
-// earlier); it processes accepted trades at the next waiver deadline, so
-// that is the time, or now when no deadline since the acceptance has
-// passed (a trade processed at another time).
+// processedAt is when FPL processed a trade. FPL's times are the offer's
+// and the acceptance's (days earlier); it processes accepted trades at the
+// next waiver deadline, so that is the time. When no deadline has passed
+// since the acceptance (a trade processed at another time) it is now, for
+// notifyWithin after the acceptance, then the acceptance: news while it
+// is recent, never after.
 func processedAt(tr league.Trade, w *league.World, now time.Time) time.Time {
 	accepted := tr.CreatedAt
 	if tr.RespondedAt != nil {
 		accepted = *tr.RespondedAt
 	}
-	at := now
+	var first time.Time
 	for _, g := range w.Gameweeks {
-		if d := g.WaiverDeadlineAt; !d.Before(accepted) && d.Before(at) {
-			at = d
+		if d := g.WaiverDeadlineAt; !d.Before(accepted) && !d.After(now) && (first.IsZero() || d.Before(first)) {
+			first = d
 		}
 	}
-	return at
+	switch {
+	case !first.IsZero():
+		return first
+	case now.Sub(accepted) <= notifyWithin:
+		return now
+	}
+	return accepted
 }
 
 // followView fills the view's next automatic re-sync.

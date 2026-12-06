@@ -162,16 +162,20 @@ league.
 - An unchanged re-sync writes nothing to the league, sends no event and
   no notification.
 - A re-sync that applies FPL's state sends `league.updated` (the app
-  refetches) and tells members only about FPL's new moves, with the
+  refetches) and tells members about FPL's recent moves, with the
   notification types the same moves made here use: each imported trade
-  whose status changed (now waiting, processed or vetoed) as a
-  `trade.updated` change, which the notification producer turns into
-  `trade_accepted`, `trade_reviewed`, `trade_processed`,
-  `league_trade_processed` or `league_trade_vetoed` (keyed per trade and
-  status, so never twice); each new FPL waiver transaction as a
-  `waiver_result` to its team's manager ("Waiver claim won/lost", keyed by
-  the feed entry) and `waivers.processed` for the app. Moves older than 72
-  hours when first seen are not news.
+  (waiting, processed or vetoed) as a `trade.updated` change, which the
+  notification producer turns into `trade_accepted`, `trade_reviewed`,
+  `trade_processed`, `league_trade_processed` or `league_trade_vetoed`
+  (keyed per trade and status, so never twice); each FPL waiver
+  transaction as a `waiver_result` to its team's manager ("Waiver claim
+  won/lost", keyed by the feed entry) and `waivers.processed` for the app.
+  A move is news for 72 hours, and only after the league was imported; a
+  processed trade counts from the waiver deadline that processed it (FPL's
+  own times are the offer's and the acceptance's). The moves are read from
+  the stored league, not from what this re-sync changed, so the retry of a
+  re-sync that failed after applying them still announces them; the keys
+  send each once.
 - An automatic re-sync writes a notice only when it cancelled something
   (the first one after the league started following), not every few hours.
 - Automatic re-syncs are not commissioner moves: only the commissioner's

@@ -941,3 +941,35 @@ func TestFollowSafetySlotSkipsWhileMatchesAreOn(t *testing.T) {
 		}
 	})
 }
+
+// A re-sync that applied FPL's moves and then failed (here: its sync record
+// could not be written) has its retry announce them, though the retry
+// applies nothing new.
+func TestFollowAnnouncesAfterAFailedRetry(t *testing.T) {
+	pendingEnvs(t, func(t *testing.T, e *env, stage *fplStage) {
+		_, st, _ := importReal(t, e)
+		lid := st.League.ID
+		notes := &leaguetest.Notes{}
+		e.svc.Notify = notes
+		store := &saveFails{Store: e.svc.Store}
+		e.svc.Store = store
+		stage.state = "p"
+		*e.clock = e.clock.Add(time.Hour)
+		a := mirror.FollowArgs{LeagueID: lid, At: e.now(), Reason: mirror.ReasonSafety}
+		store.fail.Store(true)
+		if _, err := e.svc.Follow(ctx, a); err == nil {
+			t.Fatal("follow with the sync record failing returned no error")
+		}
+		store.fail.Store(false)
+		tr := importedTrade(t, e, lid, pendingTrade)
+		if tr.Status != league.TradeProcessed {
+			t.Fatalf("trade not applied by the failed run: %+v", tr)
+		}
+		if res, err := e.svc.Follow(ctx, a); err != nil || res.Err != nil {
+			t.Fatalf("River's retry = %+v %v", res, err)
+		}
+		if !slices.ContainsFunc(notes.Changes, func(c league.Change) bool { return c.Kind == league.ChangeTrade && c.TradeID == tr.ID }) {
+			t.Errorf("processed trade not announced after the retry: %+v", notes.Changes)
+		}
+	})
+}
