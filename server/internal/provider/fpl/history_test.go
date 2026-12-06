@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -13,9 +14,83 @@ import (
 	"github.com/aatrey56/myfantasyprem/server/internal/provider"
 )
 
-// testdata/element-summary/{1,3}.json are real history_past rows (FPL,
-// 2026-10-17): element 1 (code 1001) carries Raya's five seasons, element 3
-// (code 1003) Henderson's seventeen, with no 2024/25 (he played abroad).
+// testdata/classic/element-summary/{201,203}.json are real history_past
+// rows (classic FPL, 2026-10-17): classic element 201 (code 1001, Draft
+// element 1) carries Raya's five seasons, 203 (code 1003, Draft element 3)
+// Henderson's seventeen, with no 2024/25 (he played abroad). Classic ids
+// come from testdata/classic/bootstrap-static.json and differ from Draft's.
+
+// History is read from classic FPL by classic id, never from Draft (whose
+// element-summary has no history_past): the requests are classic's
+// bootstrap and /element-summary/201/ on classic's host.
+func TestSeasonHistoryAsksClassicFPLByClassicID(t *testing.T) {
+	var urls []string
+	tr := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		urls = append(urls, req.URL.String())
+		return DirTransport{FS: os.DirFS("testdata")}.RoundTrip(req)
+	})
+	c := New(Options{Transport: tr, Logger: quiet(), MinInterval: -1, UserAgent: "ua-test"})
+	got, err := c.SeasonHistory(ctx, "1001")
+	if err != nil || len(got) != 5 || got[4].Season != "2025/26" || *got[4].TotalPoints != 162 {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+	want := []string{
+		"https://fantasy.premierleague.com/api/bootstrap-static/",
+		"https://fantasy.premierleague.com/api/element-summary/201/",
+	}
+	if !slices.Equal(urls, want) {
+		t.Fatalf("requests %v, want %v", urls, want)
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// FPL_CLASSIC_BASE_URL (Options.ClassicBaseURL) moves classic requests,
+// with the client's User-Agent; Draft's base is untouched.
+func TestSeasonHistoryClassicBaseURLAndUserAgent(t *testing.T) {
+	var reqs []*http.Request
+	files := DirTransport{FS: os.DirFS("testdata")}
+	tr := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		reqs = append(reqs, req)
+		r := req.Clone(req.Context())
+		r.URL.Host = classicHost
+		return files.RoundTrip(r)
+	})
+	c := New(Options{Transport: tr, Logger: quiet(), MinInterval: -1, UserAgent: "ua-test",
+		ClassicBaseURL: "http://classic.test/api/"})
+	if _, err := c.SeasonHistory(ctx, "1003"); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range reqs {
+		if r.URL.Host != "classic.test" || r.Header.Get("User-Agent") != "ua-test" {
+			t.Errorf("request %s with User-Agent %q", r.URL, r.Header.Get("User-Agent"))
+		}
+	}
+	if len(reqs) != 2 || reqs[1].URL.Path != "/api/element-summary/203/" {
+		t.Fatalf("%d requests, last %s", len(reqs), reqs[len(reqs)-1].URL)
+	}
+}
+
+// Draft's element-summary has no history_past. Such a reply is an error,
+// never an empty career: saving it would mark the player fetched.
+func TestDecodeHistoryPastRequiresHistoryPast(t *testing.T) {
+	for _, body := range []string{`{"fixtures":[],"history":[]}`, `{"history_past":null}`} {
+		if got, err := decodeHistoryPast([]byte(body), "1001"); err == nil {
+			t.Errorf("%s: got %v, want an error", body, got)
+		}
+	}
+	got, err := decodeHistoryPast([]byte(`{"fixtures":[],"history":[],"history_past":[]}`), "1001")
+	if err != nil || got == nil || len(got) != 0 {
+		t.Fatalf("empty history_past: %v, %v; want no seasons", got, err)
+	}
+	fsys := testFS(t, map[string]string{"classic/element-summary/201.json": `{"fixtures":[],"history":[]}`})
+	c := New(Options{Transport: DirTransport{FS: fsys}, Logger: quiet(), MinInterval: -1})
+	if _, err := c.SeasonHistory(ctx, "1001"); !errors.Is(err, provider.ErrInvalid) {
+		t.Fatalf("err = %v, want ErrInvalid", err)
+	}
+}
 
 func TestSeasonHistoryMapsTotalsAndLinksByCode(t *testing.T) {
 	got, err := dirClient().SeasonHistory(context.Background(), "1001")
@@ -106,10 +181,11 @@ func TestSeasonHistoryUnknownPlayerIsNotFound(t *testing.T) {
 	if !errors.Is(err, provider.ErrNotFound) {
 		t.Fatalf("err = %v, want ErrNotFound", err)
 	}
-	// Element 2 (code 1002) exists but has no recorded summary: a 404.
+	// Classic element 202 (code 1002) is listed but has no recorded
+	// summary: a 404 for a listed player is an upstream error, not "none".
 	_, err = dirClient().SeasonHistory(context.Background(), "1002")
-	if !errors.Is(err, provider.ErrNotFound) {
-		t.Fatalf("err = %v, want ErrNotFound", err)
+	if errors.Is(err, provider.ErrNotFound) || !errors.Is(err, provider.ErrUpstream) {
+		t.Fatalf("err = %v, want ErrUpstream and not ErrNotFound", err)
 	}
 }
 
@@ -165,7 +241,8 @@ func isNil(v any) bool {
 func testFS(t *testing.T, over map[string]string) fstest.MapFS {
 	t.Helper()
 	m := fstest.MapFS{}
-	for _, p := range []string{"bootstrap-static.json", "element-summary/1.json", "element-summary/3.json"} {
+	for _, p := range []string{"bootstrap-static.json", "classic/bootstrap-static.json",
+		"classic/element-summary/201.json", "classic/element-summary/203.json"} {
 		b, err := os.ReadFile("testdata/" + p)
 		if err != nil {
 			t.Fatal(err)
@@ -183,8 +260,8 @@ func testFS(t *testing.T, over map[string]string) fstest.MapFS {
 // and nothing is returned for the wrong player.
 func TestSeasonHistoryRejectsAnotherPlayersSummary(t *testing.T) {
 	fsys := testFS(t, nil)
-	// Element 1 now answers with Henderson's (code 1003) rows.
-	fsys["element-summary/1.json"] = fsys["element-summary/3.json"]
+	// Classic element 201 now answers with Henderson's (code 1003) rows.
+	fsys["classic/element-summary/201.json"] = fsys["classic/element-summary/203.json"]
 	c := New(Options{Transport: DirTransport{FS: fsys}, Logger: quiet(), MinInterval: -1})
 	got, err := c.SeasonHistory(ctx, "1001")
 	if err == nil || errors.Is(err, provider.ErrNotFound) {
@@ -192,24 +269,26 @@ func TestSeasonHistoryRejectsAnotherPlayersSummary(t *testing.T) {
 	}
 }
 
-// RefreshIndex re-reads bootstrap, so the next lookup uses the new ids.
+// RefreshIndex re-reads classic's bootstrap, so the next lookup uses the
+// new ids.
 func TestRefreshIndexPicksUpReassignedIDs(t *testing.T) {
 	fsys := testFS(t, nil)
 	c := New(Options{Transport: DirTransport{FS: fsys}, Logger: quiet(), MinInterval: -1})
 	if _, err := c.SeasonHistory(ctx, "1001"); err != nil {
 		t.Fatal(err)
 	}
-	// Rollover: codes 1001 and 1003 swap element ids 1 and 3.
-	boot := strings.Replace(string(fsys["bootstrap-static.json"].Data), `"code": 1001`, `"code": X`, 1)
+	// Rollover: codes 1001 and 1003 swap classic element ids 201 and 203.
+	boot := strings.Replace(string(fsys["classic/bootstrap-static.json"].Data), `"code": 1001`, `"code": X`, 1)
 	boot = strings.Replace(boot, `"code": 1003`, `"code": 1001`, 1)
 	boot = strings.Replace(boot, `"code": X`, `"code": 1003`, 1)
-	fsys["bootstrap-static.json"] = &fstest.MapFile{Data: []byte(boot)}
-	fsys["element-summary/1.json"], fsys["element-summary/3.json"] = fsys["element-summary/3.json"], fsys["element-summary/1.json"]
+	fsys["classic/bootstrap-static.json"] = &fstest.MapFile{Data: []byte(boot)}
+	a, b := "classic/element-summary/201.json", "classic/element-summary/203.json"
+	fsys[a], fsys[b] = fsys[b], fsys[a]
 	if err := c.RefreshIndex(ctx); err != nil {
 		t.Fatal(err)
 	}
 	got, err := c.SeasonHistory(ctx, "1001")
-	// Raya's five seasons, now from element 3.
+	// Raya's five seasons, now from classic element 203.
 	if err != nil || len(got) != 5 {
 		t.Fatalf("got %d seasons, %v", len(got), err)
 	}
@@ -225,7 +304,7 @@ func (c *countingTransport) RoundTrip(req *http.Request) (*http.Response, error)
 	return c.inner.RoundTrip(req)
 }
 
-// A code no longer in FPL's bootstrap is not found from the cached index;
+// A code no longer in classic's bootstrap is not found from the cached index;
 // it does not refetch bootstrap on every call (the batch refreshes it).
 func TestSeasonHistoryUnknownCodeDoesNotRefetchBootstrap(t *testing.T) {
 	tr := &countingTransport{inner: DirTransport{FS: os.DirFS("testdata")}}
@@ -236,7 +315,7 @@ func TestSeasonHistoryUnknownCodeDoesNotRefetchBootstrap(t *testing.T) {
 		}
 	}
 	if len(tr.paths) != 1 {
-		t.Fatalf("requests %v, want one bootstrap", tr.paths)
+		t.Fatalf("requests %v, want one classic bootstrap", tr.paths)
 	}
 }
 
@@ -250,6 +329,60 @@ func TestSeasonLiveReadsBootstrapsFirstDeadline(t *testing.T) {
 		got, first, err := dirClient().SeasonLive(ctx, since)
 		if err != nil || got != want || !first.Equal(time.Date(2026, 8, 14, 17, 30, 0, 0, time.UTC)) {
 			t.Errorf("SeasonLive(%v) = %v, %v, %v; want %v, 2026-08-14 17:30", since, got, first, err, want)
+		}
+	}
+}
+
+// lastSeasonEvents is classic's events before its relaunch: last season's
+// game (first deadline 2025-08-15).
+const lastSeasonEvents = `"events": [{"id": 1, "deadline_time": "2025-08-15T17:30:00Z"}, {"id": 2, "deadline_time": "2025-08-22T17:30:00Z"}],`
+
+// classicOnLastSeason is testdata's classic bootstrap still serving last
+// season's game.
+func classicOnLastSeason(t *testing.T, fsys fstest.MapFS) {
+	t.Helper()
+	boot := string(fsys["classic/bootstrap-static.json"].Data)
+	i, j := strings.Index(boot, `"events"`), strings.LastIndex(boot, "]")
+	if i < 0 || j < i {
+		t.Fatal("no events in classic bootstrap")
+	}
+	fsys["classic/bootstrap-static.json"] = &fstest.MapFile{Data: []byte(boot[:i] + strings.TrimSuffix(lastSeasonEvents, ",") + boot[j+1:])}
+}
+
+// Draft can relaunch before classic: history_past (classic's) still lacks
+// the season just finished, so the new season is not live until classic's
+// first deadline is in it too. The earlier deadline is returned.
+func TestSeasonLiveNeedsClassicOnTheNewSeason(t *testing.T) {
+	fsys := testFS(t, nil)
+	classicOnLastSeason(t, fsys)
+	c := New(Options{Transport: DirTransport{FS: fsys}, Logger: quiet(), MinInterval: -1})
+	since := time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
+	live, first, err := c.SeasonLive(ctx, since)
+	if err != nil || live || !first.Equal(time.Date(2025, 8, 15, 17, 30, 0, 0, time.UTC)) {
+		t.Fatalf("SeasonLive = %v, %v, %v; want false, 2025-08-15 17:30", live, first, err)
+	}
+	// Classic relaunches: both serve 2026/27.
+	fsys["classic/bootstrap-static.json"] = testFS(t, nil)["classic/bootstrap-static.json"]
+	if err := c.RefreshIndex(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if live, _, err := c.SeasonLive(ctx, since); err != nil || !live {
+		t.Fatalf("after classic's relaunch: %v, %v", live, err)
+	}
+}
+
+// Classic's bootstrap without events (or with a gameweek without a
+// deadline) cannot say which season it serves: invalid.
+func TestClassicBootstrapNeedsEvents(t *testing.T) {
+	for _, body := range []string{
+		`{"elements": [{"id": 201, "code": 1001}]}`,
+		`{"events": [], "elements": [{"id": 201, "code": 1001}]}`,
+		`{"events": [{"id": 1}], "elements": [{"id": 201, "code": 1001}]}`,
+	} {
+		fsys := testFS(t, map[string]string{"classic/bootstrap-static.json": body})
+		c := New(Options{Transport: DirTransport{FS: fsys}, Logger: quiet(), MinInterval: -1})
+		if err := c.RefreshIndex(ctx); !errors.Is(err, provider.ErrInvalid) {
+			t.Errorf("%s: err = %v, want ErrInvalid", body, err)
 		}
 	}
 }

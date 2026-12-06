@@ -7,9 +7,12 @@
 // memory for tests and the database-less dev server) and creates a demo
 // league that has drafted and played gameweeks 1 to 7.
 //
-// data/element-summary holds invented previous seasons (history_past) for
-// four players, written by hand rather than by genworld; like FPL they
-// send 0 for stats not tracked in a season.
+// data/classic holds classic FPL's side, where previous seasons come from
+// (history_past is classic-only): a bootstrap-static listing four players
+// under classic element ids (Draft's id + 400), with Draft's gameweek
+// deadlines (the same season), and their element-summary with invented
+// seasons, written by hand rather than by genworld; like FPL they send 0
+// for stats not tracked in a season.
 package demo
 
 import (
@@ -58,7 +61,8 @@ var Managers = []struct{ Name, Email, Team string }{
 }
 
 // FS returns the demo data in FPL's API layout (bootstrap-static.json,
-// event/{gw}/live.json, game.json, pl/event-status.json).
+// event/{gw}/live.json, game.json, pl/event-status.json; classic FPL's
+// under classic/, as DirTransport reads it).
 //
 // The recordings had no `starts`; it was added to each live.json by one
 // rule: a player started a fixture when he played 60 minutes or more in
@@ -301,7 +305,7 @@ func SnakeDraft(teamIDs []string, players map[string]stats.Player) map[string][]
 }
 
 // HistoryCodes are the demo players with recorded previous seasons
-// (data/element-summary/{8,68,73,113}.json); 9000068 has none.
+// (data/classic/element-summary/{408,468,473,513}.json); 9000068 has none.
 var HistoryCodes = []string{"9000008", "9000068", "9000073", "9000113"}
 
 // LoadHistory saves the demo players' previous seasons through the real

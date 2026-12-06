@@ -1,13 +1,16 @@
 package history
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
 	"log/slog"
 	"os"
 	"slices"
+	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/aatrey56/myfantasyprem/server/internal/provider"
@@ -120,9 +123,9 @@ func TestFetcherFetchesNewPlayersAndOncePerSeason(t *testing.T) {
 		t.Fatalf("1003: %d seasons", len(h))
 	}
 
-	// Same season, a new player appears (1002 has no recorded summary: a
-	// 404, counted as missing); the two known ones are skipped.
-	codes = append(codes, "1002")
+	// Same season, a new player appears (999999 is not in classic FPL's
+	// bootstrap: counted as missing); the two known ones are skipped.
+	codes = append(codes, "999999")
 	now = t0.Add(time.Hour)
 	res, err = f.Run(ctx, SeasonStart(now))
 	if err != nil || res != (Result{Skipped: 2, Missing: 1}) {
@@ -134,6 +137,49 @@ func TestFetcherFetchesNewPlayersAndOncePerSeason(t *testing.T) {
 	res, _ = f.Run(ctx, SeasonStart(now))
 	if res != (Result{Fetched: 2, Missing: 1}) || len(src.calls) != 3 {
 		t.Fatalf("new season %+v, calls %v", res, src.calls)
+	}
+}
+
+// A reply without history_past (Draft's element-summary shape), or a 404
+// for a player classic FPL lists (1002 has no recorded summary), is a
+// failure: the code is not recorded as fetched, so the next run tries it
+// again, and the batch that failed throughout is logged at warn.
+func TestFetcherLeavesFailedCodesUnfetched(t *testing.T) {
+	fsys := fstest.MapFS{}
+	for _, p := range []string{"bootstrap-static.json", "classic/bootstrap-static.json", "classic/element-summary/203.json"} {
+		b, err := os.ReadFile("../provider/fpl/testdata/" + p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fsys[p] = &fstest.MapFile{Data: b}
+	}
+	fsys["classic/element-summary/201.json"] = &fstest.MapFile{Data: []byte(`{"fixtures":[],"history":[]}`)}
+	var logs bytes.Buffer
+	client := fpl.New(fpl.Options{Transport: fpl.DirTransport{FS: fsys}, MinInterval: -1, MaxAttempts: 1,
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	store := NewMemory()
+	f := &Fetcher{Source: client, Store: store, Now: func() time.Time { return t0 },
+		Codes: func(context.Context) ([]string, error) { return []string{"1001", "1002"}, nil },
+		Log:   slog.New(slog.NewTextHandler(&logs, nil))}
+	res, err := f.Run(ctx, SeasonStart(t0))
+	if err != nil || res != (Result{Failed: 2}) {
+		t.Fatalf("run %+v %v", res, err)
+	}
+	if done, _ := store.Fetched(ctx); len(done) != 0 {
+		t.Fatalf("failed codes recorded as fetched: %v", done)
+	}
+	if !strings.Contains(logs.String(), "level=WARN msg=\"player history: every fetch in the batch failed\" failed=2") {
+		t.Errorf("no batch warning in %q", logs.String())
+	}
+	// FPL answers properly next time: both are fetched, not skipped.
+	fsys["classic/element-summary/202.json"] = &fstest.MapFile{Data: []byte(`{"history_past":[]}`)}
+	fsys["classic/element-summary/201.json"] = &fstest.MapFile{Data: []byte(`{"history_past":[{"season_name":"2025/26","element_code":1001,"total_points":162}]}`)}
+	res, err = f.Run(ctx, SeasonStart(t0))
+	if err != nil || res != (Result{Fetched: 2}) {
+		t.Fatalf("retry %+v %v", res, err)
+	}
+	if got, _ := store.Seasons(ctx, "1001"); len(got) != 1 || *got[0].TotalPoints != 162 {
+		t.Fatalf("1001 seasons %+v", got)
 	}
 }
 
@@ -299,5 +345,74 @@ func TestFetcherRefetchAllMidSeason(t *testing.T) {
 	}
 	if res, err := f.Run(ctx, now.Add(time.Minute)); err != nil || res != (Result{Fetched: 2}) {
 		t.Fatalf("refetch all %+v %v", res, err)
+	}
+}
+
+// FPL Draft has relaunched for 2026/27 but classic, where history_past
+// comes from, still serves 2025/26: its history_past lacks 2025/26. The
+// player is held, not saved without the season just finished and marked
+// fetched for the whole season.
+func TestFetcherHoldsTillClassicRelaunches(t *testing.T) {
+	fsys := fstest.MapFS{}
+	for _, p := range []string{"bootstrap-static.json", "classic/bootstrap-static.json", "classic/element-summary/201.json"} {
+		b, err := os.ReadFile("../provider/fpl/testdata/" + p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fsys[p] = &fstest.MapFile{Data: b}
+	}
+	relaunched := fsys["classic/bootstrap-static.json"]
+	// Classic's game is still last season's (first deadline 2025-08-15);
+	// Draft's is 2026/27 (first deadline 2026-08-14).
+	fsys["classic/bootstrap-static.json"] = &fstest.MapFile{Data: []byte(`{
+		"events": [{"id": 1, "deadline_time": "2025-08-15T17:30:00Z"}],
+		"elements": [{"id": 201, "code": 1001}]}`)}
+	client := fpl.New(fpl.Options{Transport: fpl.DirTransport{FS: fsys}, MinInterval: -1,
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	store := NewMemory()
+	now := time.Date(2026, 7, 25, 0, 0, 0, 0, time.UTC)
+	f := &Fetcher{Source: client, Store: store, Now: func() time.Time { return now },
+		Codes: func(context.Context) ([]string, error) { return []string{"1001"}, nil },
+		Log:   slog.New(slog.NewTextHandler(io.Discard, nil))}
+	res, err := f.Run(ctx, SeasonStart(now))
+	if err != nil || res != (Result{Held: 1, FirstDeadline: time.Date(2025, 8, 15, 17, 30, 0, 0, time.UTC)}) {
+		t.Fatalf("Draft relaunched, classic not: %+v %v", res, err)
+	}
+	if done, _ := store.Fetched(ctx); len(done) != 0 {
+		t.Fatalf("held player recorded as fetched: %v", done)
+	}
+	// Classic relaunches: the next run fetches.
+	fsys["classic/bootstrap-static.json"] = relaunched
+	if res, err := f.Run(ctx, SeasonStart(now)); err != nil || res != (Result{Fetched: 1}) {
+		t.Fatalf("after classic's relaunch %+v %v", res, err)
+	}
+}
+
+// The e2e fpl phase serves testdata/real-gw6 for both Draft and classic
+// FPL (scripts/fpl-fixture-server.mjs). The history job runs on it offline:
+// classic's bootstrap is there, the players it lists have summaries (Raya
+// and Henderson), and the others are missing, not failed.
+func TestFetcherRunsOnTheE2EFixtures(t *testing.T) {
+	client := fpl.New(fpl.Options{Transport: fpl.DirTransport{FS: os.DirFS("../provider/fpl/testdata/real-gw6")},
+		MinInterval: -1, MaxAttempts: 1, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	boot, err := client.Bootstrap(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var codes []string
+	for _, p := range boot.Players {
+		codes = append(codes, p.ExternalID)
+	}
+	store := NewMemory()
+	now := time.Date(2026, 10, 14, 12, 0, 0, 0, time.UTC)
+	f := &Fetcher{Source: client, Store: store, Now: func() time.Time { return now },
+		Codes: func(context.Context) ([]string, error) { return codes, nil },
+		Log:   slog.New(slog.NewTextHandler(io.Discard, nil))}
+	res, err := f.Run(ctx, SeasonStart(now))
+	if err != nil || res != (Result{Fetched: 2, Missing: len(codes) - 2}) {
+		t.Fatalf("run %+v %v", res, err)
+	}
+	if got, _ := store.Seasons(ctx, "154561"); len(got) != 5 || got[0].Season != "2025/26" {
+		t.Fatalf("Raya: %d seasons", len(got))
 	}
 }

@@ -4,7 +4,7 @@ import (
 	"testing"
 )
 
-// The demo's data/element-summary/113.json (code 9000113) has thirteen
+// The demo's data/classic/element-summary/513.json (code 9000113) has thirteen
 // seasons, 2013/14 .. 2025/26, sent the way FPL sends them: 0 where a stat
 // was not tracked yet.
 func TestPlayerDetailPreviousSeasons(t *testing.T) {

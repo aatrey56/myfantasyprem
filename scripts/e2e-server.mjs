@@ -25,7 +25,7 @@ import { createWriteStream, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { imageTemplates, startFixtureServer } from './fpl-fixture-server.mjs';
+import { classicURL, imageTemplates, startFixtureServer } from './fpl-fixture-server.mjs';
 import { onShutdown, startTestPostgres } from './test-postgres.mjs';
 
 // E2E_API_PORT moves the API off :8091 when another checkout's server holds it.
@@ -145,6 +145,8 @@ function startAPI(extra) {
       // Branded images through the proxy, from the fake server only.
       BRANDED_ASSETS: 'true',
       ...imageTemplates(fpl.url),
+      // Previous seasons (classic FPL) from the fake server too.
+      FPL_CLASSIC_BASE_URL: classicURL(fpl.url),
       ...extra,
     },
   });

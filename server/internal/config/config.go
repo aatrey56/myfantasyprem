@@ -91,6 +91,9 @@ type Config struct {
 	// FPL_BASE_URL and FPL_USER_AGENT.
 	FPLBaseURL   string
 	FPLUserAgent string
+	// FPLClassicBaseURL overrides classic FPL's API (players' previous
+	// seasons only), from FPL_CLASSIC_BASE_URL.
+	FPLClassicBaseURL string
 	// FPLShadowUntil ends the scheduled read-only checks of imported
 	// leagues against FPL (the switch-over), from FPL_SHADOW_UNTIL as a
 	// date (2027-01-01) or RFC 3339 time. Zero: they run all season.
@@ -253,6 +256,7 @@ func Load(getenv func(string) string) (Config, error) {
 		PollerSource:       SourceFPL,
 		FPLBaseURL:         getenv("FPL_BASE_URL"),
 		FPLUserAgent:       getenv("FPL_USER_AGENT"),
+		FPLClassicBaseURL:  getenv("FPL_CLASSIC_BASE_URL"),
 		MetricsAddr:        getenv("METRICS_ADDR"),
 		UpdatesDir:         strings.TrimSpace(getenv("UPDATES_DIR")),
 	}
