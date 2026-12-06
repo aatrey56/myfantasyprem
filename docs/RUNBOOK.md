@@ -592,7 +592,9 @@ failures, retry_at, pending FROM mirror_sync;` `last_synced_at` moves on
 re-sync failed`, `automatic re-sync: another re-sync or check holds the
 league` (retried every 10 minutes, four times, except a safety slot behind
   a re-sync), `automatic re-sync skipped: matches are on`, `automatic re-sync:
-FPL has no picks for a past gameweek` (each run then applies in full).
+FPL has no picks for a past gameweek` and `automatic re-sync: FPL's picks
+of the gameweek just locked still missing` (each run then applies in
+  full; only the deadline's re-sync retries the picks).
 - Failures: FPL down or a bad response is recorded (`last_error`,
   `failures`; the commissioner sees it under the league's sync status) and
   retried after 5, 10, 20… minutes up to 2 hours, six times in a row; then
@@ -603,21 +605,32 @@ FPL has no picks for a past gameweek` (each run then applies in full).
 /v1/leagues/{id}/sync {confirm: true}`). To make the next automatic one
   apply even if FPL shows no change: `UPDATE mirror_sync SET fingerprint =
 NULL WHERE league_id = 'lg_...';`
+- Announcements: FPL's moves (waiver results, trades) are announced only
+  when newer than `mirror_sync.follow_since` and 72 hours. Turning follow
+  mode on sets it to now; never move it back by hand (members would get
+  the old moves again).
 - Stop them for one league: `FPL_RESYNC_DISABLED_LEAGUES=lg_...` (turns off
   the manual re-sync too), or the commissioner turns follow mode off (the
   league is then played here).
-- Deploying follow mode (migration 26) and rolling back: an API older than
-  follow mode saves a league's settings without `followFpl`, which turns
-  follow mode off. Deploy with the old API stopped (no rolling deploy across
-  this change). The new API turns follow mode back on for any imported
-  league whose newest settings lack the key, at start and hourly (the
-  planner), forgets its sync fingerprint (the next automatic re-sync
-  replaces the moves made meanwhile) and logs `follow mode was lost ...
-turned back on` at error level for each; a commissioner's switch off
-  stores `followFpl: false` and is kept. On a rollback to an older API,
+- Deploying follow mode (migration 26) and rolling back. Preconditions:
+  stop the old API before migrating (no rolling deploy across this change:
+  an API older than follow mode saves a league's settings without
+  `followFpl`, which turns follow mode off), and no earlier build of the
+  follow-mode branch ran in production (migration 26 must run for the
+  first time with this build: it sets `follow_since` to the deploy time for
+  every imported league, so the first automatic re-syncs do not announce
+  the moves of the days before, which members saw on FPL). Check after:
+  `SELECT league_id, follow_since FROM mirror_sync;`. The new API puts the
+  key back for any imported league whose newest settings lack it, at start
+  and hourly (the planner), under the league's lock: with the value of the
+  newest settings version that has it (a commissioner's switch off stays
+  off), on when none has. Turned back on, the league starts following again
+  (fingerprint forgotten, so the next automatic re-sync replaces the moves
+  made meanwhile; `follow_since` now) and `follow mode was lost ...
+turned back on` is logged at error level. On a rollback to an older API,
   migration 26 stays applied and goose does not run it again: when moving
   forward again the new API's start repairs the leagues, or re-run the
-  migration's `INSERT` by hand
+  migration's `league_settings` `INSERT` by hand
   (`server/internal/store/migrations/00026_follow_fpl.sql`).
 - Expected cost: about 5 FPL requests per unchanged run, plus one per seat
   per unfinished gameweek's picks when something changed; FPL's 429s back

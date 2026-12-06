@@ -32,9 +32,12 @@ at the moments FPL Draft changes it.
 - The key is stored even when off. A server older than follow mode (a
   rollback, or the old API still up during a deploy) saves settings
   without it, which would turn follow mode off with nobody asking: the
-  hourly planner (and its run at start) turns it back on for an imported
-  league whose newest settings lack it, forgets its sync fingerprint and
-  logs an error (`league.Postgres.RestoreFollowFPL`; RUNBOOK).
+  hourly planner (and its run at start) puts the key back for an imported
+  league whose newest settings lack it, with the value of the newest
+  settings version that has it (on when none has; a commissioner's switch
+  off stays off), under the league's lock. Turned back on, the league
+  starts following again (below) and an error is logged
+  (`league.Postgres.RestoreFollowFPL`; RUNBOOK).
 - The commissioner can turn it off (and on again) in League settings; the
   change is a commissioner move (`settings_changed` with `followFpl` before
   and after, "Changed the league to stop following FPL Draft (moves are
@@ -44,6 +47,12 @@ at the moments FPL Draft changes it.
   one (the server forgets the sync fingerprint, below, in the switch's
   transaction: both commit or neither), as a manual
   re-sync would; the app says so before the switch.
+- The sync record keeps since when the league follows
+  (`mirror_sync.follow_since`, `mirror.Service.StartFollowing`): set by the
+  import, by turning follow mode on (with the fingerprint, in the same
+  transaction), by the self-check's repair, and by migration 26 (the deploy
+  time) for every imported league. FPL's moves from before it are never
+  announced (Quiet re-syncs, below).
 
 ### What follow mode switches off
 
@@ -120,7 +129,10 @@ Each job (`mirror.Service.Follow`):
    a check (which applies nothing) or a crashed job's mark, tries again 10
    minutes later, four times at most; a waiver slot keeps waiting.
 3. Reads FPL's five league endpoints (not yet the picks) and compares
-   their **fingerprint** with the one stored by the last re-sync: a hash of
+   their **fingerprint** with the one stored by the last re-sync (stored
+   only while `follow_since` is the one read before the re-sync applied, so
+   follow mode turned off and back on meanwhile, which forgot it, keeps it
+   forgotten): a hash of
    the league details without match scores and standings (only the
    verification reads those, and they move with every live point),
    element status, draft choices, transactions and trades, the last
@@ -129,14 +141,17 @@ Each job (`mirror.Service.Follow`):
    older one finishing late included), all as the picks were read (not
    the world reloaded for the verification). Unchanged: it only records that the league
    still matches FPL (`lastSyncedAt` = now) and writes nothing else — about
-   5 requests. Changed: it fetches the picks and re-syncs exactly as the
+   5 requests; it records that under the league's lock, only while the
+   league still follows FPL Draft (turned off meanwhile: it skips). Changed: it fetches the picks and re-syncs exactly as the
    commissioner's re-sync does (`refresh`: reset, apply, rescore, verify),
    storing the new fingerprint. A fingerprint is only stored when every
    seat's picks of every gameweek read were public, so missing picks are
    fetched again next time. When a seat's picks of the newest locked
    gameweek are missing (FPL publishes them some minutes after the
-   deadline), it tries again 10, 20 and 40 minutes later, matches or not;
-   picks FPL never published for an older gameweek are logged once.
+   deadline), the deadline's re-sync (and its retries) tries again 10, 20
+   and 40 minutes later, matches or not; any other slot only logs the gap
+   once (each of its retries would be a full re-sync). Picks FPL never
+   published for an older gameweek are logged once.
    Before resetting, it checks under the league's lock that the league
    still follows FPL Draft (turned off meanwhile: it skips and the moves
    made here stay).
@@ -144,7 +159,7 @@ Each job (`mirror.Service.Follow`):
    waiver transaction for N is listed, or FPL's game status says
    `waivers_processed` with `next_event` N (a league where nobody claimed
    has no transactions). If not, it schedules the slot's next try 30
-   minutes later (up to four).
+   minutes later (up to four tries per slot, a failed try included).
 5. A failure (FPL down, a bad response) is recorded on the sync record
    (`lastError`, `autoSyncFailures`, `retry_at`; the league keeps its
    state) and retried with backoff: 5 min, doubling to 2 h, at most 6 in a
@@ -158,7 +173,9 @@ Jobs are unique by their arguments (River `UniqueOpts{ByArgs}`, completed
 jobs included), and the slot's time is in the arguments, so a planner
 running hourly, on two instances or after a restart schedules each slot
 once (`TestRiverFollowSlotsAreUnique`); retries have deterministic times
-too. Every step is idempotent: a second re-sync of an unchanged league
+too: from the slot's planned time, or from when the job runs if it runs
+more than a minute late (so a late job's retries are not in the past and
+do not all fire at once). Every step is idempotent: a second re-sync of an unchanged league
 finds the same fingerprint, a second apply of the same plan changes
 nothing (ADR 0012).
 
@@ -182,7 +199,12 @@ league.
   (keyed per trade and status, so never twice); each FPL waiver
   transaction as a `waiver_result` to its team's manager ("Waiver claim
   won/lost", keyed by the feed entry) and `waivers.processed` for the app.
-  A move is news for 72 hours, and only after the league was imported; a
+  A move is news for 72 hours, and only after the league started
+  following (`follow_since`: the import, follow mode turned on, the
+  deploy of follow mode), so the first re-syncs after the deploy, or after
+  the switch, do not announce the last days' moves members saw on FPL. A
+  trade accepted before that and processed at a time other than a waiver
+  deadline, with no waiver deadline since, can still be announced once; a
   processed trade counts from the waiver deadline that processed it (FPL's
   own times are the offer's and the acceptance's). The moves are read from
   the stored league, not from what this re-sync changed, so the retry of a
