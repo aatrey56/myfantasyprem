@@ -124,6 +124,13 @@ type Store interface {
 	// SaveSync writes the record; FollowSince only when there is none yet,
 	// and Fingerprint only when FollowSince is unchanged (SyncRecord).
 	SaveSync(ctx context.Context, r SyncRecord) error
+	// Matched records that an automatic re-sync found the league still
+	// matching FPL at at: last attempted and synced then, no error,
+	// failures or retry, and the pending re-sync it marked at at released.
+	// It writes nothing else (the fingerprint stays). tx is a league
+	// transaction's (league.Tx.Raw), so it commits under the league's lock,
+	// or nil.
+	Matched(ctx context.Context, tx any, leagueID string, at time.Time) error
 	// StartFollowing records that the league starts following FPL Draft
 	// at at (FollowSince) and clears its sync fingerprint, and writes
 	// nothing else (one atomic write). tx is a league transaction's
@@ -267,6 +274,21 @@ func (m *Memory) SaveSync(_ context.Context, r SyncRecord) error {
 		r.FollowSince = old.FollowSince
 	}
 	m.syncs[r.LeagueID] = r
+	return nil
+}
+
+func (m *Memory) Matched(_ context.Context, _ any, leagueID string, at time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	r, ok := m.syncs[leagueID]
+	if !ok {
+		r = SyncRecord{LeagueID: leagueID}
+	}
+	r.LastAttemptAt, r.LastSyncedAt, r.LastError, r.Failures, r.RetryAt = &at, &at, "", 0, nil
+	if r.Pending == PendingResync && r.RequestedAt != nil && r.RequestedAt.Equal(at) {
+		r.Pending, r.RequestedAt = "", nil
+	}
+	m.syncs[leagueID] = r
 	return nil
 }
 

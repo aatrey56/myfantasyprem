@@ -191,6 +191,19 @@ func (p *Postgres) SaveSync(ctx context.Context, r SyncRecord) error {
 	return err
 }
 
+func (p *Postgres) Matched(ctx context.Context, tx any, leagueID string, at time.Time) error {
+	var db store.DB = p.pool
+	if t, ok := tx.(pgx.Tx); ok {
+		db = t
+	}
+	_, err := db.Exec(ctx,
+		`UPDATE mirror_sync SET last_attempt_at = $2, last_synced_at = $2, last_error = NULL, failures = 0, retry_at = NULL,
+		   pending = CASE WHEN pending = $3 AND requested_at = $2 THEN NULL ELSE pending END,
+		   requested_at = CASE WHEN pending = $3 AND requested_at = $2 THEN NULL ELSE requested_at END
+		 WHERE league_id = $1`, leagueID, at, PendingResync)
+	return err
+}
+
 func (p *Postgres) StartFollowing(ctx context.Context, tx any, leagueID string, at time.Time) error {
 	var db store.DB = p.pool
 	if t, ok := tx.(pgx.Tx); ok {

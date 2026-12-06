@@ -125,6 +125,24 @@ func TestStore(t *testing.T) {
 		if b, _ := s.Sync(ctx, l.ID); b == nil || b.Fingerprint != "" || b.Failures != 0 || b.RetryAt != nil {
 			t.Errorf("cleared follow fields = %+v", b)
 		}
+		// An automatic re-sync that found the league unchanged: synced, no
+		// failures, its own pending mark released; the fingerprint stays.
+		r.Fingerprint, r.Failures, r.RetryAt, r.LastError = "abc123", 3, &retry, "FPL down"
+		if err := s.SaveSync(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+		matched := now.Add(90 * time.Minute)
+		if ok, _ := s.Request(ctx, l.ID, mirror.PendingResync, matched, matched.Add(-30*time.Minute)); !ok {
+			t.Fatal("request before matched")
+		}
+		if err := s.Matched(ctx, nil, l.ID, matched); err != nil {
+			t.Fatal(err)
+		}
+		if b, _ := s.Sync(ctx, l.ID); b == nil || !b.LastSyncedAt.Equal(matched) || !b.LastAttemptAt.Equal(matched) || b.LastError != "" ||
+			b.Failures != 0 || b.RetryAt != nil || b.Pending != "" || b.RequestedAt != nil || b.Fingerprint != "abc123" || b.Note != r.Note {
+			t.Errorf("matched = %+v", b)
+		}
+		r.Fingerprint, r.Failures, r.RetryAt, r.LastError = "", 0, nil, ""
 		// Since when the league follows: StartFollowing sets it (and forgets
 		// the fingerprint); a saved record keeps it.
 		r.Fingerprint = "abc123"

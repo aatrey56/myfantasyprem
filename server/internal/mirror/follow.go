@@ -410,9 +410,18 @@ func (s *Service) follow(ctx context.Context, l *league.League, a FollowArgs, no
 	}
 	if fp := fingerprint(snap, w, now, false); rec != nil && rec.Fingerprint != "" && rec.Fingerprint == fp {
 		res.Unchanged = true
-		rec.LastAttemptAt, rec.LastSyncedAt, rec.LastError, rec.Pending, rec.RequestedAt = &now, &now, "", "", nil
-		rec.Failures, rec.RetryAt = 0, nil
-		return res, s.Store.SaveSync(ctx, *rec)
+		// Recorded under the league's lock, only while it still follows FPL
+		// Draft (turned off meanwhile: it skips, as a re-sync would).
+		return res, s.Leagues.Tx(ctx, func(tx league.Tx) error {
+			cur, err := tx.Load(ctx, l.ID)
+			if err != nil {
+				return err
+			}
+			if cur == nil || !cur.FollowsFPL() {
+				return errNotFollowing
+			}
+			return s.Store.Matched(ctx, tx.Raw(), l.ID, now)
+		})
 	}
 	if _, err = s.refresh(ctx, l.ID, refreshOpts{pre: &fetched{w: w, snap: snap}, auto: true}); err != nil {
 		return res, err

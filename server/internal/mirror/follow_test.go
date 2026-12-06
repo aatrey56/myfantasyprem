@@ -541,6 +541,30 @@ func TestFollowSkipsWhenFollowModeIsTurnedOffMidSync(t *testing.T) {
 	})
 }
 
+// An unchanged league turned to play here while the re-sync read FPL: it
+// skips, and records nothing (the league no longer follows).
+func TestFollowUnchangedSkipsWhenFollowModeIsTurnedOff(t *testing.T) {
+	realEnvs(t, func(t *testing.T, e *env) {
+		owner, st, _ := importReal(t, e)
+		lid := st.League.ID
+		before, _ := e.svc.Store.Sync(ctx, lid)
+		if before == nil || before.Fingerprint == "" {
+			t.Fatalf("record after the import = %+v", before)
+		}
+		store := &racyStore{Store: e.svc.Store, afterSync: func() { playHere(t, e, owner, lid) }}
+		e.svc.Store = store
+		*e.clock = e.clock.Add(time.Hour)
+		res, err := e.svc.Follow(ctx, mirror.FollowArgs{LeagueID: lid, At: e.now(), Reason: mirror.ReasonAfterTrades})
+		if err != nil || !res.Skipped || res.Err != nil {
+			t.Fatalf("follow after follow mode was turned off = %+v %v", res, err)
+		}
+		r, _ := store.Sync(ctx, lid)
+		if r.Pending != "" || !r.LastSyncedAt.Equal(*before.LastSyncedAt) || r.LastAttemptAt == nil || !r.LastAttemptAt.Equal(*before.LastAttemptAt) {
+			t.Errorf("record = %+v, want as before %+v", r, before)
+		}
+	})
+}
+
 // racyStore lets another worker act between a read of the sync record and
 // what follows it.
 type racyStore struct {
@@ -863,6 +887,13 @@ func (s *saveFails) StartFollowing(ctx context.Context, tx any, leagueID string,
 		return errors.New("database down")
 	}
 	return s.Store.StartFollowing(ctx, tx, leagueID, at)
+}
+
+func (s *saveFails) Matched(ctx context.Context, tx any, leagueID string, at time.Time) error {
+	if s.fail.Load() {
+		return errors.New("database down")
+	}
+	return s.Store.Matched(ctx, tx, leagueID, at)
 }
 
 func (s *saveFails) SaveSync(ctx context.Context, r mirror.SyncRecord) error {
