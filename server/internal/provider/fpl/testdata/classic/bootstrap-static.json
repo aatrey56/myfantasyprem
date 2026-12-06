@@ -150,5 +150,22 @@
    "code": 1030,
    "web_name": "Northcott"
   }
+ ],
+ "events": [
+  {
+   "id": 1,
+   "name": "Gameweek 1",
+   "deadline_time": "2026-08-14T17:30:00Z"
+  },
+  {
+   "id": 2,
+   "name": "Gameweek 2",
+   "deadline_time": "2026-08-21T17:30:00Z"
+  },
+  {
+   "id": 3,
+   "name": "Gameweek 3",
+   "deadline_time": "2026-08-28T17:30:00Z"
+  }
  ]
 }

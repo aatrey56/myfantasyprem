@@ -43,17 +43,29 @@ type rawElementSummary struct {
 }
 
 // rawClassicBootstrap is the part of classic FPL's bootstrap-static that
-// maps codes to classic element ids.
+// maps codes to classic element ids and says which season classic serves.
 type rawClassicBootstrap struct {
+	Events *[]struct {
+		ID           int       `json:"id"`
+		DeadlineTime time.Time `json:"deadline_time"`
+	} `json:"events"`
 	Elements *[]struct {
 		ID   int64 `json:"id"`
 		Code int64 `json:"code"`
 	} `json:"elements"`
 }
 
-// decodeClassicIndex maps code -> classic element id. A reply without
-// elements, or with a bad or repeated id or code, fails.
-func decodeClassicIndex(body []byte) (map[string]int64, error) {
+// classicIndex is what history needs from classic's bootstrap.
+type classicIndex struct {
+	ids map[string]int64 // code -> classic element id
+	// first is classic's first gameweek deadline: the season it serves.
+	first time.Time
+}
+
+// decodeClassicIndex reads classic's bootstrap. A reply without elements
+// or events, with a bad or repeated id or code, or with a gameweek
+// without a deadline, fails.
+func decodeClassicIndex(body []byte) (*classicIndex, error) {
 	var raw rawClassicBootstrap
 	if err := decodeStrict(body, &raw); err != nil {
 		return nil, err
@@ -61,19 +73,31 @@ func decodeClassicIndex(body []byte) (map[string]int64, error) {
 	if raw.Elements == nil || len(*raw.Elements) == 0 {
 		return nil, errors.New("no elements")
 	}
-	out := make(map[string]int64, len(*raw.Elements))
+	if raw.Events == nil || len(*raw.Events) == 0 {
+		return nil, errors.New("no events")
+	}
+	idx := &classicIndex{ids: make(map[string]int64, len(*raw.Elements))}
+	firstID := 0
+	for _, ev := range *raw.Events {
+		if ev.ID < 1 || ev.DeadlineTime.IsZero() {
+			return nil, fmt.Errorf("event %d deadline %v", ev.ID, ev.DeadlineTime)
+		}
+		if firstID == 0 || ev.ID < firstID {
+			firstID, idx.first = ev.ID, ev.DeadlineTime.UTC()
+		}
+	}
 	ids := make(map[int64]bool, len(*raw.Elements))
 	for _, e := range *raw.Elements {
 		if e.ID <= 0 || e.Code <= 0 {
 			return nil, fmt.Errorf("element id %d code %d", e.ID, e.Code)
 		}
-		if _, dup := out[code(e.Code)]; dup || ids[e.ID] {
+		if _, dup := idx.ids[code(e.Code)]; dup || ids[e.ID] {
 			return nil, fmt.Errorf("element id %d code %d twice", e.ID, e.Code)
 		}
 		ids[e.ID] = true
-		out[code(e.Code)] = e.ID
+		idx.ids[code(e.Code)] = e.ID
 	}
-	return out, nil
+	return idx, nil
 }
 
 type rawPastSeason struct {
@@ -222,7 +246,7 @@ func (c *Client) SeasonHistory(ctx context.Context, playerCode string) ([]provid
 	}
 	// No bootstrap refetch for an unknown code: a code gone from FPL would
 	// refetch it on every call. The caller refreshes per batch (RefreshIndex).
-	id, ok := idx[playerCode]
+	id, ok := idx.ids[playerCode]
 	if !ok {
 		return nil, fmt.Errorf("fpl: player %s: %w", playerCode, provider.ErrNotFound)
 	}
@@ -247,9 +271,9 @@ func (c *Client) SeasonHistory(ctx context.Context, playerCode string) ([]provid
 	return seasons, nil
 }
 
-// classicIndex returns code -> classic element id, fetching classic's
-// bootstrap if needed.
-func (c *Client) classicIndex(ctx context.Context) (map[string]int64, error) {
+// classicIndex returns classic's last good bootstrap index, fetching it if
+// needed.
+func (c *Client) classicIndex(ctx context.Context) (*classicIndex, error) {
 	c.mu.Lock()
 	idx := c.classic
 	c.mu.Unlock()
@@ -259,7 +283,7 @@ func (c *Client) classicIndex(ctx context.Context) (map[string]int64, error) {
 	return c.refreshClassic(ctx)
 }
 
-func (c *Client) refreshClassic(ctx context.Context) (map[string]int64, error) {
+func (c *Client) refreshClassic(ctx context.Context) (*classicIndex, error) {
 	const path = "/bootstrap-static/"
 	body, err := c.getClassic(ctx, path)
 	if err != nil {
@@ -284,10 +308,14 @@ func (c *Client) RefreshIndex(ctx context.Context) error {
 	return err
 }
 
-// SeasonLive reports whether bootstrap is the game for the season starting
-// at since: its first gameweek's deadline (also returned) is on or after
-// since. FPL relaunches in mid/late July; until then history_past lacks
-// the season just finished.
+// SeasonLive reports whether FPL serves the game for the season starting
+// at since: the first gameweek deadline (also returned) of both Draft's
+// bootstrap and classic's (from its last read; history.Fetcher calls
+// RefreshIndex first) is on or after since. FPL relaunches in mid/late
+// July, Draft and classic not always on the same day; history_past, read
+// from classic, lacks the season just finished until classic relaunches,
+// and Draft's game must be the new one too. The deadline returned is the
+// earlier of the two.
 func (c *Client) SeasonLive(ctx context.Context, since time.Time) (bool, time.Time, error) {
 	b, _, err := c.bootstrap(ctx)
 	if err != nil {
@@ -302,5 +330,13 @@ func (c *Client) SeasonLive(ctx context.Context, since time.Time) (bool, time.Ti
 			first = g
 		}
 	}
-	return !first.DeadlineAt.Before(since), first.DeadlineAt, nil
+	idx, err := c.classicIndex(ctx)
+	if err != nil {
+		return false, time.Time{}, err
+	}
+	deadline := first.DeadlineAt
+	if idx.first.Before(deadline) {
+		deadline = idx.first
+	}
+	return !deadline.Before(since), deadline, nil
 }

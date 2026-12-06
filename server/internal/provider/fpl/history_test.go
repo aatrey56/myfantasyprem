@@ -332,3 +332,57 @@ func TestSeasonLiveReadsBootstrapsFirstDeadline(t *testing.T) {
 		}
 	}
 }
+
+// lastSeasonEvents is classic's events before its relaunch: last season's
+// game (first deadline 2025-08-15).
+const lastSeasonEvents = `"events": [{"id": 1, "deadline_time": "2025-08-15T17:30:00Z"}, {"id": 2, "deadline_time": "2025-08-22T17:30:00Z"}],`
+
+// classicOnLastSeason is testdata's classic bootstrap still serving last
+// season's game.
+func classicOnLastSeason(t *testing.T, fsys fstest.MapFS) {
+	t.Helper()
+	boot := string(fsys["classic/bootstrap-static.json"].Data)
+	i, j := strings.Index(boot, `"events"`), strings.LastIndex(boot, "]")
+	if i < 0 || j < i {
+		t.Fatal("no events in classic bootstrap")
+	}
+	fsys["classic/bootstrap-static.json"] = &fstest.MapFile{Data: []byte(boot[:i] + strings.TrimSuffix(lastSeasonEvents, ",") + boot[j+1:])}
+}
+
+// Draft can relaunch before classic: history_past (classic's) still lacks
+// the season just finished, so the new season is not live until classic's
+// first deadline is in it too. The earlier deadline is returned.
+func TestSeasonLiveNeedsClassicOnTheNewSeason(t *testing.T) {
+	fsys := testFS(t, nil)
+	classicOnLastSeason(t, fsys)
+	c := New(Options{Transport: DirTransport{FS: fsys}, Logger: quiet(), MinInterval: -1})
+	since := time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
+	live, first, err := c.SeasonLive(ctx, since)
+	if err != nil || live || !first.Equal(time.Date(2025, 8, 15, 17, 30, 0, 0, time.UTC)) {
+		t.Fatalf("SeasonLive = %v, %v, %v; want false, 2025-08-15 17:30", live, first, err)
+	}
+	// Classic relaunches: both serve 2026/27.
+	fsys["classic/bootstrap-static.json"] = testFS(t, nil)["classic/bootstrap-static.json"]
+	if err := c.RefreshIndex(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if live, _, err := c.SeasonLive(ctx, since); err != nil || !live {
+		t.Fatalf("after classic's relaunch: %v, %v", live, err)
+	}
+}
+
+// Classic's bootstrap without events (or with a gameweek without a
+// deadline) cannot say which season it serves: invalid.
+func TestClassicBootstrapNeedsEvents(t *testing.T) {
+	for _, body := range []string{
+		`{"elements": [{"id": 201, "code": 1001}]}`,
+		`{"events": [], "elements": [{"id": 201, "code": 1001}]}`,
+		`{"events": [{"id": 1}], "elements": [{"id": 201, "code": 1001}]}`,
+	} {
+		fsys := testFS(t, map[string]string{"classic/bootstrap-static.json": body})
+		c := New(Options{Transport: DirTransport{FS: fsys}, Logger: quiet(), MinInterval: -1})
+		if err := c.RefreshIndex(ctx); !errors.Is(err, provider.ErrInvalid) {
+			t.Errorf("%s: err = %v, want ErrInvalid", body, err)
+		}
+	}
+}

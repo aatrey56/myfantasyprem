@@ -347,3 +347,43 @@ func TestFetcherRefetchAllMidSeason(t *testing.T) {
 		t.Fatalf("refetch all %+v %v", res, err)
 	}
 }
+
+// FPL Draft has relaunched for 2026/27 but classic, where history_past
+// comes from, still serves 2025/26: its history_past lacks 2025/26. The
+// player is held, not saved without the season just finished and marked
+// fetched for the whole season.
+func TestFetcherHoldsTillClassicRelaunches(t *testing.T) {
+	fsys := fstest.MapFS{}
+	for _, p := range []string{"bootstrap-static.json", "classic/bootstrap-static.json", "classic/element-summary/201.json"} {
+		b, err := os.ReadFile("../provider/fpl/testdata/" + p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fsys[p] = &fstest.MapFile{Data: b}
+	}
+	relaunched := fsys["classic/bootstrap-static.json"]
+	// Classic's game is still last season's (first deadline 2025-08-15);
+	// Draft's is 2026/27 (first deadline 2026-08-14).
+	fsys["classic/bootstrap-static.json"] = &fstest.MapFile{Data: []byte(`{
+		"events": [{"id": 1, "deadline_time": "2025-08-15T17:30:00Z"}],
+		"elements": [{"id": 201, "code": 1001}]}`)}
+	client := fpl.New(fpl.Options{Transport: fpl.DirTransport{FS: fsys}, MinInterval: -1,
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	store := NewMemory()
+	now := time.Date(2026, 7, 25, 0, 0, 0, 0, time.UTC)
+	f := &Fetcher{Source: client, Store: store, Now: func() time.Time { return now },
+		Codes: func(context.Context) ([]string, error) { return []string{"1001"}, nil },
+		Log:   slog.New(slog.NewTextHandler(io.Discard, nil))}
+	res, err := f.Run(ctx, SeasonStart(now))
+	if err != nil || res != (Result{Held: 1, FirstDeadline: time.Date(2025, 8, 15, 17, 30, 0, 0, time.UTC)}) {
+		t.Fatalf("Draft relaunched, classic not: %+v %v", res, err)
+	}
+	if done, _ := store.Fetched(ctx); len(done) != 0 {
+		t.Fatalf("held player recorded as fetched: %v", done)
+	}
+	// Classic relaunches: the next run fetches.
+	fsys["classic/bootstrap-static.json"] = relaunched
+	if res, err := f.Run(ctx, SeasonStart(now)); err != nil || res != (Result{Fetched: 1}) {
+		t.Fatalf("after classic's relaunch %+v %v", res, err)
+	}
+}

@@ -92,7 +92,7 @@ type Client struct {
 	lastReq  time.Time
 	cache    map[string]cached       // conditional-request validators and bodies, by URL
 	lastBoot *bootstrapIndex         // per-season id joins from the last good bootstrap
-	classic  map[string]int64        // code -> classic element id, from classic's last good bootstrap
+	classic  *classicIndex           // from classic's last good bootstrap
 	leagues  map[string]*leagueIndex // per league, from its last good details
 }
 

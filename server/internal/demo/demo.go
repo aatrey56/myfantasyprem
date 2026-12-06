@@ -9,9 +9,10 @@
 //
 // data/classic holds classic FPL's side, where previous seasons come from
 // (history_past is classic-only): a bootstrap-static listing four players
-// under classic element ids (Draft's id + 400) and their element-summary
-// with invented seasons, written by hand rather than by genworld; like
-// FPL they send 0 for stats not tracked in a season.
+// under classic element ids (Draft's id + 400), with Draft's gameweek
+// deadlines (the same season), and their element-summary with invented
+// seasons, written by hand rather than by genworld; like FPL they send 0
+// for stats not tracked in a season.
 package demo
 
 import (

@@ -20,5 +20,197 @@
    "code": 9000113,
    "web_name": "B. Aldous"
   }
+ ],
+ "events": [
+  {
+   "id": 1,
+   "name": "Gameweek 1",
+   "deadline_time": "2026-08-14T17:30:00Z"
+  },
+  {
+   "id": 2,
+   "name": "Gameweek 2",
+   "deadline_time": "2026-08-21T17:30:00Z"
+  },
+  {
+   "id": 3,
+   "name": "Gameweek 3",
+   "deadline_time": "2026-08-28T17:30:00Z"
+  },
+  {
+   "id": 4,
+   "name": "Gameweek 4",
+   "deadline_time": "2026-09-11T17:30:00Z"
+  },
+  {
+   "id": 5,
+   "name": "Gameweek 5",
+   "deadline_time": "2026-09-18T17:30:00Z"
+  },
+  {
+   "id": 6,
+   "name": "Gameweek 6",
+   "deadline_time": "2026-09-25T17:30:00Z"
+  },
+  {
+   "id": 7,
+   "name": "Gameweek 7",
+   "deadline_time": "2026-10-09T17:30:00Z"
+  },
+  {
+   "id": 8,
+   "name": "Gameweek 8",
+   "deadline_time": "2026-10-17T12:30:00Z"
+  },
+  {
+   "id": 9,
+   "name": "Gameweek 9",
+   "deadline_time": "2026-10-23T17:30:00Z"
+  },
+  {
+   "id": 10,
+   "name": "Gameweek 10",
+   "deadline_time": "2026-10-30T17:30:00Z"
+  },
+  {
+   "id": 11,
+   "name": "Gameweek 11",
+   "deadline_time": "2026-11-06T17:30:00Z"
+  },
+  {
+   "id": 12,
+   "name": "Gameweek 12",
+   "deadline_time": "2026-11-20T17:30:00Z"
+  },
+  {
+   "id": 13,
+   "name": "Gameweek 13",
+   "deadline_time": "2026-11-27T17:30:00Z"
+  },
+  {
+   "id": 14,
+   "name": "Gameweek 14",
+   "deadline_time": "2026-12-04T17:30:00Z"
+  },
+  {
+   "id": 15,
+   "name": "Gameweek 15",
+   "deadline_time": "2026-12-11T17:30:00Z"
+  },
+  {
+   "id": 16,
+   "name": "Gameweek 16",
+   "deadline_time": "2026-12-18T17:30:00Z"
+  },
+  {
+   "id": 17,
+   "name": "Gameweek 17",
+   "deadline_time": "2026-12-25T17:30:00Z"
+  },
+  {
+   "id": 18,
+   "name": "Gameweek 18",
+   "deadline_time": "2027-01-01T17:30:00Z"
+  },
+  {
+   "id": 19,
+   "name": "Gameweek 19",
+   "deadline_time": "2027-01-08T17:30:00Z"
+  },
+  {
+   "id": 20,
+   "name": "Gameweek 20",
+   "deadline_time": "2027-01-15T17:30:00Z"
+  },
+  {
+   "id": 21,
+   "name": "Gameweek 21",
+   "deadline_time": "2027-01-22T17:30:00Z"
+  },
+  {
+   "id": 22,
+   "name": "Gameweek 22",
+   "deadline_time": "2027-01-29T17:30:00Z"
+  },
+  {
+   "id": 23,
+   "name": "Gameweek 23",
+   "deadline_time": "2027-02-05T17:30:00Z"
+  },
+  {
+   "id": 24,
+   "name": "Gameweek 24",
+   "deadline_time": "2027-02-12T17:30:00Z"
+  },
+  {
+   "id": 25,
+   "name": "Gameweek 25",
+   "deadline_time": "2027-02-19T17:30:00Z"
+  },
+  {
+   "id": 26,
+   "name": "Gameweek 26",
+   "deadline_time": "2027-02-26T17:30:00Z"
+  },
+  {
+   "id": 27,
+   "name": "Gameweek 27",
+   "deadline_time": "2027-03-05T17:30:00Z"
+  },
+  {
+   "id": 28,
+   "name": "Gameweek 28",
+   "deadline_time": "2027-03-12T17:30:00Z"
+  },
+  {
+   "id": 29,
+   "name": "Gameweek 29",
+   "deadline_time": "2027-03-19T17:30:00Z"
+  },
+  {
+   "id": 30,
+   "name": "Gameweek 30",
+   "deadline_time": "2027-04-02T17:30:00Z"
+  },
+  {
+   "id": 31,
+   "name": "Gameweek 31",
+   "deadline_time": "2027-04-09T17:30:00Z"
+  },
+  {
+   "id": 32,
+   "name": "Gameweek 32",
+   "deadline_time": "2027-04-16T17:30:00Z"
+  },
+  {
+   "id": 33,
+   "name": "Gameweek 33",
+   "deadline_time": "2027-04-23T17:30:00Z"
+  },
+  {
+   "id": 34,
+   "name": "Gameweek 34",
+   "deadline_time": "2027-04-30T17:30:00Z"
+  },
+  {
+   "id": 35,
+   "name": "Gameweek 35",
+   "deadline_time": "2027-05-07T17:30:00Z"
+  },
+  {
+   "id": 36,
+   "name": "Gameweek 36",
+   "deadline_time": "2027-05-14T17:30:00Z"
+  },
+  {
+   "id": 37,
+   "name": "Gameweek 37",
+   "deadline_time": "2027-05-21T17:30:00Z"
+  },
+  {
+   "id": 38,
+   "name": "Gameweek 38",
+   "deadline_time": "2027-05-28T17:30:00Z"
+  }
  ]
 }
