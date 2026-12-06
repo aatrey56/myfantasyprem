@@ -702,6 +702,12 @@ func (s *Service) refresh(ctx context.Context, leagueID string, o refreshOpts) (
 		if st.League.Source != league.SourceFPL {
 			return errNotImported
 		}
+		// An automatic re-sync resets only a league that still follows FPL
+		// Draft: one switched to play here while it fetched keeps the moves
+		// made since (checked under the league's lock).
+		if o.auto && !st.League.FollowsFPL() {
+			return errNotFollowing
+		}
 		was := tradeStatuses(st)
 		cancelled = Reset(st, plan, now)
 		Apply(st, plan, w, now)

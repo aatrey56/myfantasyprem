@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"slices"
 	"time"
 
@@ -87,6 +88,10 @@ const (
 	// them (a league that stopped following for a while) are not news.
 	notifyWithin = 72 * time.Hour
 )
+
+// errNotFollowing: the league stopped following FPL Draft while an
+// automatic re-sync ran; it skips.
+var errNotFollowing = errors.New("mirror: the league no longer follows FPL Draft")
 
 // FollowSlot is one planned automatic re-sync.
 type FollowSlot struct {
@@ -273,6 +278,10 @@ func (s *Service) Follow(ctx context.Context, a FollowArgs) (FollowResult, error
 		return FollowResult{Skipped: true}, nil
 	}
 	res, err := s.follow(ctx, l, a, now)
+	if errors.Is(err, errNotFollowing) {
+		s.log().InfoContext(ctx, "automatic re-sync skipped: the league stopped following FPL Draft", "league", l.ID)
+		return FollowResult{Skipped: true}, s.finish(ctx, l.ID, nil)
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			// Shutting down: give the pending mark back so River's retry

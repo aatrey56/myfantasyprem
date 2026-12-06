@@ -2,6 +2,7 @@ package mirror_test
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"os"
 	"slices"
@@ -448,6 +449,73 @@ func TestFollowAgainReplacesMovesMadeHere(t *testing.T) {
 			if en.Action == league.AuditLeagueResynced {
 				t.Errorf("automatic re-sync logged as a commissioner move: %+v", en)
 			}
+		}
+	})
+}
+
+// hookBackfill runs fn when a re-sync starts (its backfill step, before it
+// takes the league's lock).
+type hookBackfill struct{ fn func() }
+
+func (h hookBackfill) MissingFinished(context.Context) ([]int, error) {
+	if h.fn != nil {
+		h.fn()
+	}
+	return nil, nil
+}
+func (hookBackfill) Backfill(context.Context, int) error        { return nil }
+func (hookBackfill) Settled(context.Context, int) (bool, error) { return true, nil }
+
+// freeClaim files a waiver claim here for the owner's team.
+func freeClaim(t *testing.T, e *env, owner, leagueID string) league.Claim {
+	t.Helper()
+	st := e.state(t, leagueID)
+	w, err := league.SeasonWorld(ctx, e.stats)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mine, _ := st.League.TeamOf(owner)
+	roster, owned := st.Game.RosterAt(mine.ID, 7), st.Game.OwnerAt(7)
+	var add string
+	for id, p := range w.Players {
+		if _, taken := owned[id]; !taken && p.Position == w.Players[roster[3]].Position {
+			add = id
+			break
+		}
+	}
+	_, c, err := waivers.New(e.leagues, e.stats, e.now, nil).CreateClaim(ctx, owner, leagueID, add, roster[3])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// A commissioner who turns follow mode off while an automatic re-sync is
+// fetching keeps the moves made here since: the re-sync checks follow mode
+// again under the league's lock and skips instead of resetting.
+func TestFollowSkipsWhenFollowModeIsTurnedOffMidSync(t *testing.T) {
+	realEnvs(t, func(t *testing.T, e *env) {
+		owner, st, _ := importReal(t, e)
+		lid := st.League.ID
+		if err := e.svc.ForgetFingerprint(ctx, lid); err != nil {
+			t.Fatal(err)
+		}
+		var claim league.Claim
+		e.svc.Backfill = hookBackfill{fn: func() {
+			playHere(t, e, owner, lid)
+			claim = freeClaim(t, e, owner, lid)
+		}}
+		*e.clock = e.clock.Add(time.Hour)
+		res, err := e.svc.Follow(ctx, mirror.FollowArgs{LeagueID: lid, At: e.now(), Reason: mirror.ReasonSafety})
+		if err != nil || !res.Skipped || res.Err != nil {
+			t.Fatalf("follow after follow mode was turned off = %+v %v", res, err)
+		}
+		after := e.state(t, lid)
+		if c := after.Claim(claim.ID); c == nil || c.Status != league.ClaimPending {
+			t.Errorf("the claim made here = %+v, want pending", c)
+		}
+		if r, _ := e.svc.Store.Sync(ctx, lid); r.Pending != "" || r.Failures != 0 {
+			t.Errorf("record = %+v", r)
 		}
 	})
 }
