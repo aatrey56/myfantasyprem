@@ -280,7 +280,7 @@ imports            (id imp_ PK, user_id → users, fpl_league_id, seat, status, 
                     league_id, created_at, updated_at)  UNIQUE(user_id, fpl_league_id) WHERE active or succeeded
 mirror_picks       (provider, entry_id, gameweek, picks jsonb)  PK(...)  -- finished gameweeks only
 mirror_sync        (league_id PK, last_attempt_at, last_synced_at, last_error, pending resync|check NULL, requested_at, note,
-                    fingerprint NULL, failures, retry_at NULL)  -- the automatic re-syncs (ADR 0018)
+                    fingerprint NULL, failures, retry_at NULL, follow_since NULL)  -- the automatic re-syncs (ADR 0018)
 mirror_reports     (id, league_id, checked_at, status clean|mismatch|incomplete, items jsonb)  -- newest 50 kept
 mirror_explanations(league_id, key, ours, theirs, note, explained_by, explained_at)  PK(league_id, key)
 
@@ -800,7 +800,8 @@ and automatic re-syncs planned from the FPL calendar (`fpl_follow_plan`,
 `fpl_follow_sync`: trade deadline, waiver run and deadline + 10 min, and
 every 3 hours outside matches) keep it up to date quietly: an unchanged
 FPL league (same fingerprint) is not re-synced, and only FPL's new trades
-and waiver results notify. The commissioner can turn follow mode off (a
+and waiver results notify (never moves from before the league started
+following: `mirror_sync.follow_since`). The commissioner can turn follow mode off (a
 commissioner move); the league is then playable here exactly like a
 native league (owner decision 2026-10-14) and is re-synced only on
 request, which replaces every move made here since the last one.
