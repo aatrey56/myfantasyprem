@@ -57,6 +57,7 @@ npm run dev:web     # second terminal: the web app on :8081, API from apps/app/.
 | `FPL_BASE_URL`                                                                     | FPL Draft's API                | Override the upstream base URL (a proxy or fallback route).                                                                                |
 | `FPL_USER_AGENT`                                                                   | `MyFantasyPrem-stats/…`        | The User-Agent sent upstream; keep a contact in it.                                                                                        |
 | `FPL_SHADOW_UNTIL`                                                                 | (no end)                       | Stop the automatic FPL checks of imported leagues (the switch-over), e.g. `2027-01-01`.                                                    |
+| `FPL_RESYNC_DISABLED_LEAGUES`                                                      | (empty)                        | Comma-separated `lg_` ids whose re-sync from FPL is off: the commissioner's and the automatic ones (ADR 0018).                             |
 | `METRICS_ADDR`                                                                     | (off)                          | Serve expvar metrics at `/debug/vars` on this address, e.g. `127.0.0.1:9090`.                                                              |
 | `AUTH_DEV_MAGIC_LINKS`                                                             | `false`                        | Log magic links instead of mailing them. Never in production.                                                                              |
 | `APP_URL`                                                                          | `http://localhost:8081`        | Public web app origin: magic links and invite links (`/join/CODE`) open it.                                                                |
@@ -381,7 +382,9 @@ Design: [ADR 0010](adr/0010-league-state-and-scheduled-jobs.md).
   review window's end (both inserted with the change that set them),
   `tick` every `JOBS_TICK` (drafts due to start, expired clocks, lineup-lock
   announcements, waiver runs at deadline − 24 h, offer expiry, closed
-  review windows) and `prune` hourly. The tick is the backstop: a deadline
+  review windows) and `prune` hourly; for imported leagues also
+  `fpl_shadow_plan` / `fpl_shadow_check` (ADR 0016) and `fpl_follow_plan` /
+  `fpl_follow_sync` (ADR 0018, below). The tick is the backstop: a deadline
   is processed within one tick even if its precise job is lost.
 - Every job is idempotent; running one twice, late or on two instances
   changes nothing. `JOBS_ENABLED=false` stops an instance from working jobs
@@ -563,6 +566,46 @@ read-only (ADR 0016): nothing in the league changes.
 - Stop them: set `FPL_SHADOW_UNTIL` to the switch-over date.
 - A failed check is logged (`shadow check failed`) and not retried; the
   next slot checks again.
+
+## Leagues that follow FPL Draft (automatic re-syncs)
+
+An imported league follows FPL Draft by default (ADR 0018): moves are made
+on FPL Draft, refused here (409 `league-follows-fpl`), and automatic
+re-syncs keep the league up to date.
+
+- Which leagues follow: `SELECT l.id, l.name FROM leagues l JOIN LATERAL
+(SELECT settings FROM league_settings WHERE league_id = l.id ORDER BY
+version DESC LIMIT 1) s ON true WHERE (s.settings ->> 'followFpl')::boolean;`
+  The commissioner switches it in League settings ("Follow FPL Draft"); each
+  switch is in the Commissioner Moves log.
+- Schedule: the hourly `fpl_follow_plan` job plans `fpl_follow_sync` jobs
+  for the next 36 hours: 10 minutes after the trade deadline, after the
+  waiver deadline (retried every 30 minutes, up to 4 times, until FPL's
+  waiver run shows) and after the deadline, and a safety re-sync every 3
+  hours on the UTC clock, never while matches are on. See them:
+  `SELECT scheduled_at, state, args FROM river_job WHERE kind =
+'fpl_follow_sync' ORDER BY scheduled_at DESC LIMIT 20;`
+- State: `SELECT league_id, last_synced_at, last_attempt_at, last_error,
+failures, retry_at, pending FROM mirror_sync;` `last_synced_at` moves on
+  each run that found the league matching FPL. Logs: `automatic re-sync`
+  (with `unchanged` and `waiting_waivers`), `automatic re-sync failed`,
+  `automatic re-sync skipped: one is already queued or running`.
+- Failures: FPL down or a bad response is recorded (`last_error`,
+  `failures`; the commissioner sees it under the league's sync status) and
+  retried after 5, 10, 20… minutes up to 2 hours, six times in a row; then
+  the next planned slot tries again. The league keeps its state meanwhile.
+- A stuck pending mark (a crashed job) gives way after 30 minutes, as for
+  the commissioner's re-sync.
+- Force one now: the commissioner's "Re-sync from FPL" (or `POST
+/v1/leagues/{id}/sync {confirm: true}`). To make the next automatic one
+  apply even if FPL shows no change: `UPDATE mirror_sync SET fingerprint =
+NULL WHERE league_id = 'lg_...';`
+- Stop them for one league: `FPL_RESYNC_DISABLED_LEAGUES=lg_...` (turns off
+  the manual re-sync too), or the commissioner turns follow mode off (the
+  league is then played here).
+- Expected cost: about 5 FPL requests per unchanged run, plus one per seat
+  per unfinished gameweek's picks when something changed; FPL's 429s back
+  off in the client like every other FPL request.
 
 ## Signing in on a dev server
 

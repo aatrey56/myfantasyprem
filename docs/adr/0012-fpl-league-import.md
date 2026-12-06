@@ -5,9 +5,18 @@ Status: accepted (2026-10-14). Revives and replaces 0007; amends 0008
 "Amendment: playable at once" below): an imported league is playable
 here immediately; the automatic sync, the read-only state and the
 switch-over are replaced by a commissioner's re-sync. Amended again
-the same day for trades pending on FPL ("Trade states" below).
+the same day for trades pending on FPL ("Trade states" below). Amended
+2026-12-05 by [0018](0018-follow-fpl-draft.md): an imported league now
+**follows FPL Draft** by default (moves made there, refused here with 409
+`league-follows-fpl`, and automatic re-syncs from the FPL calendar);
+"playable at once" below describes a league whose commissioner turned
+follow mode off.
 
 ## Amendment: playable at once (2026-10-14)
+
+(Since [0018](0018-follow-fpl-draft.md) this is a league with follow
+mode off; new imports and, after migration 26, existing ones follow FPL
+Draft and re-sync automatically.)
 
 The owner will test the whole app with real users, their friends, on the
 imported real league. A league that stays read-only until a switch-over
