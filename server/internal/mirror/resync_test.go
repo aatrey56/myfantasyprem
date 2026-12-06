@@ -84,6 +84,7 @@ func freeLike(t *testing.T, w *league.World, st *league.State, gw int, pos scori
 func TestResyncResetsToFPLAndCancelsPendingMoves(t *testing.T) {
 	realEnvs(t, func(t *testing.T, e *env) {
 		owner, imported, importRep := importReal(t, e)
+		playHere(t, e, owner, imported.League.ID)
 		l := imported.League
 		lid := l.ID
 		member := claimSeat(t, e, l, 1)
@@ -165,7 +166,8 @@ func TestResyncResetsToFPLAndCancelsPendingMoves(t *testing.T) {
 		if _, err := e.svc.RequestResync(ctx, owner, lid, true); err == nil {
 			t.Fatal("re-sync with a failing queue succeeded")
 		}
-		if es, err := e.svc.Leagues.Audit(ctx, lid, 0, 10); err != nil || len(es) != 0 {
+		// (The one entry is playHere's: follow mode turned off.)
+		if es, err := e.svc.Leagues.Audit(ctx, lid, 0, 10); err != nil || len(es) != 1 || es[0].Action != league.AuditSettingsChanged {
 			t.Fatalf("log after a failed request = %+v %v", es, err)
 		}
 		rec := &recording{}
@@ -182,7 +184,7 @@ func TestResyncResetsToFPLAndCancelsPendingMoves(t *testing.T) {
 			t.Errorf("second request: %v", err)
 		}
 		// One commissioner move, for the request that was accepted.
-		if es, err := e.svc.Leagues.Audit(ctx, lid, 0, 10); err != nil || len(es) != 1 ||
+		if es, err := e.svc.Leagues.Audit(ctx, lid, 0, 10); err != nil || len(es) != 2 ||
 			es[0].Action != league.AuditLeagueResynced || es[0].ActorID != owner ||
 			es[0].Summary != "Requested a re-sync of the league from FPL Draft." {
 			t.Errorf("log after a re-sync request = %+v %v", es, err)
@@ -268,6 +270,7 @@ func TestResyncResetsToFPLAndCancelsPendingMoves(t *testing.T) {
 func TestCheckReportsDifferencesWithoutChangingTheLeague(t *testing.T) {
 	realEnvs(t, func(t *testing.T, e *env) {
 		owner, imported, _ := importReal(t, e)
+		playHere(t, e, owner, imported.League.ID)
 		lid := imported.League.ID
 		w, err := league.SeasonWorld(ctx, e.stats)
 		if err != nil {
@@ -340,6 +343,7 @@ func TestResyncKeepsTheTradeReview(t *testing.T) {
 	realEnvs(t, func(t *testing.T, e *env) {
 		owner, imported, _ := importReal(t, e)
 		lid := imported.League.ID
+		playHere(t, e, owner, lid)
 		if imported.League.Settings.TradeReview != league.ReviewCommissioner {
 			t.Fatalf("imported review = %q", imported.League.Settings.TradeReview)
 		}
@@ -357,8 +361,9 @@ func TestResyncKeepsTheTradeReview(t *testing.T) {
 			t.Fatal(err)
 		}
 		s := e.state(t, lid).League.Settings
-		if s.TradeReview != review || s.ReviewHours != hours || s.VetoThreshold != threshold {
-			t.Errorf("after the re-sync: review %q, %d hours, threshold %v", s.TradeReview, s.ReviewHours, s.VetoThreshold)
+		if s.TradeReview != review || s.ReviewHours != hours || s.VetoThreshold != threshold || s.FollowFPL {
+			t.Errorf("after the re-sync: review %q, %d hours, threshold %v, follow %v", s.TradeReview, s.ReviewHours,
+				s.VetoThreshold, s.FollowFPL)
 		}
 	})
 }

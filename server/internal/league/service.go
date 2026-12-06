@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"math/big"
 	"slices"
 	"strconv"
@@ -123,6 +124,9 @@ type Settings struct {
 	// WaiverOrder is WaiverReverseStandings or WaiverRolling; empty (a
 	// league stored before the setting) means rolling, see WaiverRule.
 	WaiverOrder string `json:"waiverOrder,omitempty"`
+	// FollowFPL: an imported league follows FPL Draft (docs/adr/0018), see
+	// League.FollowsFPL. Always false for a league made here.
+	FollowFPL bool `json:"followFpl,omitempty"`
 }
 
 // Team count limits (ADR 0008 rule 15).
@@ -167,6 +171,8 @@ type SettingsInput struct {
 	StartGameweek      *int
 	// WaiverOrder changes the waiver order rule from the next waiver run.
 	WaiverOrder *string
+	// FollowFPL turns follow mode on or off (imported leagues only).
+	FollowFPL *bool
 }
 
 // Team is a team in a league. OwnerID is "" for an orphaned team (its
@@ -213,6 +219,28 @@ type League struct {
 	// its FPL league id; it plays like a native one (docs/adr/0012).
 	Source      string
 	FPLLeagueID int64
+}
+
+// FollowsFPL reports whether the league follows FPL Draft (docs/adr/0018):
+// an imported league that is still played on FPL Draft and mirrored here
+// by automatic re-syncs. The moves FPL Draft owns (lineups, waiver claims,
+// free agents, trades and their review, names) answer ErrFollowsFPL.
+func (l *League) FollowsFPL() bool { return l.Source == SourceFPL && l.Settings.FollowFPL }
+
+// ErrFollowsFPL answers a move FPL Draft owns in a league that follows it.
+var ErrFollowsFPL = Errorf(KindConflict, "league-follows-fpl", "Made in FPL Draft",
+	"This league follows FPL Draft: make this move in FPL Draft. It shows here after the next sync.")
+
+// ErrNotImported answers follow mode for a league made here.
+var ErrNotImported = Errorf(KindConflict, "not-imported", "Not an imported league",
+	"This league was created here, not imported from FPL Draft.")
+
+// CheckMoves returns ErrFollowsFPL when the league follows FPL Draft.
+func CheckMoves(l *League) error {
+	if l.FollowsFPL() {
+		return ErrFollowsFPL
+	}
+	return nil
 }
 
 // TeamOf returns the team owned by userID.
@@ -455,6 +483,9 @@ func (m *Service) Create(ctx context.Context, actor, name string, teamCount int,
 	if err := validName(teamName, 1, 32, "teamName"); err != nil {
 		return nil, err
 	}
+	if in.FollowFPL != nil && *in.FollowFPL {
+		return nil, ErrNotImported
+	}
 	in.TeamCount = &teamCount
 	s := DefaultSettings(teamCount)
 	if err := applySettings(&s, in, false, 1); err != nil {
@@ -539,9 +570,22 @@ func (m *Service) Update(ctx context.Context, actor, leagueID string, name *stri
 		if err := applySettings(&s, in, l.Status != StatusPreDraft, len(l.Teams)); err != nil {
 			return nil, err
 		}
-		if name != nil {
-			l.Name = strings.TrimSpace(*name)
+		if in.FollowFPL != nil {
+			if l.Source != SourceFPL {
+				return nil, ErrNotImported
+			}
+			s.FollowFPL = *in.FollowFPL
 		}
+		newName := l.Name
+		if name != nil {
+			newName = strings.TrimSpace(*name)
+		}
+		// FPL Draft owns these while the league follows it (a re-sync would
+		// put FPL's back); the same values are not a change.
+		if s.FollowFPL && l.Source == SourceFPL && (newName != l.Name || followOwned(prev) != followOwned(s)) {
+			return nil, ErrFollowsFPL
+		}
+		l.Name = newName
 		l.Settings = s
 		return func(tx Tx) error {
 			now := m.now()
@@ -605,6 +649,16 @@ func (m *Service) Update(ctx context.Context, actor, leagueID string, name *stri
 	return out, err
 }
 
+// followOwned is the settings FPL Draft owns while a league follows it: the
+// trade review and deadline and the waiver order rule.
+func followOwned(s Settings) string {
+	dl := 0
+	if s.TradeDeadlineGW != nil {
+		dl = *s.TradeDeadlineGW
+	}
+	return fmt.Sprint(s.TradeReview, s.ReviewHours, s.VetoThreshold, dl, s.WaiverRule())
+}
+
 // RenameTeam renames the actor's own team.
 func (m *Service) RenameTeam(ctx context.Context, actor, leagueID, teamID, name string) (Team, error) {
 	var out Team
@@ -619,6 +673,9 @@ func (m *Service) RenameTeam(ctx context.Context, actor, leagueID, teamID, name 
 			if l.Teams[i].ID == teamID {
 				if l.Teams[i].OwnerID != actor {
 					return errorf(KindForbidden, "not-team-owner", "Not your team", "Only the team's manager can rename it.")
+				}
+				if err := CheckMoves(l); err != nil {
+					return err
 				}
 				l.Teams[i].Name = strings.TrimSpace(name)
 				out = l.Teams[i]

@@ -170,6 +170,13 @@ func SettingsDiff(before, after Settings) (summary string, from, to map[string]a
 	if before.WaiverRule() != after.WaiverRule() {
 		note("waiverOrder", "waiver order to "+strings.ReplaceAll(after.WaiverRule(), "_", " "), before.WaiverRule(), after.WaiverRule())
 	}
+	if before.FollowFPL != after.FollowFPL {
+		text := "league to follow FPL Draft (moves are made there)"
+		if !after.FollowFPL {
+			text = "league to stop following FPL Draft (moves are made here)"
+		}
+		note("followFpl", text, before.FollowFPL, after.FollowFPL)
+	}
 	if len(parts) == 0 {
 		return "", nil, nil
 	}

@@ -145,9 +145,10 @@ func (p *Postgres) Sync(ctx context.Context, leagueID string) (*SyncRecord, erro
 	var r SyncRecord
 	err := p.pool.QueryRow(ctx,
 		`SELECT league_id, last_attempt_at, last_synced_at, coalesce(last_error, ''), coalesce(pending, ''), requested_at,
-		        coalesce(note, '')
+		        coalesce(note, ''), coalesce(fingerprint, ''), failures, retry_at
 		 FROM mirror_sync WHERE league_id = $1`, leagueID).
-		Scan(&r.LeagueID, &r.LastAttemptAt, &r.LastSyncedAt, &r.LastError, &r.Pending, &r.RequestedAt, &r.Note)
+		Scan(&r.LeagueID, &r.LastAttemptAt, &r.LastSyncedAt, &r.LastError, &r.Pending, &r.RequestedAt, &r.Note,
+			&r.Fingerprint, &r.Failures, &r.RetryAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -155,6 +156,7 @@ func (p *Postgres) Sync(ctx context.Context, leagueID string) (*SyncRecord, erro
 		return nil, err
 	}
 	r.LastAttemptAt, r.LastSyncedAt, r.RequestedAt = utc(r.LastAttemptAt), utc(r.LastSyncedAt), utc(r.RequestedAt)
+	r.RetryAt = utc(r.RetryAt)
 	return &r, nil
 }
 
@@ -175,12 +177,15 @@ func nullable(s string) *string {
 
 func (p *Postgres) SaveSync(ctx context.Context, r SyncRecord) error {
 	_, err := p.pool.Exec(ctx,
-		`INSERT INTO mirror_sync (league_id, last_attempt_at, last_synced_at, last_error, pending, requested_at, note)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7)
+		`INSERT INTO mirror_sync (league_id, last_attempt_at, last_synced_at, last_error, pending, requested_at, note,
+		   fingerprint, failures, retry_at)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 		 ON CONFLICT (league_id) DO UPDATE SET last_attempt_at = EXCLUDED.last_attempt_at,
 		   last_synced_at = EXCLUDED.last_synced_at, last_error = EXCLUDED.last_error, pending = EXCLUDED.pending,
-		   requested_at = EXCLUDED.requested_at, note = EXCLUDED.note`,
-		r.LeagueID, r.LastAttemptAt, r.LastSyncedAt, nullable(r.LastError), nullable(r.Pending), r.RequestedAt, nullable(r.Note))
+		   requested_at = EXCLUDED.requested_at, note = EXCLUDED.note, fingerprint = EXCLUDED.fingerprint,
+		   failures = EXCLUDED.failures, retry_at = EXCLUDED.retry_at`,
+		r.LeagueID, r.LastAttemptAt, r.LastSyncedAt, nullable(r.LastError), nullable(r.Pending), r.RequestedAt, nullable(r.Note),
+		nullable(r.Fingerprint), r.Failures, r.RetryAt)
 	return err
 }
 

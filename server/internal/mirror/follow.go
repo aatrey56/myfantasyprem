@@ -1,0 +1,588 @@
+package mirror
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"slices"
+	"time"
+
+	"github.com/aatrey56/myfantasyprem/server/internal/league"
+	"github.com/aatrey56/myfantasyprem/server/internal/notifications"
+	"github.com/aatrey56/myfantasyprem/server/internal/provider"
+	"github.com/aatrey56/myfantasyprem/server/internal/stats"
+)
+
+// A league that follows FPL Draft (league.League.FollowsFPL) is a live
+// mirror of a league still played on FPL Draft (docs/adr/0018): its moves
+// are refused here and automatic re-syncs, scheduled from the FPL
+// calendar, keep it up to date.
+
+// FollowArgs is an automatic re-sync of a league that follows FPL Draft,
+// at a slot of the FPL calendar or a retry. The slot's time is part of the
+// arguments, so each slot is its own unique job (River refuses a second
+// one with the same arguments, across restarts too).
+type FollowArgs struct {
+	LeagueID string    `json:"leagueId"`
+	At       time.Time `json:"at"`
+	Reason   string    `json:"reason"`
+	// Gameweek is the gameweek whose waiver run an after_waivers slot (and
+	// its retries) waits for.
+	Gameweek int `json:"gameweek,omitempty"`
+	// Attempt numbers the retries of a slot (0: the slot itself).
+	Attempt int `json:"attempt,omitempty"`
+}
+
+// Kind names the job.
+func (FollowArgs) Kind() string { return "fpl_follow_sync" }
+
+// FollowPlanArgs is the hourly planner of automatic re-syncs.
+type FollowPlanArgs struct{}
+
+// Kind names the job.
+func (FollowPlanArgs) Kind() string { return "fpl_follow_plan" }
+
+// Automatic re-sync reasons (FollowArgs.Reason), besides
+// ReasonAfterWaivers and ReasonAfterDeadline.
+const (
+	ReasonAfterTrades = "after_trade_deadline"
+	ReasonSafety      = "safety"
+	// ReasonWaiverRetry: FPL had not run the gameweek's waivers yet.
+	ReasonWaiverRetry = "waiver_retry"
+	// ReasonRetry: the re-sync failed.
+	ReasonRetry = "retry"
+)
+
+// The automatic re-sync calendar (docs/adr/0018).
+const (
+	// afterTrades: FPL Draft takes trades up to its trade deadline (the
+	// deadline −48 hours), then shows the accepted ones waiting.
+	afterTrades = 10 * time.Minute
+	// FPL processes accepted trades and then waivers at the waiver
+	// deadline (afterWaivers); the deadline locks lineups and FPL publishes
+	// the picks soon after (afterDeadline).
+
+	// safetyEvery is the low-frequency re-sync that catches anything else
+	// (a trade processed at another time, a commissioner's change on FPL),
+	// at fixed UTC times (00:00, 03:00, …) so each is planned once.
+	safetyEvery = 3 * time.Hour
+	// A safety re-sync this close to another slot is not needed.
+	slotGap = 30 * time.Minute
+	// A safety re-sync never runs while matches are on: from liveBefore
+	// before a kickoff to liveAfter after it (full time and a margin).
+	// Live scores come from the stats poller.
+	liveBefore = 15 * time.Minute
+	liveAfter  = fullTime + 15*time.Minute
+	// waiverRetryEvery and waiverRetries: a waiver slot that finds FPL's
+	// run not done yet tries again, up to two hours later.
+	waiverRetryEvery = 30 * time.Minute
+	waiverRetries    = 4
+	// A failed re-sync is retried after retryBase, doubling to retryMax,
+	// at most maxRetries times in a row; the next slot covers it after.
+	retryBase  = 5 * time.Minute
+	retryMax   = 2 * time.Hour
+	maxRetries = 6
+	// notifyWithin: FPL's moves older than this when a re-sync first sees
+	// them (a league that stopped following for a while) are not news.
+	notifyWithin = 72 * time.Hour
+)
+
+// FollowSlot is one planned automatic re-sync.
+type FollowSlot struct {
+	At       time.Time
+	Reason   string
+	Gameweek int
+}
+
+// FollowTimes lists the automatic re-syncs the FPL calendar calls for in
+// [from, to): after each gameweek's trade deadline, waiver run and
+// deadline (each run even while matches are on), and every safetyEvery
+// outside matches and away from those. Slots at the same moment run once
+// (the first reason wins, by that order); the result is in time order.
+func FollowTimes(gws []stats.Gameweek, fixtures []stats.Fixture, from, to time.Time) []FollowSlot {
+	var out []FollowSlot
+	add := func(at time.Time, reason string, gw int) {
+		if at.IsZero() || at.Before(from) || !at.Before(to) {
+			return
+		}
+		if slices.ContainsFunc(out, func(s FollowSlot) bool { return s.At.Equal(at) }) {
+			return
+		}
+		out = append(out, FollowSlot{At: at.UTC(), Reason: reason, Gameweek: gw})
+	}
+	for _, g := range gws {
+		if !g.TradeDeadlineAt.IsZero() {
+			add(g.TradeDeadlineAt.Add(afterTrades), ReasonAfterTrades, g.Number)
+		}
+		if !g.WaiverDeadlineAt.IsZero() {
+			add(g.WaiverDeadlineAt.Add(afterWaivers), ReasonAfterWaivers, g.Number)
+		}
+		if !g.DeadlineAt.IsZero() {
+			add(g.DeadlineAt.Add(afterDeadline), ReasonAfterDeadline, g.Number)
+		}
+	}
+	needed := slices.Clone(out)
+	for at := from.Truncate(safetyEvery); at.Before(to); at = at.Add(safetyEvery) {
+		if Live(fixtures, at) || slices.ContainsFunc(needed, func(s FollowSlot) bool {
+			return s.At.Sub(at).Abs() < slotGap
+		}) {
+			continue
+		}
+		add(at, ReasonSafety, 0)
+	}
+	slices.SortStableFunc(out, func(a, b FollowSlot) int { return a.At.Compare(b.At) })
+	return out
+}
+
+// Live reports whether matches may be on at t: within liveBefore of a
+// kickoff or liveAfter after it.
+func Live(fixtures []stats.Fixture, t time.Time) bool {
+	return slices.ContainsFunc(fixtures, func(f stats.Fixture) bool {
+		return f.KickoffAt != nil && !t.Before(f.KickoffAt.Add(-liveBefore)) && t.Before(f.KickoffAt.Add(liveAfter))
+	})
+}
+
+// NextFollowSync is the next slot at or after now (within a week), or nil.
+func NextFollowSync(gws []stats.Gameweek, fixtures []stats.Fixture, now time.Time) *time.Time {
+	slots := FollowTimes(gws, fixtures, now, now.Add(7*24*time.Hour))
+	if len(slots) == 0 {
+		return nil
+	}
+	return &slots[0].At
+}
+
+// autoOff reports whether the operator turned re-syncs off for the league
+// (FPL_RESYNC_DISABLED_LEAGUES): the automatic ones too.
+func (s *Service) autoOff(leagueID string) bool { return slices.Contains(s.ResyncDisabled, leagueID) }
+
+// following loads the league when it is in season, follows FPL Draft and
+// may re-sync automatically; nil otherwise.
+func (s *Service) following(ctx context.Context, leagueID string) (*league.League, error) {
+	l, err := s.Leagues.Get(ctx, leagueID)
+	if err != nil || l == nil || !l.FollowsFPL() || l.Status != league.StatusInSeason || s.autoOff(leagueID) {
+		return nil, err
+	}
+	return l, nil
+}
+
+// PlanFollow schedules the automatic re-syncs of every league that follows
+// FPL Draft for the next shadowAhead (FollowTimes). It returns how many it
+// scheduled; the hourly job runs it, so slots already planned are skipped
+// (here for the in-memory scheduler, by River's uniqueness on Postgres).
+func (s *Service) PlanFollow(ctx context.Context) (int, error) {
+	if s.Sched == nil {
+		return 0, nil
+	}
+	now := s.now()
+	gws, err := s.Stats.Gameweeks(ctx)
+	if err != nil {
+		return 0, err
+	}
+	fixtures, err := s.Stats.Fixtures(ctx)
+	if err != nil {
+		return 0, err
+	}
+	slots := FollowTimes(gws, fixtures, now, now.Add(shadowAhead))
+	if len(slots) == 0 {
+		return 0, nil
+	}
+	ids, err := s.Leagues.LeaguesWithStatus(ctx, league.StatusInSeason)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, id := range ids {
+		l, err := s.following(ctx, id)
+		if err != nil {
+			return n, err
+		}
+		if l == nil {
+			continue
+		}
+		for _, sl := range slots {
+			ok, err := s.scheduleFollow(ctx, FollowArgs{LeagueID: id, At: sl.At, Reason: sl.Reason, Gameweek: sl.Gameweek})
+			if err != nil {
+				return n, err
+			}
+			if ok {
+				n++
+			}
+		}
+	}
+	return n, nil
+}
+
+// scheduleFollow schedules a once; false when this process already did.
+func (s *Service) scheduleFollow(ctx context.Context, a FollowArgs) (bool, error) {
+	if s.Sched == nil {
+		return false, nil
+	}
+	if _, seen := s.planned.LoadOrStore(a, true); seen {
+		return false, nil
+	}
+	if err := s.Sched.ScheduleTx(ctx, nil, a, a.At); err != nil {
+		s.planned.Delete(a)
+		return false, err
+	}
+	return true, nil
+}
+
+// FollowResult is what an automatic re-sync did.
+type FollowResult struct {
+	// Skipped: the league no longer follows FPL Draft (or is not in
+	// season, or the operator turned re-syncs off), or a re-sync or check
+	// was already queued or running.
+	Skipped bool
+	// Unchanged: FPL showed what the last re-sync applied; nothing was
+	// written but the sync record.
+	Unchanged bool
+	// WaitingWaivers: a waiver slot found FPL's run not done yet (a retry
+	// is scheduled).
+	WaitingWaivers bool
+	// Err is why it failed (a retry is scheduled); the league kept its
+	// state.
+	Err error
+}
+
+// Follow is the automatic re-sync job (docs/adr/0018). It takes the
+// league's one pending re-sync (a commissioner's re-sync or check already
+// queued or running does the work instead), reads FPL's league endpoints
+// and, when they are what the last re-sync applied, records that the
+// league still matches FPL; otherwise it re-syncs the league as the
+// commissioner's re-sync does. A waiver slot that finds FPL's run not done
+// yet tries again later; a failure is recorded for the commissioner and
+// retried with backoff. Only a shutdown is returned as an error (River
+// runs the job again).
+func (s *Service) Follow(ctx context.Context, a FollowArgs) (FollowResult, error) {
+	l, err := s.following(ctx, a.LeagueID)
+	if err != nil || l == nil {
+		return FollowResult{Skipped: true}, err
+	}
+	now := s.now()
+	ok, err := s.Store.Request(ctx, l.ID, PendingResync, now, now.Add(-staleRequest))
+	if err != nil {
+		return FollowResult{}, err
+	}
+	if !ok {
+		s.log().InfoContext(ctx, "automatic re-sync skipped: one is already queued or running", "league", l.ID, "reason", a.Reason)
+		if waiverSlot(a) {
+			// The pending one may run before FPL's waivers: keep waiting.
+			s.retryWaivers(ctx, a)
+		}
+		return FollowResult{Skipped: true}, nil
+	}
+	res, err := s.follow(ctx, l, a, now)
+	if err != nil {
+		if ctx.Err() != nil {
+			// Shutting down: give the pending mark back so River's retry
+			// of this job can take it.
+			_ = s.finish(context.WithoutCancel(ctx), l.ID, nil)
+			return res, ctx.Err()
+		}
+		res.Err = err
+		return res, s.failed(ctx, l.ID, a, err)
+	}
+	if res.WaitingWaivers {
+		s.retryWaivers(ctx, a)
+	}
+	s.log().InfoContext(ctx, "automatic re-sync", "league", l.ID, "reason", a.Reason, "unchanged", res.Unchanged,
+		"waiting_waivers", res.WaitingWaivers)
+	return res, nil
+}
+
+// follow reads FPL and re-syncs the league unless nothing changed.
+func (s *Service) follow(ctx context.Context, l *league.League, a FollowArgs, now time.Time) (FollowResult, error) {
+	var res FollowResult
+	w, err := s.world(ctx, now)
+	if err != nil {
+		return res, err
+	}
+	snap, err := s.fetchLeague(ctx, l.FPLLeagueID, w, now, nil)
+	if err != nil {
+		return res, err
+	}
+	if waiverSlot(a) {
+		res.WaitingWaivers = !s.waiversRan(ctx, snap, a.Gameweek)
+	}
+	rec, err := s.Store.Sync(ctx, l.ID)
+	if err != nil {
+		return res, err
+	}
+	if fp := fingerprint(snap, w, now, false); rec != nil && rec.Fingerprint != "" && rec.Fingerprint == fp {
+		res.Unchanged = true
+		rec.LastAttemptAt, rec.LastSyncedAt, rec.LastError, rec.Pending, rec.RequestedAt = &now, &now, "", "", nil
+		rec.Failures, rec.RetryAt = 0, nil
+		return res, s.Store.SaveSync(ctx, *rec)
+	}
+	_, err = s.refresh(ctx, l.ID, refreshOpts{pre: &fetched{w: w, snap: snap}, auto: true})
+	return res, err
+}
+
+func waiverSlot(a FollowArgs) bool {
+	return (a.Reason == ReasonAfterWaivers || a.Reason == ReasonWaiverRetry) && a.Gameweek > 0
+}
+
+// GameweekStatusSource is FPL's game status; the FPL client is one. Its
+// waivers flag says whether the next gameweek's waivers have run.
+type GameweekStatusSource interface {
+	GameweekStatus(ctx context.Context) (*provider.GameweekStatus, error)
+}
+
+// waiversRan reports whether FPL has run gameweek gw's waivers: a waiver
+// transaction for gw is listed, or FPL's game status says so (when the
+// source has it; a league where nobody claimed has no transactions).
+func (s *Service) waiversRan(ctx context.Context, snap *Snapshot, gw int) bool {
+	if slices.ContainsFunc(snap.Transactions, func(x provider.Transaction) bool {
+		return x.Kind == provider.TransactionWaiver && x.Gameweek == gw
+	}) {
+		return true
+	}
+	src, ok := s.Source.(GameweekStatusSource)
+	if !ok {
+		return false
+	}
+	st, err := src.GameweekStatus(ctx)
+	if err != nil {
+		s.log().WarnContext(ctx, "automatic re-sync: FPL game status", "err", err)
+		return false
+	}
+	return st.WaiversProcessed && st.Next != nil && *st.Next == gw
+}
+
+// retryWaivers schedules the waiver slot's next try, waiverRetryEvery
+// after this one, unless it has tried enough (the safety re-syncs then
+// catch FPL's late run).
+func (s *Service) retryWaivers(ctx context.Context, a FollowArgs) {
+	if a.Attempt >= waiverRetries {
+		s.log().WarnContext(ctx, "automatic re-sync: FPL's waivers still not run; the next slot catches them",
+			"league", a.LeagueID, "gameweek", a.Gameweek)
+		return
+	}
+	next := FollowArgs{LeagueID: a.LeagueID, At: a.At.Add(waiverRetryEvery), Reason: ReasonWaiverRetry,
+		Gameweek: a.Gameweek, Attempt: a.Attempt + 1}
+	if _, err := s.scheduleFollow(ctx, next); err != nil {
+		s.log().ErrorContext(ctx, "automatic re-sync: schedule waiver retry", "league", a.LeagueID, "err", err)
+	}
+}
+
+// retryDelay is the backoff after the nth failure in a row (n ≥ 1).
+func retryDelay(n int) time.Duration {
+	d := retryBase << (n - 1)
+	if n > 6 || d > retryMax {
+		return retryMax
+	}
+	return d
+}
+
+// failed records a failed automatic re-sync on the sync record (the
+// commissioner sees it) and schedules a retry with backoff, up to
+// maxRetries in a row.
+func (s *Service) failed(ctx context.Context, leagueID string, a FollowArgs, cause error) error {
+	s.log().WarnContext(ctx, "automatic re-sync failed", "league", leagueID, "reason", a.Reason, "err", cause)
+	rec, err := s.Store.Sync(ctx, leagueID)
+	if err != nil {
+		return err
+	}
+	if rec == nil {
+		rec = &SyncRecord{LeagueID: leagueID}
+	}
+	now := s.now()
+	rec.LastAttemptAt, rec.LastError, rec.Pending, rec.RequestedAt = &now, problemOf(cause).Detail, "", nil
+	rec.Failures++
+	rec.RetryAt = nil
+	var next *FollowArgs
+	if rec.Failures <= maxRetries {
+		at := now.Add(retryDelay(rec.Failures)).Truncate(time.Second)
+		reason := ReasonRetry
+		if waiverSlot(a) {
+			reason = ReasonWaiverRetry
+		}
+		next = &FollowArgs{LeagueID: leagueID, At: at, Reason: reason, Gameweek: a.Gameweek, Attempt: rec.Failures}
+		rec.RetryAt = &at
+	}
+	if err := s.Store.SaveSync(ctx, *rec); err != nil {
+		return err
+	}
+	if s.Notify != nil {
+		s.Notify.Notify(ctx, league.Change{LeagueID: leagueID, Kind: league.ChangeLeague})
+	}
+	if next != nil {
+		if _, err := s.scheduleFollow(ctx, *next); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ForgetFingerprint makes the league's next automatic re-sync apply FPL's
+// state even if FPL shows the same as at the last one: follow mode was
+// turned (back) on, and moves made here meanwhile must be replaced.
+func (s *Service) ForgetFingerprint(ctx context.Context, leagueID string) error {
+	rec, err := s.Store.Sync(ctx, leagueID)
+	if err != nil || rec == nil || rec.Fingerprint == "" {
+		return err
+	}
+	rec.Fingerprint = ""
+	return s.Store.SaveSync(ctx, *rec)
+}
+
+// fingerprint summarises FPL's league as a re-sync reads it: the league
+// endpoints (without the match scores and standings, which only the
+// verification reads and which move with every live point), the gameweeks
+// whose picks it reads and whether the last of them is finished (FPL
+// reorders a finished gameweek's picks for its auto-subs). With picks, it
+// is "" when a seat's picks of one of those gameweeks were missing (not
+// public yet), so the next re-sync reads them again.
+func fingerprint(snap *Snapshot, w *league.World, now time.Time, picks bool) string {
+	gws := pickGameweeks(snap.Details, w, now)
+	if picks {
+		for _, e := range realSeats(snap.Details) {
+			for _, gw := range gws {
+				if snap.Picks[e.ExternalID][gw] == nil {
+					return ""
+				}
+			}
+		}
+	}
+	d := *snap.Details
+	d.Standings = nil
+	d.Matches = make([]provider.LeagueMatch, len(snap.Details.Matches))
+	for i, m := range snap.Details.Matches {
+		d.Matches[i] = provider.LeagueMatch{Gameweek: m.Gameweek, HomeEntry: m.HomeEntry, AwayEntry: m.AwayEntry}
+	}
+	last, finished := 0, false
+	if len(gws) > 0 {
+		last = gws[len(gws)-1]
+		finished = w.Gameweeks[last].Finished
+	}
+	b, err := json.Marshal(struct {
+		Details      provider.LeagueDetails
+		Status       []provider.ElementStatus
+		Choices      []provider.DraftChoice
+		Transactions []provider.Transaction
+		Trades       []provider.Trade
+		Last         int
+		Finished     bool
+	}{d, snap.Status, snap.Choices, snap.Transactions, snap.Trades, last, finished})
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+// moved is what FPL did that a re-sync of a following league brought in:
+// the imported trades whose status changed (new ones included) and the
+// waiver results.
+type moved struct {
+	trades []league.Trade
+	txns   []league.Txn
+}
+
+// tradeStatuses is each trade's status, before a re-sync.
+func tradeStatuses(st *league.State) map[string]string {
+	out := make(map[string]string, len(st.Trades))
+	for _, tr := range st.Trades {
+		out[tr.ID] = tr.Status
+	}
+	return out
+}
+
+// movesSince lists FPL's moves the re-sync just applied to st (was: the
+// trade statuses before it). Trades made here that the re-sync cancelled
+// are not FPL's moves; the notice counts them.
+func movesSince(st *league.State, was map[string]string) moved {
+	imported := map[string]bool{}
+	for k, id := range st.Refs {
+		if k.Entity == league.RefTrade && k.Provider == Provider {
+			imported[id] = true
+		}
+	}
+	var mv moved
+	for _, tr := range st.Trades {
+		if imported[tr.ID] && was[tr.ID] != tr.Status {
+			mv.trades = append(mv.trades, tr)
+		}
+	}
+	for _, x := range st.NewTxns {
+		if x.Kind == league.TxnWaiver {
+			mv.txns = append(mv.txns, x)
+		}
+	}
+	return mv
+}
+
+// announce tells the members of a following league about FPL's recent
+// moves (docs/adr/0018), with the notification types the same moves made
+// here use: a trade's (trade.updated, so the trade's notifications) and
+// each waiver result to its team's manager. Moves older than notifyWithin
+// are not news. A re-sync that brought nothing new says nothing.
+func (s *Service) announce(ctx context.Context, st *league.State, mv moved, w *league.World, now time.Time) {
+	if st == nil || (len(mv.trades) == 0 && len(mv.txns) == 0) {
+		return
+	}
+	recent := func(t time.Time) bool { return !t.IsZero() && now.Sub(t) <= notifyWithin }
+	var changes []league.Change
+	for _, tr := range mv.trades {
+		at := tr.CreatedAt
+		switch {
+		case tr.ProcessedAt != nil:
+			at = *tr.ProcessedAt
+		case tr.RespondedAt != nil:
+			at = *tr.RespondedAt
+		}
+		if recent(at) {
+			changes = append(changes, league.Change{LeagueID: st.League.ID, Kind: league.ChangeTrade, TradeID: tr.ID})
+		}
+	}
+	var txns []league.Txn
+	gws := map[int]bool{}
+	for _, x := range mv.txns {
+		if recent(x.OccurredAt) {
+			txns = append(txns, x)
+			gws[x.Gameweek] = true
+		}
+	}
+	for gw := range gws {
+		changes = append(changes, league.Change{LeagueID: st.League.ID, Kind: league.ChangeWaivers, Gameweek: gw})
+	}
+	if s.Notify != nil && len(changes) > 0 {
+		s.Notify.Notify(ctx, changes...)
+	}
+	if s.Alert == nil || len(txns) == 0 {
+		return
+	}
+	name := func(id string) string {
+		if p, ok := w.Players[id]; ok && p.DisplayName != "" {
+			return p.DisplayName
+		}
+		return "a player"
+	}
+	if _, err := s.Alert.Send(ctx, notifications.WaiverTxnEvents(st.League, txns, name)...); err != nil {
+		s.log().WarnContext(ctx, "re-sync: waiver result notifications", "league", st.League.ID, "err", err)
+	}
+}
+
+// followView fills the view's next automatic re-sync.
+func (s *Service) followView(ctx context.Context, v *View) error {
+	l := v.League
+	if !l.FollowsFPL() || l.Status != league.StatusInSeason || s.autoOff(l.ID) {
+		return nil
+	}
+	now := s.now()
+	gws, err := s.Stats.Gameweeks(ctx)
+	if err != nil {
+		return err
+	}
+	fixtures, err := s.Stats.Fixtures(ctx)
+	if err != nil {
+		return err
+	}
+	v.NextSyncAt = NextFollowSync(gws, fixtures, now)
+	if r := v.Record; r != nil && r.RetryAt != nil && r.RetryAt.After(now) && (v.NextSyncAt == nil || r.RetryAt.Before(*v.NextSyncAt)) {
+		at := *r.RetryAt
+		v.NextSyncAt = &at
+	}
+	return nil
+}

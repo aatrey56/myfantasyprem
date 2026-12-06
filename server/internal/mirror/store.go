@@ -68,6 +68,14 @@ type SyncRecord struct {
 	// Note is the last re-sync's notice for the members (what it
 	// cancelled).
 	Note string
+	// Fingerprint is FPL's league as the last re-sync applied it
+	// (fingerprint): an automatic re-sync that finds the same skips the
+	// work. "" makes the next one apply.
+	Fingerprint string
+	// Failures counts the automatic re-syncs that failed in a row; RetryAt
+	// is when the next retry is due (nil: none).
+	Failures int
+	RetryAt  *time.Time
 }
 
 // Explanation is the commissioner's note on a failing report item. It

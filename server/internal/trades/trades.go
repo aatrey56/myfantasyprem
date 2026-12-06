@@ -123,7 +123,7 @@ func Visible(t league.Trade, teamID string) bool {
 // trade now: nothing with a trade pending on FPL.
 func Actions(t league.Trade, l *league.League, userID, teamID string) []string {
 	out := []string{}
-	if PendingOnFPL(t) {
+	if PendingOnFPL(t) || l.FollowsFPL() {
 		return out
 	}
 	if teamID != "" && t.Status == league.TradeOffered {
@@ -318,7 +318,9 @@ func inSeason(st *league.State, actor string) (league.Team, error) {
 	if st.League.Status != league.StatusInSeason {
 		return t, league.ErrSeasonNotStarted
 	}
-	return t, nil
+	// A league that follows FPL Draft takes its moves from there
+	// (docs/adr/0018).
+	return t, league.CheckMoves(st.League)
 }
 
 func positions(w *league.World, ids []string) string {
@@ -686,6 +688,9 @@ func (s *Service) Review(ctx context.Context, actor, leagueID, tradeID, decision
 		if st.League.Status != league.StatusInSeason {
 			return "", league.ErrSeasonNotStarted
 		}
+		if err := league.CheckMoves(st.League); err != nil {
+			return "", err
+		}
 		if decision != DecisionApprove && decision != DecisionVeto {
 			return "", league.Errorf(league.KindInvalid, "invalid-request", "Invalid request", "decision must be approve or veto.")
 		}
@@ -777,6 +782,11 @@ func (s *Service) CloseDue(ctx context.Context, leagueID string) (int, error) {
 }
 
 func (s *Service) due(st *league.State, now time.Time) bool {
+	// FPL Draft settles the trades of a league that follows it; open
+	// trades made here before wait for the next re-sync (docs/adr/0018).
+	if st.League.FollowsFPL() {
+		return false
+	}
 	for i := range st.Trades {
 		if expired(&st.Trades[i], now) || reviewOver(&st.Trades[i], now) {
 			return true

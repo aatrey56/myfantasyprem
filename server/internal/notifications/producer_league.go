@@ -172,6 +172,38 @@ func WaiverEvents(l *league.League, claims []league.Claim, gw int, name Names) [
 	return out
 }
 
+// WaiverTxnEvents returns waiver results that happened on FPL Draft (a
+// re-sync of a league that follows it, docs/adr/0018) to their teams'
+// managers, like WaiverEvents does for a run here. Keys name the feed
+// entry, so hearing it again sends nothing.
+func WaiverTxnEvents(l *league.League, txns []league.Txn, name Names) []Notification {
+	var out []Notification
+	for _, x := range txns {
+		user := ownerOf(l, x.TeamID)
+		if x.Kind != league.TxnWaiver || user == "" {
+			continue
+		}
+		n := Notification{UserID: user, LeagueID: l.ID, Type: WaiverResult, URL: "/leagues/" + l.ID + "/players/waivers",
+			Key: "txn:" + x.ID}
+		if x.Approved {
+			n.Title = "Waiver claim won"
+			n.Body = "You got " + name(x.PlayerIn) + "."
+			if x.PlayerOut != "" {
+				n.Body = fmt.Sprintf("You got %s and dropped %s.", name(x.PlayerIn), name(x.PlayerOut))
+			}
+		} else {
+			why := claimReasons[x.Reason]
+			if why == "" {
+				why = "a team ahead of you in the waiver order claimed him"
+			}
+			n.Title = "Waiver claim lost"
+			n.Body = fmt.Sprintf("You missed out on %s: %s.", name(x.PlayerIn), why)
+		}
+		out = append(out, n)
+	}
+	return out
+}
+
 // PickEvent tells the owner on the clock that their pick is up.
 func PickEvent(l *league.League, d *league.Draft) []Notification {
 	if d == nil || d.Status != league.DraftInProgress {
@@ -219,6 +251,12 @@ func DeadlineEvents(st *league.State, w *league.World, now time.Time) []Notifica
 		return out
 	case league.StatusInSeason:
 	default:
+		return out
+	}
+	// A league that follows FPL Draft makes its claims and lineups there,
+	// and our copy of a lineup is only FPL's last locked one: no reminders
+	// to act here (docs/adr/0018).
+	if l.FollowsFPL() {
 		return out
 	}
 	gw := w.UpcomingGW(now)

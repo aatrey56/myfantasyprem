@@ -26,7 +26,7 @@ func Seats(st *league.State) map[string]string {
 
 // Apply makes the State match the plan (docs/adr/0012): an idempotent
 // upsert by refs. FPL wins on everything it owns (names, settings other
-// than the waiver order rule and the trade review, rosters, the locked
+// than the waiver order rule, the trade review and follow mode, rosters, the locked
 // lineups, the schedule, the feed, trades, the waiver order); owners,
 // invites and scores stay ours. Applying the same plan twice
 // changes nothing. now stamps teams that have no FPL join time.
@@ -38,6 +38,9 @@ func Apply(st *league.State, p *Plan, w *league.World, now time.Time) {
 	// commissioner's review).
 	old := l.Settings
 	l.Name, l.Settings = p.Name, p.Settings
+	// Follow mode is the commissioner's (ADR 0018); a new import is
+	// inserted with the plan's, on.
+	l.Settings.FollowFPL = old.FollowFPL
 	if old.WaiverOrder != "" {
 		l.Settings.WaiverOrder = old.WaiverOrder
 	}

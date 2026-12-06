@@ -95,6 +95,11 @@ func (s *Service) Set(ctx context.Context, actor, leagueID, teamID string, gw in
 		if l.Status != league.StatusInSeason {
 			return league.ErrSeasonNotStarted
 		}
+		// FPL Draft's lineups arrive with the re-sync at each deadline
+		// (docs/adr/0018).
+		if err := league.CheckMoves(l); err != nil {
+			return err
+		}
 		g, ok := w.Gameweeks[gw]
 		if !ok {
 			return league.Errorf(league.KindNotFound, "not-found", "Not found", "No such gameweek this season.")

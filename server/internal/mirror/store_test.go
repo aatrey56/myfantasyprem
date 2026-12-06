@@ -104,6 +104,27 @@ func TestStore(t *testing.T) {
 		if ok, _ := s.Request(ctx, l.ID, mirror.PendingResync, now, now.Add(-30*time.Minute)); !ok {
 			t.Error("request after the last one finished")
 		}
+		// The automatic re-syncs' fingerprint, failures and retry (ADR 0018);
+		// a request keeps them.
+		retry := now.Add(10 * time.Minute)
+		r.Fingerprint, r.Failures, r.RetryAt = "abc123", 2, &retry
+		if err := s.SaveSync(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+		if ok, _ := s.Request(ctx, l.ID, mirror.PendingResync, now.Add(time.Hour), now.Add(-30*time.Minute)); !ok {
+			t.Error("request after a saved record")
+		}
+		if b, _ := s.Sync(ctx, l.ID); b == nil || b.Fingerprint != "abc123" || b.Failures != 2 || b.RetryAt == nil ||
+			!b.RetryAt.Equal(retry) || b.Pending != mirror.PendingResync {
+			t.Errorf("follow fields = %+v", b)
+		}
+		r.Fingerprint, r.Failures, r.RetryAt = "", 0, nil
+		if err := s.SaveSync(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+		if b, _ := s.Sync(ctx, l.ID); b == nil || b.Fingerprint != "" || b.Failures != 0 || b.RetryAt != nil {
+			t.Errorf("cleared follow fields = %+v", b)
+		}
 
 		for i := range 52 {
 			rep := mirror.Report{CheckedAt: now.Add(time.Duration(i) * time.Minute), Status: mirror.ReportIncomplete,

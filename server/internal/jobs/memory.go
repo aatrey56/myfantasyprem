@@ -46,13 +46,15 @@ func (m *Memory) ScheduleTx(_ context.Context, _ any, args league.JobArgs, at ti
 	return nil
 }
 
-// Run ticks every interval and once at once, and prunes hourly until ctx
-// ends, then stops the timers.
+// Run ticks every interval and once at once, plans the automatic
+// re-syncs at once and hourly, and prunes hourly until ctx ends, then
+// stops the timers.
 func (m *Memory) Run(ctx context.Context, every time.Duration) {
 	tick := time.NewTicker(every)
 	prune := time.NewTicker(time.Hour)
 	defer tick.Stop()
 	defer prune.Stop()
+	m.planFollow(ctx)
 	for {
 		if _, err := m.runner.Tick(ctx); err != nil && ctx.Err() == nil {
 			m.runner.log().ErrorContext(ctx, "tick failed", "err", err)
@@ -65,7 +67,14 @@ func (m *Memory) Run(ctx context.Context, every time.Duration) {
 		case <-prune.C:
 			_ = m.runner.Prune(ctx)
 			_ = m.runner.Run(ctx, mirror.ShadowPlanArgs{})
+			m.planFollow(ctx)
 		}
+	}
+}
+
+func (m *Memory) planFollow(ctx context.Context) {
+	if err := m.runner.Run(ctx, mirror.FollowPlanArgs{}); err != nil && ctx.Err() == nil {
+		m.runner.log().ErrorContext(ctx, "planning automatic re-syncs failed", "err", err)
 	}
 }
 

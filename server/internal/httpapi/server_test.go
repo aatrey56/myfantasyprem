@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -166,6 +167,27 @@ func TestImportLifecycle(t *testing.T) {
 		t.Fatalf("claim = %d %s", rec.Code, rec.Body)
 	}
 	decodeProblem(t, doAs(h, friend, http.MethodPatch, "/v1/leagues/"+leagueID, `{"name":"Renamed"}`), http.StatusForbidden)
+	// It follows FPL Draft (ADR 0018): FPL owns the name until the
+	// commissioner stops following, which is a commissioner move.
+	var lg LeagueResponse
+	if rec := do(h, http.MethodGet, "/v1/leagues/"+leagueID, ""); json.Unmarshal(rec.Body.Bytes(), &lg) != nil || !lg.Data.Settings.FollowFpl {
+		t.Fatalf("imported league = %d %s", rec.Code, rec.Body)
+	}
+	p := decodeProblem(t, do(h, http.MethodPatch, "/v1/leagues/"+leagueID, `{"name":"Renamed"}`), http.StatusConflict)
+	if problemType(p) != problemTypeBase+"league-follows-fpl" {
+		t.Errorf("rename while following = %q", problemType(p))
+	}
+	decodeProblem(t, doAs(h, friend, http.MethodPatch, "/v1/leagues/"+leagueID, `{"settings":{"followFpl":false}}`), http.StatusForbidden)
+	if rec := do(h, http.MethodPatch, "/v1/leagues/"+leagueID, `{"settings":{"followFpl":false}}`); json.Unmarshal(rec.Body.Bytes(), &lg) != nil ||
+		rec.Code != http.StatusOK || lg.Data.Settings.FollowFpl {
+		t.Fatalf("stop following = %d %s", rec.Code, rec.Body)
+	}
+	var moves CommissionerMoveListResponse
+	if rec := doAs(h, friend, http.MethodGet, "/v1/leagues/"+leagueID+"/commissioner-moves", ""); json.Unmarshal(rec.Body.Bytes(), &moves) != nil ||
+		len(moves.Data) == 0 || moves.Data[0].Action != "settings_changed" ||
+		!strings.Contains(moves.Data[0].Summary, "stop following FPL Draft") {
+		t.Errorf("commissioner moves = %d %s", rec.Code, rec.Body)
+	}
 	if rec := do(h, http.MethodPatch, "/v1/leagues/"+leagueID, `{"name":"Renamed"}`); rec.Code != http.StatusOK {
 		t.Errorf("rename = %d %s", rec.Code, rec.Body)
 	}
@@ -210,7 +232,7 @@ func TestImportLifecycle(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &sync); err != nil || sync.Data.Shadow != nil {
 		t.Fatalf("member's shadow = %s", rec.Body)
 	}
-	var lg LeagueResponse
+	lg = LeagueResponse{}
 	_ = json.Unmarshal(do(h, http.MethodGet, "/v1/leagues/"+leagueID, "").Body.Bytes(), &lg)
 	if lg.Data.League.Name != "Fixture Draft League" {
 		t.Errorf("name after the re-sync = %q, want FPL's", lg.Data.League.Name)
