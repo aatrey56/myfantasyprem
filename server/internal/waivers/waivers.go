@@ -701,7 +701,10 @@ func overdue(st *league.State, w *league.World, now time.Time) (int, bool) {
 func (s *Service) Run(ctx context.Context, leagueID string, gw int) (bool, error) {
 	ran := false
 	_, err := s.change(ctx, leagueID, func(st *league.State, w *league.World, now time.Time, ch *[]league.Change) error {
-		if _, done := st.Ran(league.RunWaivers, gw); done || st.League.Status != league.StatusInSeason {
+		// Checked again under the league's lock: a league that follows FPL
+		// Draft has its waivers run there, even if it started following
+		// since RunDue read it (docs/adr/0018).
+		if _, done := st.Ran(league.RunWaivers, gw); done || st.League.Status != league.StatusInSeason || st.League.FollowsFPL() {
 			return nil
 		}
 		ran = true

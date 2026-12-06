@@ -1,6 +1,7 @@
 package jobs
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -20,6 +21,20 @@ func slugOf(err error) string {
 		return err.Error()
 	}
 	return ""
+}
+
+// staleRepo reads each league as it was before it followed FPL Draft
+// (outside the transaction): a read that raced the switch.
+type staleRepo struct{ league.Repo }
+
+func (r staleRepo) State(ctx context.Context, leagueID string) (*league.State, error) {
+	st, err := r.Repo.State(ctx, leagueID)
+	if st != nil {
+		l := *st.League
+		l.Settings.FollowFPL = false
+		st.League = &l
+	}
+	return st, err
 }
 
 // An imported league that follows FPL Draft (docs/adr/0018) refuses every
@@ -142,6 +157,22 @@ func TestFollowingLeagueRefusesMovesAndTheTickLeavesIt(t *testing.T) {
 		}
 		if tr := after.Trade(voted.ID); tr == nil || tr.Status != league.TradeInReview {
 			t.Errorf("trade in review after the tick = %+v", tr)
+		}
+		// The waiver run and the trade closing check follow mode again in
+		// their transaction: a run asked for directly, or a close whose
+		// first read predates the switch, does nothing.
+		if ran, err := r.Waivers().Run(e.Ctx, l.ID, w.UpcomingGW(e.Clock.Now())); err != nil || ran {
+			t.Errorf("waiver run of a following league = %v %v", ran, err)
+		}
+		if n, err := trades.New(staleRepo{e.Repo}, e.Stats, e.Clock.Now, nil).CloseDue(e.Ctx, l.ID); err != nil || n != 0 {
+			t.Errorf("trades closed in a following league = %d %v", n, err)
+		}
+		after = e.State(t, l.ID)
+		if c := after.Claim(claim.ID); c == nil || c.Status != league.ClaimPending {
+			t.Errorf("claim after a direct run = %+v", c)
+		}
+		if tr := after.Trade(voted.ID); tr == nil || tr.Status != league.TradeInReview {
+			t.Errorf("trade in review after a stale close = %+v", tr)
 		}
 
 		// Played here again: the moves work and the tick runs the waivers.

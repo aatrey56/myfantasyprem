@@ -751,6 +751,11 @@ func (s *Service) CloseDue(ctx context.Context, leagueID string) (int, error) {
 	n := 0
 	_, _, err = s.change(ctx, "", leagueID, func(_ league.Tx, st *league.State, w *league.World, now time.Time, ch *[]league.Change, known []league.Trade) (string, error) {
 		n = 0
+		// Checked again under the league's lock: the league may have
+		// started following FPL Draft since the read above.
+		if st.League.FollowsFPL() {
+			return "", nil
+		}
 		// Oldest first, so an earlier trade wins over a later one with
 		// the same players.
 		idx := make([]int, len(st.Trades))
