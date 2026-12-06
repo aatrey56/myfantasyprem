@@ -284,7 +284,8 @@ func TestFollowWaiverSlotRetriesUntilFPLRanWaivers(t *testing.T) {
 		if err != nil || !res.WaitingWaivers {
 			t.Fatalf("follow before FPL's run = %+v %v", res, err)
 		}
-		want := mirror.FollowArgs{LeagueID: lid, At: slot.At.Add(30 * time.Minute), Reason: mirror.ReasonWaiverRetry, Gameweek: 7, Attempt: 1}
+		want := mirror.FollowArgs{LeagueID: lid, At: slot.At.Add(30 * time.Minute), Reason: mirror.ReasonWaiverRetry, Gameweek: 7, Attempt: 1,
+			Origin: mirror.ReasonAfterWaivers}
 		if got := followArgs(rec); len(got) != 1 || got[0] != want {
 			t.Fatalf("retries = %+v, want %+v", got, want)
 		}
@@ -561,6 +562,75 @@ func TestForgetFingerprintKeepsAPendingMark(t *testing.T) {
 		r, _ := store.Sync(ctx, lid)
 		if r.Fingerprint != "" || r.Pending != mirror.PendingResync || r.RequestedAt == nil || !r.RequestedAt.Equal(at) {
 			t.Errorf("record = %+v", r)
+		}
+	})
+}
+
+// A slot that finds the league busy tries again 10 minutes later unless a
+// re-sync does its work: a pending check applies nothing, and an FPL step
+// (the deadline's picks) needs a re-sync after it. Four tries at most.
+func TestFollowBusySlotRetries(t *testing.T) {
+	realEnvs(t, func(t *testing.T, e *env) {
+		owner, st, _ := importReal(t, e)
+		lid := st.League.ID
+		rec := &recording{}
+		e.svc.Sched = rec
+		if _, err := e.svc.RequestCheck(ctx, owner, lid); err != nil {
+			t.Fatal(err)
+		}
+		slot := mirror.FollowArgs{LeagueID: lid, At: e.now(), Reason: mirror.ReasonAfterDeadline, Gameweek: 7}
+		safety := mirror.FollowArgs{LeagueID: lid, At: e.now(), Reason: mirror.ReasonSafety}
+		for _, a := range []mirror.FollowArgs{slot, safety} {
+			if res, err := e.svc.Follow(ctx, a); err != nil || !res.Skipped {
+				t.Fatalf("follow while a check is pending = %+v %v", res, err)
+			}
+		}
+		want := []mirror.FollowArgs{
+			{LeagueID: lid, At: slot.At.Add(10 * time.Minute), Reason: mirror.ReasonBusyRetry, Gameweek: 7, Attempt: 1,
+				Origin: mirror.ReasonAfterDeadline},
+			{LeagueID: lid, At: safety.At.Add(10 * time.Minute), Reason: mirror.ReasonBusyRetry, Attempt: 1,
+				Origin: mirror.ReasonSafety},
+		}
+		if got := followArgs(rec); !slices.Equal(got, want) {
+			t.Fatalf("retries = %+v, want %+v", got, want)
+		}
+		// The retry of a retry, up to the fourth.
+		if _, err := e.svc.Follow(ctx, want[0]); err != nil {
+			t.Fatal(err)
+		}
+		if got := followArgs(rec); len(got) != 3 || got[2].Attempt != 2 || !got[2].At.Equal(slot.At.Add(20*time.Minute)) ||
+			got[2].Origin != mirror.ReasonAfterDeadline {
+			t.Fatalf("second retry = %+v", got)
+		}
+		last := want[0]
+		last.Attempt = 4
+		if _, err := e.svc.Follow(ctx, last); err != nil {
+			t.Fatal(err)
+		}
+		if got := followArgs(rec); len(got) != 3 {
+			t.Errorf("retried after the fourth try: %+v", got)
+		}
+		if err := e.svc.Check(ctx, lid); err != nil {
+			t.Fatal(err)
+		}
+
+		// A pending re-sync does a safety slot's work; an FPL step still
+		// tries again.
+		if _, err := e.svc.RequestResync(ctx, owner, lid, true); err != nil {
+			t.Fatal(err)
+		}
+		n := len(followArgs(rec))
+		if res, err := e.svc.Follow(ctx, safety); err != nil || !res.Skipped {
+			t.Fatalf("follow while a re-sync is pending = %+v %v", res, err)
+		}
+		if got := followArgs(rec); len(got) != n {
+			t.Errorf("a safety slot retried behind a re-sync: %+v", got[n:])
+		}
+		if _, err := e.svc.Follow(ctx, mirror.FollowArgs{LeagueID: lid, At: e.now().Add(time.Hour), Reason: mirror.ReasonAfterTrades, Gameweek: 7}); err != nil {
+			t.Fatal(err)
+		}
+		if got := followArgs(rec); len(got) != n+1 || got[n].Origin != mirror.ReasonAfterTrades {
+			t.Errorf("an FPL step behind a re-sync = %+v", got[n:])
 		}
 	})
 }

@@ -1,6 +1,7 @@
 package mirror
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -33,7 +34,13 @@ type FollowArgs struct {
 	Gameweek int `json:"gameweek,omitempty"`
 	// Attempt numbers the retries of a slot (0: the slot itself).
 	Attempt int `json:"attempt,omitempty"`
+	// Origin is the reason of the slot a retry comes from ("" on the slot
+	// itself), so a retry still does what its slot was for.
+	Origin string `json:"origin,omitempty"`
 }
+
+// origin is the reason of the slot a job comes from.
+func origin(a FollowArgs) string { return cmp.Or(a.Origin, a.Reason) }
 
 // Kind names the job.
 func (FollowArgs) Kind() string { return "fpl_follow_sync" }
@@ -53,6 +60,8 @@ const (
 	ReasonWaiverRetry = "waiver_retry"
 	// ReasonRetry: the re-sync failed.
 	ReasonRetry = "retry"
+	// ReasonBusyRetry: another re-sync or check held the league.
+	ReasonBusyRetry = "busy_retry"
 )
 
 // The automatic re-sync calendar (docs/adr/0018).
@@ -79,6 +88,11 @@ const (
 	// run not done yet tries again, up to two hours later.
 	waiverRetryEvery = 30 * time.Minute
 	waiverRetries    = 4
+	// busyRetryEvery and busyRetries: a slot that finds another re-sync or
+	// check holding the league tries again, past the 30 minutes after
+	// which a crashed one's mark is stale.
+	busyRetryEvery = 10 * time.Minute
+	busyRetries    = 4
 	// A failed re-sync is retried after retryBase, doubling to retryMax,
 	// at most maxRetries times in a row; the next slot covers it after.
 	retryBase  = 5 * time.Minute
@@ -270,12 +284,7 @@ func (s *Service) Follow(ctx context.Context, a FollowArgs) (FollowResult, error
 		return FollowResult{}, err
 	}
 	if !ok {
-		s.log().InfoContext(ctx, "automatic re-sync skipped: one is already queued or running", "league", l.ID, "reason", a.Reason)
-		if waiverSlot(a) {
-			// The pending one may run before FPL's waivers: keep waiting.
-			s.retryWaivers(ctx, a)
-		}
-		return FollowResult{Skipped: true}, nil
+		return FollowResult{Skipped: true}, s.busy(ctx, a)
 	}
 	res, err := s.follow(ctx, l, a, now)
 	if errors.Is(err, errNotFollowing) {
@@ -329,7 +338,49 @@ func (s *Service) follow(ctx context.Context, l *league.League, a FollowArgs, no
 }
 
 func waiverSlot(a FollowArgs) bool {
-	return (a.Reason == ReasonAfterWaivers || a.Reason == ReasonWaiverRetry) && a.Gameweek > 0
+	return (origin(a) == ReasonAfterWaivers || a.Reason == ReasonWaiverRetry) && a.Gameweek > 0
+}
+
+// busy handles a slot that found another re-sync or check holding the
+// league. A re-sync does a safety slot's work; anything else tries again
+// shortly: a check applies nothing, a re-sync may run before what an FPL
+// step waits for (its waivers, its picks), and a crashed job's mark holds
+// until it is stale.
+func (s *Service) busy(ctx context.Context, a FollowArgs) error {
+	rec, err := s.Store.Sync(ctx, a.LeagueID)
+	if err != nil {
+		return err
+	}
+	pending := ""
+	if rec != nil {
+		pending = rec.Pending
+	}
+	s.log().InfoContext(ctx, "automatic re-sync: another re-sync or check holds the league", "league", a.LeagueID,
+		"reason", a.Reason, "pending", pending)
+	switch {
+	case waiverSlot(a):
+		// Keep waiting for FPL's run.
+		s.retryWaivers(ctx, a)
+	case pending == PendingResync && origin(a) == ReasonSafety:
+		// That re-sync does this one's work.
+	case a.Reason == ReasonBusyRetry && a.Attempt >= busyRetries:
+		s.log().WarnContext(ctx, "automatic re-sync: the league stayed busy; the next slot covers it", "league", a.LeagueID)
+	default:
+		n := 1
+		if a.Reason == ReasonBusyRetry {
+			n = a.Attempt + 1
+		}
+		s.retry(ctx, FollowArgs{LeagueID: a.LeagueID, At: a.At.Add(busyRetryEvery), Reason: ReasonBusyRetry,
+			Gameweek: a.Gameweek, Attempt: n, Origin: origin(a)})
+	}
+	return nil
+}
+
+// retry schedules a retry, logging a failure (the next slot covers it).
+func (s *Service) retry(ctx context.Context, next FollowArgs) {
+	if _, err := s.scheduleFollow(ctx, next); err != nil {
+		s.log().ErrorContext(ctx, "automatic re-sync: schedule a retry", "league", next.LeagueID, "reason", next.Reason, "err", err)
+	}
 }
 
 // GameweekStatusSource is FPL's game status; the FPL client is one. Its
@@ -368,11 +419,8 @@ func (s *Service) retryWaivers(ctx context.Context, a FollowArgs) {
 			"league", a.LeagueID, "gameweek", a.Gameweek)
 		return
 	}
-	next := FollowArgs{LeagueID: a.LeagueID, At: a.At.Add(waiverRetryEvery), Reason: ReasonWaiverRetry,
-		Gameweek: a.Gameweek, Attempt: a.Attempt + 1}
-	if _, err := s.scheduleFollow(ctx, next); err != nil {
-		s.log().ErrorContext(ctx, "automatic re-sync: schedule waiver retry", "league", a.LeagueID, "err", err)
-	}
+	s.retry(ctx, FollowArgs{LeagueID: a.LeagueID, At: a.At.Add(waiverRetryEvery), Reason: ReasonWaiverRetry,
+		Gameweek: a.Gameweek, Attempt: a.Attempt + 1, Origin: ReasonAfterWaivers})
 }
 
 // retryDelay is the backoff after the nth failure in a row (n ≥ 1).
@@ -407,7 +455,8 @@ func (s *Service) failed(ctx context.Context, leagueID string, a FollowArgs, cau
 		if waiverSlot(a) {
 			reason = ReasonWaiverRetry
 		}
-		next = &FollowArgs{LeagueID: leagueID, At: at, Reason: reason, Gameweek: a.Gameweek, Attempt: rec.Failures}
+		next = &FollowArgs{LeagueID: leagueID, At: at, Reason: reason, Gameweek: a.Gameweek, Attempt: rec.Failures,
+			Origin: origin(a)}
 		rec.RetryAt = &at
 	}
 	if err := s.Store.SaveSync(ctx, *rec); err != nil {
