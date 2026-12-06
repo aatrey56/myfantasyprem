@@ -144,6 +144,8 @@ services:
       REALTIME_URL: ${REALTIME_URL:-}
       POLLER_ENABLED: ${POLLER_ENABLED:-true}
       POLLER_SOURCE: ${POLLER_SOURCE:-fpl}
+      # FPL Draft's API (empty: the default).
+      FPL_BASE_URL: ${FPL_BASE_URL:-}
       FPL_USER_AGENT: ${FPL_USER_AGENT:-}
       # Classic FPL's API, for players' previous seasons only (empty: the default).
       FPL_CLASSIC_BASE_URL: ${FPL_CLASSIC_BASE_URL:-}
@@ -219,9 +221,12 @@ services:
   admin:
     <<: *tool
     entrypoint: ['/app/admin']
-    # fetch-history, backfill and shadow-check read FPL like the API does.
+    # fetch-history, backfill and shadow-check read FPL like the API does,
+    # from the same source (POLLER_SOURCE=demo: never FPL).
     environment:
       DATABASE_URL: *db-url
+      POLLER_SOURCE: ${POLLER_SOURCE:-fpl}
+      FPL_BASE_URL: ${FPL_BASE_URL:-}
       FPL_USER_AGENT: ${FPL_USER_AGENT:-}
       FPL_CLASSIC_BASE_URL: ${FPL_CLASSIC_BASE_URL:-}
 
