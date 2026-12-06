@@ -815,3 +815,57 @@ func TestFollowGivesThePendingMarkBackWhenRiverRetries(t *testing.T) {
 		}
 	})
 }
+
+// unfinished is stats with some gameweeks not finished yet.
+type unfinished struct {
+	stats.Repo
+	gws map[int]bool
+}
+
+func (u *unfinished) Gameweeks(ctx context.Context) ([]stats.Gameweek, error) {
+	gws, err := u.Repo.Gameweeks(ctx)
+	for i := range gws {
+		if u.gws[gws[i].Number] {
+			gws[i].Finished = false
+		}
+	}
+	return gws, err
+}
+
+// leagueTxHook runs fn when a league transaction starts.
+type leagueTxHook struct {
+	league.Repo
+	fn func()
+}
+
+func (h leagueTxHook) Tx(ctx context.Context, fn func(tx league.Tx) error) error {
+	if h.fn != nil {
+		h.fn()
+	}
+	return h.Repo.Tx(ctx, fn)
+}
+
+// The fingerprint is of the world the picks were read in: a gameweek that
+// finishes while the re-sync applies them (its picks read unfinished, so
+// before FPL reorders them) is fetched again by the next one.
+func TestFollowFingerprintsTheWorldThePicksWereReadIn(t *testing.T) {
+	realEnvs(t, func(t *testing.T, e *env) {
+		_, st, _ := importReal(t, e)
+		lid := st.League.ID
+		if err := e.svc.ForgetFingerprint(ctx, lid); err != nil {
+			t.Fatal(err)
+		}
+		u := &unfinished{Repo: e.stats, gws: map[int]bool{realGameweeks: true}}
+		e.svc.Stats = u
+		e.svc.Leagues = leagueTxHook{Repo: e.leagues, fn: func() { u.gws = nil }} // it finishes now
+		*e.clock = e.clock.Add(time.Hour)
+		a := mirror.FollowArgs{LeagueID: lid, At: e.now(), Reason: mirror.ReasonSafety}
+		if res, err := e.svc.Follow(ctx, a); err != nil || res.Err != nil || res.Unchanged {
+			t.Fatalf("follow = %+v %v", res, err)
+		}
+		e.svc.Leagues = e.leagues
+		if res, err := e.svc.Follow(ctx, a); err != nil || res.Unchanged {
+			t.Errorf("follow after the gameweek finished = %+v %v, want its picks read again", res, err)
+		}
+	})
+}

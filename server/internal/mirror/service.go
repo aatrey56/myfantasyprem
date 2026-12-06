@@ -746,8 +746,10 @@ func (s *Service) refresh(ctx context.Context, leagueID string, o refreshOpts) (
 			return nil, err
 		}
 	}
-	// Verify against the world the scores were made from (rescored rows
-	// included).
+	// The fingerprint is of the world the picks were read in (which
+	// gameweeks, finished or not); verify against the world the scores
+	// were made from (rescored rows included).
+	fp := fingerprint(snap, w, now, true)
 	if w, err = league.LoadWorld(ctx, s.Stats); err != nil {
 		return nil, err
 	}
@@ -779,7 +781,7 @@ func (s *Service) refresh(ctx context.Context, leagueID string, o refreshOpts) (
 			rec.Note = strings.TrimSpace(rec.Note + " " + n)
 		}
 	}
-	rec.Fingerprint, rec.Failures, rec.RetryAt = fingerprint(snap, w, now, true), 0, nil
+	rec.Fingerprint, rec.Failures, rec.RetryAt = fp, 0, nil
 	if err := s.Store.SaveSync(ctx, *rec); err != nil {
 		return nil, err
 	}
