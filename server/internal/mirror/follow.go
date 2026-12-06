@@ -586,6 +586,13 @@ func (s *Service) ForgetFingerprint(ctx context.Context, leagueID string) error 
 	return s.Store.ForgetFingerprint(ctx, nil, leagueID)
 }
 
+// ForgetFingerprintTx is ForgetFingerprint in a league transaction: the
+// settings change that turns follow mode on (league.Service.WithFollowOn),
+// so the two commit together.
+func (s *Service) ForgetFingerprintTx(ctx context.Context, tx league.Tx, leagueID string) error {
+	return s.Store.ForgetFingerprint(ctx, tx.Raw(), leagueID)
+}
+
 // fingerprint summarises FPL's league as a re-sync reads it: the league
 // endpoints (without the match scores and standings, which only the
 // verification reads and which move with every live point), the gameweeks

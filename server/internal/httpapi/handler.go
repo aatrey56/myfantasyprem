@@ -182,6 +182,11 @@ func NewAPI(opts Options) *API {
 	}
 	srv.appleTokens = opts.AppleTokens
 	srv.mirror = opts.Mirror
+	if srv.mirror != nil {
+		// Turning follow mode on forgets the sync fingerprint in the same
+		// transaction (docs/adr/0018).
+		srv.leagues.WithFollowOn(srv.mirror.ForgetFingerprintTx)
+	}
 	srv.healthCheck = opts.HealthCheck
 	srv.resyncDisabled = opts.ResyncDisabledLeagues
 	srv.claimSignIn = opts.ClaimLinkSignIn

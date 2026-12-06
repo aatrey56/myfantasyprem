@@ -425,10 +425,19 @@ func TestFollowAgainReplacesMovesMadeHere(t *testing.T) {
 			t.Fatal(err)
 		}
 		on := true
-		if _, err := league.NewService(e.leagues, e.now).Update(ctx, owner, lid, nil, league.SettingsInput{FollowFPL: &on}); err != nil {
-			t.Fatal(err)
+		leagues := league.NewService(e.leagues, e.now).WithFollowOn(e.svc.ForgetFingerprintTx)
+		// The fingerprint is forgotten with the switch, or not at all.
+		store := &saveFails{Store: e.svc.Store}
+		e.svc.Store = store
+		store.forgetFails = true
+		if _, err := leagues.Update(ctx, owner, lid, nil, league.SettingsInput{FollowFPL: &on}); err == nil {
+			t.Fatal("follow mode turned on without forgetting the fingerprint")
 		}
-		if err := e.svc.ForgetFingerprint(ctx, lid); err != nil {
+		if l, _ := e.leagues.Get(ctx, lid); l.FollowsFPL() {
+			t.Fatal("follow mode on, fingerprint kept")
+		}
+		store.forgetFails = false
+		if _, err := leagues.Update(ctx, owner, lid, nil, league.SettingsInput{FollowFPL: &on}); err != nil {
 			t.Fatal(err)
 		}
 		*e.clock = e.clock.Add(time.Hour)
@@ -765,7 +774,15 @@ func TestPlanFollowRestoresFollowModeAnOlderServerDropped(t *testing.T) {
 // saveFails is a store whose sync record writes fail while fail is set.
 type saveFails struct {
 	mirror.Store
-	fail atomic.Bool
+	fail        atomic.Bool
+	forgetFails bool
+}
+
+func (s *saveFails) ForgetFingerprint(ctx context.Context, tx any, leagueID string) error {
+	if s.forgetFails {
+		return errors.New("database down")
+	}
+	return s.Store.ForgetFingerprint(ctx, tx, leagueID)
 }
 
 func (s *saveFails) SaveSync(ctx context.Context, r mirror.SyncRecord) error {

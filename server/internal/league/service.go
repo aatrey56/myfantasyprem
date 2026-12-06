@@ -300,6 +300,8 @@ type Service struct {
 	repo  Repo
 	now   func() time.Time
 	stats stats.Repo
+	// followOn runs in the transaction that turns follow mode on.
+	followOn func(ctx context.Context, tx Tx, leagueID string) error
 }
 
 // NewService returns a Service on repo using clock now.
@@ -312,6 +314,15 @@ func NewService(repo Repo, now func() time.Time) *Service {
 // in-season league's waiver order needs. It returns m.
 func (m *Service) WithStats(r stats.Repo) *Service {
 	m.stats = r
+	return m
+}
+
+// WithFollowOn runs fn in the transaction of every settings change that
+// turns follow mode on (docs/adr/0018), so what it writes commits with it:
+// the mirror forgets the league's sync fingerprint there, and the next
+// automatic re-sync replaces the moves made here meanwhile. It returns m.
+func (m *Service) WithFollowOn(fn func(ctx context.Context, tx Tx, leagueID string) error) *Service {
+	m.followOn = fn
 	return m
 }
 
@@ -600,7 +611,12 @@ func (m *Service) Update(ctx context.Context, actor, leagueID string, name *stri
 				}
 			}
 			if summary, from, to := SettingsDiff(prev, l.Settings); summary != "" {
-				return Record(ctx, tx, l, actor, now, AuditSettingsChanged, summary, nil, from, to)
+				if err := Record(ctx, tx, l, actor, now, AuditSettingsChanged, summary, nil, from, to); err != nil {
+					return err
+				}
+			}
+			if !prev.FollowFPL && l.Settings.FollowFPL && m.followOn != nil {
+				return m.followOn(ctx, tx, l.ID)
 			}
 			return nil
 		}, nil

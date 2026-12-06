@@ -91,6 +91,10 @@ type Tx interface {
 	// ScheduleOn is Schedule with another scheduler (a service's own, which
 	// on Postgres inserts its jobs in this transaction too).
 	ScheduleOn(ctx context.Context, s Scheduler, args JobArgs, at time.Time) error
+	// Raw is the underlying transaction, for another package's store to
+	// write in it (pgx.Tx on Postgres, nil in memory), as ScheduleOn hands
+	// it to a Scheduler.
+	Raw() any
 	// AddAudit records a commissioner move in this transaction (ADR 0017):
 	// it commits, or rolls back, with the action. Call it after the action's
 	// last check, so the memory store (no rollback) keeps no entry for a

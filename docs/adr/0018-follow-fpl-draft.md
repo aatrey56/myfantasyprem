@@ -41,7 +41,8 @@ at the moments FPL Draft changes it.
   made here)."). Off, the league is the playable league of ADR 0012's
   amendment: moves are made here and re-syncs are manual. Turned back on,
   the next automatic re-sync replaces every move made here since the last
-  one (the server forgets the sync fingerprint, below), as a manual
+  one (the server forgets the sync fingerprint, below, in the switch's
+  transaction: both commit or neither), as a manual
   re-sync would; the app says so before the switch.
 
 ### What follow mode switches off

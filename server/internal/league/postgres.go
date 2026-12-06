@@ -74,6 +74,8 @@ func (t pgTx) Schedule(ctx context.Context, args JobArgs, at time.Time) error {
 	return t.sched.ScheduleTx(ctx, t.tx, args, at)
 }
 
+func (t pgTx) Raw() any { return t.tx }
+
 func (t pgTx) ScheduleOn(ctx context.Context, s Scheduler, args JobArgs, at time.Time) error {
 	return s.ScheduleTx(ctx, t.tx, args, at)
 }

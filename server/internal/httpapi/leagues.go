@@ -301,13 +301,6 @@ func (s *Server) UpdateLeague(ctx context.Context, req UpdateLeagueRequestObject
 	if err != nil {
 		return failLeague[UpdateLeaguedefaultApplicationProblemPlusJSONResponse](ctx, err)
 	}
-	// Following FPL Draft (again): the next automatic re-sync replaces the
-	// moves made here meanwhile, even if FPL shows the same (ADR 0018).
-	if st := req.Body.Settings; st != nil && st.FollowFpl != nil && *st.FollowFpl && s.mirror != nil {
-		if err := s.mirror.ForgetFingerprint(ctx, req.LeagueId); err != nil {
-			s.log.ErrorContext(ctx, "follow mode on: forget the sync fingerprint", "league", req.LeagueId, "err", err)
-		}
-	}
 	body, err := s.leagueBody(ctx, l, uid)
 	if err != nil {
 		return nil, err
