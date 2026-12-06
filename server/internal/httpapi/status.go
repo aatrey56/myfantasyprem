@@ -132,9 +132,15 @@ func lastGameweekEnd(w *league.World) time.Time {
 }
 
 // attentionInput is the caller's starters for gameweek next, the trade
-// offers they can accept and their pending waiver claims.
+// offers they can accept and their pending waiver claims. A league that
+// follows FPL Draft has none of them (docs/adr/0018): its lineups and
+// claims are made there, and our copy of a lineup is FPL's last locked
+// one, so a warning about it would be stale and not fixable here.
 func attentionInput(v *view, teamID, userID string, next int) statuspage.AttentionInput {
 	in := statuspage.AttentionInput{Gameweek: next}
+	if v.l.FollowsFPL() {
+		return in
+	}
 	if next <= 38 && len(v.g.RosterAt(teamID, next)) > 0 {
 		slots := league.EffectiveLineup(v.g, v.w, teamID, next).Slots
 		for _, id := range slots[:min(11, len(slots))] {

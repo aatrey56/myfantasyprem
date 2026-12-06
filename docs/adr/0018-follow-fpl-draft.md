@@ -70,8 +70,10 @@ run (`waivers.RunDue`) and closes no trade window or expired offer
 (`trades.CloseDue`); claims and trades made here before the league
 followed wait for the next re-sync, which cancels them with its notice.
 Lineup-lock announcements still go out. No deadline reminders (waivers
-due, free agency closing, invalid lineup) are sent: they ask for moves
-here, and our copy of a lineup is FPL's last locked one.
+due, free agency closing, invalid lineup) are sent, and the Status
+screen's attention strip (starters without a game or injured, trade
+offers, pending claims) is empty: they ask for moves here, and our copy
+of a lineup is FPL's last locked one.
 
 The app hides or disables those controls with one sentence, "Moves are
 made in FPL Draft. This league updates from it automatically.", shows
