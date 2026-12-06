@@ -190,3 +190,25 @@ describe('TradeCard direction', () => {
       expect(within(screen.getByTestId('trade-side-give')).getByText(p.displayName)).toBeTruthy();
   });
 });
+
+describe('TradeCard in a league that follows FPL Draft (ADR 0018)', () => {
+  it('shows the trade with no actions, no vote count and FPL Draft reviewing it', async () => {
+    const trade = inReview();
+    expect(trade.viewerActions.length).toBeGreaterThan(0);
+    await render(
+      inApp(<TradeCard trade={trade} now={Date.now()} onAction={jest.fn()} following />),
+    );
+    expect(screen.getByTestId('trade-title')).toBeOnTheScreen();
+    expect(screen.getByTestId('trade-review-fpl')).toHaveTextContent(
+      "FPL Draft reviews this league's trades.",
+    );
+    for (const id of [
+      'trade-review',
+      'trade-veto-tally',
+      'trade-actions',
+      'commissioner-actions',
+      'trade-vote-veto',
+    ])
+      expect(screen.queryByTestId(id)).toBeNull();
+  });
+});

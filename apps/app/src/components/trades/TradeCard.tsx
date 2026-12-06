@@ -10,6 +10,7 @@ import { ArrowDown, ArrowLeftRight, ArrowUp, Check, Clock, Shield } from '../ico
 import { PlayerName } from '../players/PlayerCardContext';
 import { PlayerAvatar } from '../PlayerRow';
 import { useLayout } from '@/hooks/useLayout';
+import { FOLLOW_FPL_REVIEW } from '@/lib/follow-fpl';
 import { formatAgo, formatDateTime, formatRelative } from '@/lib/time';
 import {
   pendingOnFPL,
@@ -29,6 +30,11 @@ interface Props {
   /** Starts an action; the screen confirms it first. */
   onAction: (trade: Schemas['Trade'], action: TradeResponse) => void;
   busy?: boolean;
+  /**
+   * The league follows FPL Draft (ADR 0018): FPL Draft decides and reviews
+   * its trades, so no actions, no review window and no vote count here.
+   */
+  following?: boolean;
 }
 
 /** Which way a trade goes for me: an offer to me, an offer from me, or neither (others' trade). */
@@ -97,7 +103,7 @@ function Side({
  * the message, the review window with its countdown and vote count, and
  * the actions the server says I may take.
  */
-export function TradeCard({ trade, myTeamId, now, onAction, busy }: Props) {
+export function TradeCard({ trade, myTeamId, now, onAction, busy, following }: Props) {
   const { colors, spacing, radii } = useTheme();
   const { isWide } = useLayout();
   const onFPL = pendingOnFPL(trade);
@@ -106,12 +112,14 @@ export function TradeCard({ trade, myTeamId, now, onAction, busy }: Props) {
     myTeamId !== undefined &&
     (trade.offeringTeam.id === myTeamId || trade.receivingTeam.id === myTeamId);
   const s = sidesFor(trade, myTeamId);
-  const actions = new Set(trade.viewerActions);
+  // The server sends no actions while the league follows FPL Draft; none are drawn either way.
+  const actions = new Set(following ? [] : trade.viewerActions);
   const veto = vetoControl(trade, now);
   const commissioner = actions.has('review');
   const memberActions = [...actions].some((a) => a !== 'review' && (a !== 'vote' || veto !== null));
   const review = trade.review;
-  const reviewOpen = trade.status === 'in_review' && review && !onFPL;
+  const reviewOpen = trade.status === 'in_review' && review && !onFPL && !following;
+  const reviewedOnFPL = trade.status === 'in_review' && !onFPL && following;
   const title = involved
     ? trade.offeringTeam.id === myTeamId
       ? `You offered ${trade.receivingTeam.name}`
@@ -229,6 +237,17 @@ export function TradeCard({ trade, myTeamId, now, onAction, busy }: Props) {
           <AppText variant="meta" style={{ flex: 1 }}>
             Accepted on FPL, waiting for FPL to process or veto it. The players move when FPL
             processes it.
+          </AppText>
+        </View>
+      ) : null}
+      {reviewedOnFPL ? (
+        <View
+          testID="trade-review-fpl"
+          style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flexWrap: 'wrap' }}
+        >
+          <Clock size={16} color={colors.accent} aria-hidden />
+          <AppText variant="meta" style={{ flex: 1 }}>
+            {FOLLOW_FPL_REVIEW}
           </AppText>
         </View>
       ) : null}

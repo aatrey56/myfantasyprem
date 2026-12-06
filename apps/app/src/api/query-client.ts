@@ -1,5 +1,5 @@
 import { ApiError, MalformedResponseError, type Meta } from '@myfantasyprem/api-client';
-import { QueryClient, type Query, type QueryKey } from '@tanstack/react-query';
+import { MutationCache, QueryClient, type Query, type QueryKey } from '@tanstack/react-query';
 
 import { PERSIST_MAX_AGE_MS } from './persist';
 
@@ -83,8 +83,25 @@ export function staleTimeFor(queryKey: QueryKey): number {
   }
 }
 
+/**
+ * A move refused because its league follows FPL Draft (ADR 0018): the
+ * screen shows the server's reason like any refused move, and every league
+ * home on screen is fetched again, so the screens learn the mode and hide
+ * the move controls (the league is not named in the error).
+ */
+export function refetchLeaguesOnFollowRefusal(client: QueryClient, error: unknown) {
+  if (!(error instanceof ApiError) || error.status !== 409) return;
+  if (error.problem?.type?.split('/').pop() !== 'league-follows-fpl') return;
+  void client.invalidateQueries({
+    predicate: (q) => q.queryKey[0] === 'league' && q.queryKey.length === 2,
+  });
+}
+
 export function createQueryClient() {
-  return new QueryClient({
+  const client: QueryClient = new QueryClient({
+    mutationCache: new MutationCache({
+      onError: (error) => refetchLeaguesOnFollowRefusal(client, error),
+    }),
     defaultOptions: {
       queries: {
         staleTime: (query: Query) => staleTimeFor(query.queryKey),
@@ -97,4 +114,5 @@ export function createQueryClient() {
       },
     },
   });
+  return client;
 }

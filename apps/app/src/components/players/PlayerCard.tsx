@@ -48,6 +48,7 @@ import {
   type PastSeason,
 } from '@/lib/career';
 import { describeError, moveErrorText } from '@/lib/errors';
+import { followsFpl } from '@/lib/follow-fpl';
 import { FixtureRank, useDifficultyRank } from '../projections/Difficulty';
 import { fixtureA11y, fixtureLabel } from '@/lib/fixtures';
 import { difficultyA11y } from '@/lib/projections';
@@ -199,6 +200,8 @@ export function PlayerCard({ leagueId, playerId, startWithDrop, onDone, onClose 
   const query = useLeaguePlayer(leagueId, playerId);
   const home = useLeagueContext(leagueId);
   const myTeamId = home.data?.data.viewer.team?.id;
+  // Signing, dropping and trading are made in FPL Draft (ADR 0018): no steps for them here.
+  const following = followsFpl(home.data?.data);
   const [tab, setTab] = useState<Tab>('overview');
   const [dropping, setDropping] = useState(Boolean(startWithDrop));
   const [replacing, setReplacing] = useState(false);
@@ -218,6 +221,7 @@ export function PlayerCard({ leagueId, playerId, startWithDrop, onDone, onClose 
   const heroless =
     shown === null ||
     (Boolean(myTeamId) &&
+      !following &&
       ((dropping && (shown === 'add' || shown === 'claim')) || (replacing && shown === 'mine')));
   const card = (
     <QueryStatus
@@ -232,7 +236,7 @@ export function PlayerCard({ leagueId, playerId, startWithDrop, onDone, onClose 
     >
       {({ data }) => {
         const action = playerAction(data, myTeamId);
-        if (replacing && action === 'mine' && myTeamId) {
+        if (replacing && action === 'mine' && myTeamId && !following) {
           return (
             <ReplaceStep
               leagueId={leagueId}
@@ -242,7 +246,7 @@ export function PlayerCard({ leagueId, playerId, startWithDrop, onDone, onClose 
             />
           );
         }
-        if (dropping && (action === 'add' || action === 'claim') && myTeamId) {
+        if (dropping && (action === 'add' || action === 'claim') && myTeamId && !following) {
           return (
             <DropStep
               leagueId={leagueId}
@@ -268,6 +272,7 @@ export function PlayerCard({ leagueId, playerId, startWithDrop, onDone, onClose 
                     leagueId={leagueId}
                     d={data}
                     action={action}
+                    following={following}
                     onDrop={() => setDropping(true)}
                     onReplace={() => setReplacing(true)}
                     onDone={onDone}
@@ -606,6 +611,7 @@ function Actions({
   leagueId,
   d,
   action,
+  following,
   onDrop,
   onReplace,
   onDone,
@@ -613,6 +619,8 @@ function Actions({
   leagueId: string;
   d: Detail;
   action: ReturnType<typeof playerAction>;
+  /** The league follows FPL Draft: no Sign, Drop or Propose trade, a line saying why. */
+  following?: boolean;
   onDrop: () => void;
   onReplace: () => void;
   onDone?: () => void;
@@ -622,6 +630,19 @@ function Actions({
   const name = d.player.displayName;
   const pill = { flex: 1, borderRadius: radii.pill };
   let main: ReactNode = null;
+  if (following) {
+    return (
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
+        <AppText variant="meta" muted style={{ flex: 1 }} testID="card-follows-fpl">
+          Moves are made in FPL Draft.
+        </AppText>
+        {action === 'mine' && d.owner ? (
+          <BlockToggle leagueId={leagueId} player={d.player} team={d.owner} />
+        ) : null}
+        <WatchButton leagueId={leagueId} player={d.player} />
+      </View>
+    );
+  }
   switch (action) {
     case 'add':
     case 'claim':

@@ -19,6 +19,7 @@ import { AppText } from '@/components/AppText';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { EmptyState } from '@/components/EmptyState';
+import { FollowFplNote } from '@/components/FollowFplNote';
 import {
   Check,
   ChevronDown,
@@ -61,6 +62,7 @@ import {
   type PlayerSort,
 } from '@/lib/playerSort';
 import { expandRowFixtures } from '@/lib/fixtures';
+import { followsFpl } from '@/lib/follow-fpl';
 import { flattenUnique } from '@/lib/pages';
 import { ALL_VIEW, knownView, viewButtonText, viewWhere } from '@/lib/playerView';
 import { formatDateTime } from '@/lib/time';
@@ -102,6 +104,8 @@ export default function PlayersScreen() {
   const myTeamId = home.data?.data.viewer.team?.id;
   const inSeason =
     home.data?.data.league.status === 'in_season' || home.data?.data.league.status === 'complete';
+  // Signings, claims and trades are made in FPL Draft (ADR 0018).
+  const following = followsFpl(home.data?.data);
   const [view, setView] = useState<PlayersView>(parseView(params.view));
   // A link with ?view= (the trades screen's nav card) switches the view.
   const [linkedView, setLinkedView] = useState(params.view);
@@ -190,7 +194,7 @@ export default function PlayersScreen() {
   const now = useNow(60_000);
   const nextRunAt = waiverState.data?.data.nextRunAt ?? null;
   const actionOf = (p: Schemas['PlayerListItem']): 'add' | 'claim' | 'trade' | null => {
-    if (!inSeason || !myTeamId) return null;
+    if (!inSeason || !myTeamId || following) return null;
     if (p.rosterStatus === 'free_agent') return 'add';
     if (p.rosterStatus === 'waivers') return 'claim';
     if (p.rosterStatus === 'rostered' && p.owner && p.owner.id !== myTeamId) return 'trade';
@@ -358,6 +362,7 @@ export default function PlayersScreen() {
         onSelect={setView}
         onTrades={() => router.push(`/leagues/${leagueId}/players/trades`)}
       />
+      {following ? <FollowFplNote /> : null}
       {view === 'search' ? (
         <TextField
           label="Search players"
