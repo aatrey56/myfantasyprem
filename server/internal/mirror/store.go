@@ -117,6 +117,10 @@ type Store interface {
 	// else (one atomic write). tx is a league transaction's
 	// (league.Tx.Raw) to commit with it, or nil.
 	ForgetFingerprint(ctx context.Context, tx any, leagueID string) error
+	// SetRetryAt records that an automatic re-sync retry is due at at
+	// (shown as the next sync), unless one already due after now comes
+	// sooner. It writes nothing else.
+	SetRetryAt(ctx context.Context, leagueID string, at, now time.Time) error
 	// Release clears the pending mark of kind set at at (Request), and
 	// leaves any other.
 	Release(ctx context.Context, leagueID, kind string, at time.Time) error
@@ -255,6 +259,20 @@ func (m *Memory) ForgetFingerprint(_ context.Context, _ any, leagueID string) er
 		r.Fingerprint = ""
 		m.syncs[leagueID] = r
 	}
+	return nil
+}
+
+func (m *Memory) SetRetryAt(_ context.Context, leagueID string, at, now time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	r, ok := m.syncs[leagueID]
+	if !ok {
+		r = SyncRecord{LeagueID: leagueID}
+	}
+	if r.RetryAt == nil || !r.RetryAt.After(now) || at.Before(*r.RetryAt) {
+		r.RetryAt = &at
+	}
+	m.syncs[leagueID] = r
 	return nil
 }
 

@@ -290,6 +290,12 @@ func TestFollowWaiverSlotRetriesUntilFPLRanWaivers(t *testing.T) {
 		if got := followArgs(rec); len(got) != 1 || got[0] != want {
 			t.Fatalf("retries = %+v, want %+v", got, want)
 		}
+		was := *e.clock
+		*e.clock = was.Add(time.Minute) // past this slot
+		if v, err := e.svc.View(ctx, owner, lid); err != nil || v.NextSyncAt == nil || !v.NextSyncAt.Equal(want.At) {
+			t.Errorf("next sync while waiting for FPL's waivers = %v %v, want %v", v.NextSyncAt, err, want.At)
+		}
+		*e.clock = was
 		// The last try schedules no more.
 		if _, err := e.svc.Follow(ctx, mirror.FollowArgs{LeagueID: lid, At: e.now(), Reason: mirror.ReasonWaiverRetry, Gameweek: 7, Attempt: 4}); err != nil {
 			t.Fatal(err)
@@ -302,6 +308,9 @@ func TestFollowWaiverSlotRetriesUntilFPLRanWaivers(t *testing.T) {
 		ran.Store(true)
 		if res, err = e.svc.Follow(ctx, want); err != nil || res.WaitingWaivers {
 			t.Fatalf("follow after FPL's run = %+v %v", res, err)
+		}
+		if r, _ := e.svc.Store.Sync(ctx, lid); r.RetryAt != nil {
+			t.Errorf("retry still shown after FPL's run: %v", r.RetryAt)
 		}
 		// Or a waiver transaction for the gameweek shows it; its result
 		// reaches the manager.

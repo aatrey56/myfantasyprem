@@ -492,10 +492,16 @@ func (s *Service) busy(ctx context.Context, a FollowArgs) error {
 	return nil
 }
 
-// retry schedules a retry, logging a failure (the next slot covers it).
+// retry schedules a retry, logging a failure (the next slot covers it),
+// and records when it is due so the league shows it as its next sync (a
+// re-sync that works clears it).
 func (s *Service) retry(ctx context.Context, next FollowArgs) {
 	if _, err := s.scheduleFollow(ctx, next); err != nil {
 		s.log().ErrorContext(ctx, "automatic re-sync: schedule a retry", "league", next.LeagueID, "reason", next.Reason, "err", err)
+		return
+	}
+	if err := s.Store.SetRetryAt(ctx, next.LeagueID, next.At, s.now()); err != nil {
+		s.log().WarnContext(ctx, "automatic re-sync: record the retry", "league", next.LeagueID, "err", err)
 	}
 }
 

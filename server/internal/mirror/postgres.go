@@ -198,6 +198,15 @@ func (p *Postgres) ForgetFingerprint(ctx context.Context, tx any, leagueID strin
 	return err
 }
 
+func (p *Postgres) SetRetryAt(ctx context.Context, leagueID string, at, now time.Time) error {
+	_, err := p.pool.Exec(ctx,
+		`INSERT INTO mirror_sync (league_id, retry_at) VALUES ($1, $2)
+		 ON CONFLICT (league_id) DO UPDATE SET retry_at = EXCLUDED.retry_at
+		 WHERE mirror_sync.retry_at IS NULL OR mirror_sync.retry_at <= $3 OR mirror_sync.retry_at > $2`,
+		leagueID, at, now)
+	return err
+}
+
 func (p *Postgres) Release(ctx context.Context, leagueID, kind string, at time.Time) error {
 	_, err := p.pool.Exec(ctx,
 		`UPDATE mirror_sync SET pending = NULL, requested_at = NULL
