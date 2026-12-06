@@ -685,3 +685,27 @@ func TestFollowRetriesMissingPicksAfterTheDeadline(t *testing.T) {
 		}
 	})
 }
+
+// FPL's trade times are the offer's and the acceptance's; it processes the
+// trade at the next waiver deadline. A trade accepted four days ago and
+// processed at GW7's waivers two days ago is news.
+func TestFollowAnnouncesATradeProcessedDaysAfterItsAcceptance(t *testing.T) {
+	pendingEnvs(t, func(t *testing.T, e *env, stage *fplStage) {
+		_, st, _ := importReal(t, e)
+		lid := st.League.ID
+		notes := &leaguetest.Notes{}
+		e.svc.Notify = notes
+		*e.clock = gameweek(t, e, 7).WaiverDeadlineAt.Add(50 * time.Hour)
+		stage.state = "p"
+		if res, err := e.svc.Follow(ctx, mirror.FollowArgs{LeagueID: lid, At: e.now(), Reason: mirror.ReasonSafety}); err != nil || res.Err != nil {
+			t.Fatalf("follow = %+v %v", res, err)
+		}
+		tr := importedTrade(t, e, lid, pendingTrade)
+		if tr.Status != league.TradeProcessed || e.now().Sub(*tr.RespondedAt) <= 72*time.Hour {
+			t.Fatalf("trade = %+v", tr)
+		}
+		if !slices.ContainsFunc(notes.Changes, func(c league.Change) bool { return c.Kind == league.ChangeTrade && c.TradeID == tr.ID }) {
+			t.Errorf("processed trade not announced: %+v", notes.Changes)
+		}
+	})
+}

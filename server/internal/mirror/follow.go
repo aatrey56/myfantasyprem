@@ -642,6 +642,8 @@ func (s *Service) announce(ctx context.Context, st *league.State, mv moved, w *l
 	for _, tr := range mv.trades {
 		at := tr.CreatedAt
 		switch {
+		case tr.Status == league.TradeProcessed:
+			at = processedAt(tr, w, now)
 		case tr.ProcessedAt != nil:
 			at = *tr.ProcessedAt
 		case tr.RespondedAt != nil:
@@ -677,6 +679,25 @@ func (s *Service) announce(ctx context.Context, st *league.State, mv moved, w *l
 	if _, err := s.Alert.Send(ctx, notifications.WaiverTxnEvents(st.League, txns, name)...); err != nil {
 		s.log().WarnContext(ctx, "re-sync: waiver result notifications", "league", st.League.ID, "err", err)
 	}
+}
+
+// processedAt is when FPL processed a trade this re-sync first sees
+// processed. FPL's times are the offer's and the acceptance's (days
+// earlier); it processes accepted trades at the next waiver deadline, so
+// that is the time, or now when no deadline since the acceptance has
+// passed (a trade processed at another time).
+func processedAt(tr league.Trade, w *league.World, now time.Time) time.Time {
+	accepted := tr.CreatedAt
+	if tr.RespondedAt != nil {
+		accepted = *tr.RespondedAt
+	}
+	at := now
+	for _, g := range w.Gameweeks {
+		if d := g.WaiverDeadlineAt; !d.Before(accepted) && d.Before(at) {
+			at = d
+		}
+	}
+	return at
 }
 
 // followView fills the view's next automatic re-sync.
