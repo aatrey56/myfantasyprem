@@ -300,8 +300,10 @@ type FollowResult struct {
 	// is scheduled).
 	WaitingWaivers bool
 	// MissingPicks: a seat's picks of the gameweek just locked were not
-	// public yet (a retry is scheduled).
+	// public yet (the deadline's re-sync schedules a retry).
 	MissingPicks bool
+	// missingGW is that gameweek.
+	missingGW int
 	// Err is why it failed (a retry is scheduled); the league kept its
 	// state.
 	Err error
@@ -374,7 +376,7 @@ func (s *Service) Follow(ctx context.Context, a FollowArgs) (FollowResult, error
 		s.retryWaivers(ctx, a)
 	}
 	if res.MissingPicks {
-		s.retryPicks(ctx, a)
+		s.picksMissing(ctx, a, res.missingGW)
 	}
 	s.log().InfoContext(ctx, "automatic re-sync", "league", l.ID, "reason", a.Reason, "unchanged", res.Unchanged,
 		"waiting_waivers", res.WaitingWaivers, "missing_picks", res.MissingPicks)
@@ -426,18 +428,19 @@ func (s *Service) follow(ctx context.Context, l *league.League, a FollowArgs, no
 	if _, err = s.refresh(ctx, l.ID, refreshOpts{pre: &fetched{w: w, snap: snap}, auto: true}); err != nil {
 		return res, err
 	}
-	res.MissingPicks = s.missingPicks(ctx, l.ID, snap, w, now)
+	res.missingGW = s.missingPicks(ctx, l.ID, snap, w, now)
+	res.MissingPicks = res.missingGW > 0
 	return res, nil
 }
 
-// missingPicks reports whether a seat's picks of the newest gameweek whose
-// deadline has passed are missing from snap. A seat missing an older
-// gameweek's (FPL never published them) is logged once: each re-sync
+// missingPicks returns the newest gameweek whose deadline has passed when
+// a seat's picks of it are missing from snap (0: none). A seat missing an
+// older gameweek's (FPL never published them) is logged once: each re-sync
 // fetches them again (no fingerprint is stored without them).
-func (s *Service) missingPicks(ctx context.Context, leagueID string, snap *Snapshot, w *league.World, now time.Time) bool {
+func (s *Service) missingPicks(ctx context.Context, leagueID string, snap *Snapshot, w *league.World, now time.Time) int {
 	gws := pickGameweeks(snap.Details, w, now)
 	if len(gws) == 0 {
-		return false
+		return 0
 	}
 	last, missing := gws[len(gws)-1], false
 	for _, e := range realSeats(snap.Details) {
@@ -453,7 +456,25 @@ func (s *Service) missingPicks(ctx context.Context, leagueID string, snap *Snaps
 			}
 		}
 	}
-	return missing
+	if !missing {
+		return 0
+	}
+	return last
+}
+
+// picksMissing handles a re-sync that found the picks of gameweek gw (the
+// newest locked) missing. The deadline's re-sync and its retries try
+// again (retryPicks); any other slot leaves it to them and logs the gap
+// once: each of its retries would be a full re-sync.
+func (s *Service) picksMissing(ctx context.Context, a FollowArgs, gw int) {
+	if origin(a) == ReasonAfterDeadline {
+		s.retryPicks(ctx, a)
+		return
+	}
+	if _, seen := s.missingLogged.LoadOrStore(a.LeagueID+"/latest/"+strconv.Itoa(gw), true); !seen {
+		s.log().WarnContext(ctx, "automatic re-sync: FPL's picks of the gameweek just locked still missing; every re-sync applies in full until they show",
+			"league", a.LeagueID, "gameweek", gw, "reason", a.Reason)
+	}
 }
 
 // retryPicks schedules the next try for the gameweek's missing picks,

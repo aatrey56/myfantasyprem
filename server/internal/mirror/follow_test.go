@@ -731,6 +731,30 @@ func TestFollowRetriesMissingPicksAfterTheDeadline(t *testing.T) {
 	})
 }
 
+// Only the deadline's re-sync (and its retries) waits for missing picks:
+// any other slot that finds them still missing applies what it has and
+// schedules nothing (each would cost three more full re-syncs).
+func TestFollowRetriesMissingPicksOnlyAfterTheDeadline(t *testing.T) {
+	realEnvs(t, func(t *testing.T, e *env) {
+		_, st, _ := importReal(t, e)
+		lid := st.League.ID
+		rec := &recording{}
+		e.svc.Sched = rec
+		*e.clock = gameweek(t, e, 7).DeadlineAt.Add(3 * time.Hour)
+		for _, a := range []mirror.FollowArgs{
+			{LeagueID: lid, At: e.now(), Reason: mirror.ReasonAfterTrades, Gameweek: 8},
+			{LeagueID: lid, At: e.now(), Reason: mirror.ReasonRetry, Attempt: 1, Origin: mirror.ReasonAfterTrades},
+		} {
+			if res, err := e.svc.Follow(ctx, a); err != nil || res.Err != nil || !res.MissingPicks {
+				t.Fatalf("%+v without GW7's picks = %+v %v", a, res, err)
+			}
+		}
+		if got := followArgs(rec); len(got) != 0 {
+			t.Errorf("picks retries from other slots: %+v", got)
+		}
+	})
+}
+
 // FPL's trade times are the offer's and the acceptance's; it processes the
 // trade at the next waiver deadline. A trade accepted four days ago and
 // processed at GW7's waivers two days ago is news.
