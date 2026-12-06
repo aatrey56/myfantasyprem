@@ -709,3 +709,54 @@ func TestFollowAnnouncesATradeProcessedDaysAfterItsAcceptance(t *testing.T) {
 		}
 	})
 }
+
+// A server older than follow mode (a rollback, or the old API still up
+// during a deploy) saves an imported league's settings without followFpl,
+// which turns follow mode off. The planner, at start and hourly, turns it
+// back on; a commissioner's switch off is kept.
+func TestPlanFollowRestoresFollowModeAnOlderServerDropped(t *testing.T) {
+	realEnvs(t, func(t *testing.T, e *env) {
+		if e.pool == nil {
+			t.Skip("settings documents are Postgres's")
+		}
+		owner, st, _ := importReal(t, e)
+		lid := st.League.ID
+		e.svc.Sched = &recording{}
+		oldSave := func() {
+			t.Helper()
+			if _, err := e.pool.Exec(ctx, `INSERT INTO league_settings (league_id, version, settings)
+				SELECT league_id, version + 1, settings - 'followFpl' FROM league_settings WHERE league_id = $1
+				ORDER BY version DESC LIMIT 1`, lid); err != nil {
+				t.Fatal(err)
+			}
+		}
+		follows := func() bool {
+			t.Helper()
+			l, err := e.leagues.Get(ctx, lid)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return l.FollowsFPL()
+		}
+		oldSave()
+		if follows() {
+			t.Fatal("follows without the key")
+		}
+		if _, err := e.svc.PlanFollow(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if !follows() {
+			t.Error("follow mode not restored")
+		}
+		if r, _ := e.svc.Store.Sync(ctx, lid); r.Fingerprint != "" {
+			t.Error("the fingerprint survived: moves made meanwhile would stay")
+		}
+		playHere(t, e, owner, lid)
+		if _, err := e.svc.PlanFollow(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if follows() {
+			t.Error("the commissioner's switch off was undone")
+		}
+	})
+}

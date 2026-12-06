@@ -29,6 +29,12 @@ at the moments FPL Draft changes it.
   does not have it; native leagues are untouched. A re-sync keeps the
   league's value, like the waiver order rule and the trade review
   (`mirror.Apply`).
+- The key is stored even when off. A server older than follow mode (a
+  rollback, or the old API still up during a deploy) saves settings
+  without it, which would turn follow mode off with nobody asking: the
+  hourly planner (and its run at start) turns it back on for an imported
+  league whose newest settings lack it, forgets its sync fingerprint and
+  logs an error (`league.Postgres.RestoreFollowFPL`; RUNBOOK).
 - The commissioner can turn it off (and on again) in League settings; the
   change is a commissioner move (`settings_changed` with `followFpl` before
   and after, "Changed the league to stop following FPL Draft (moves are

@@ -456,6 +456,28 @@ func (t pgTx) Save(ctx context.Context, l *League) error {
 	return t.saveParts(ctx, l)
 }
 
+// RestoreFollowFPL turns follow mode (docs/adr/0018) back on for every
+// imported league whose newest settings lack the followFpl key: a server
+// older than follow mode saved them (a rollback, or the old API still
+// running during a deploy) and dropped the key, which turned follow mode
+// off with nobody asking. A commissioner's switch stores the key, false
+// included. It returns the leagues it repaired.
+func (p *Postgres) RestoreFollowFPL(ctx context.Context) ([]string, error) {
+	rows, err := p.pool.Query(ctx,
+		`INSERT INTO league_settings (league_id, version, settings)
+		 SELECT s.league_id, s.version + 1, s.settings || jsonb_build_object('followFpl', true)
+		 FROM (SELECT DISTINCT ON (league_id) league_id, version, settings FROM league_settings
+		       ORDER BY league_id, version DESC) s
+		 JOIN leagues l ON l.id = s.league_id
+		 WHERE l.source = $1 AND NOT s.settings ? 'followFpl'
+		 ON CONFLICT DO NOTHING
+		 RETURNING league_id`, SourceFPL)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
 // saveParts writes settings (a new version when changed), teams and invites.
 func (t pgTx) saveParts(ctx context.Context, l *League) error {
 	raw, err := json.Marshal(l.Settings)

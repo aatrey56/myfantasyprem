@@ -125,8 +125,11 @@ type Settings struct {
 	// league stored before the setting) means rolling, see WaiverRule.
 	WaiverOrder string `json:"waiverOrder,omitempty"`
 	// FollowFPL: an imported league follows FPL Draft (docs/adr/0018), see
-	// League.FollowsFPL. Always false for a league made here.
-	FollowFPL bool `json:"followFpl,omitempty"`
+	// League.FollowsFPL. Always false for a league made here. Stored even
+	// when false: an imported league whose settings lack it was saved by a
+	// server older than follow mode (a rollback), and RestoreFollowFPL
+	// turns it back on.
+	FollowFPL bool `json:"followFpl"`
 }
 
 // Team count limits (ADR 0008 rule 15).

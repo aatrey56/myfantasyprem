@@ -203,6 +203,7 @@ func (s *Service) PlanFollow(ctx context.Context) (int, error) {
 	if s.Sched == nil {
 		return 0, nil
 	}
+	s.restoreFollow(ctx)
 	now := s.now()
 	gws, err := s.Stats.Gameweeks(ctx)
 	if err != nil {
@@ -240,6 +241,35 @@ func (s *Service) PlanFollow(ctx context.Context) (int, error) {
 		}
 	}
 	return n, nil
+}
+
+// FollowRestorer turns follow mode back on for imported leagues whose
+// settings an older server saved without it (league.Postgres).
+type FollowRestorer interface {
+	RestoreFollowFPL(ctx context.Context) ([]string, error)
+}
+
+// restoreFollow repairs, at start and hourly (the planner), the imported
+// leagues an older server turned follow mode off in by saving their
+// settings without it (docs/RUNBOOK.md: deploy with the old API stopped).
+func (s *Service) restoreFollow(ctx context.Context) {
+	r, ok := s.Leagues.(FollowRestorer)
+	if !ok {
+		return
+	}
+	ids, err := r.RestoreFollowFPL(ctx)
+	if err != nil {
+		s.log().ErrorContext(ctx, "follow mode self-check failed", "err", err)
+		return
+	}
+	for _, id := range ids {
+		s.log().ErrorContext(ctx, "follow mode was lost (settings saved by an older server); turned back on: deploy with the old API stopped",
+			"league", id)
+		// Moves were made here meanwhile: the next re-sync replaces them.
+		if err := s.ForgetFingerprint(ctx, id); err != nil {
+			s.log().ErrorContext(ctx, "follow mode self-check: forget the sync fingerprint", "league", id, "err", err)
+		}
+	}
 }
 
 // scheduleFollow schedules a once; false when this process already did.

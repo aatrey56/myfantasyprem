@@ -603,6 +603,19 @@ NULL WHERE league_id = 'lg_...';`
 - Stop them for one league: `FPL_RESYNC_DISABLED_LEAGUES=lg_...` (turns off
   the manual re-sync too), or the commissioner turns follow mode off (the
   league is then played here).
+- Deploying follow mode (migration 26) and rolling back: an API older than
+  follow mode saves a league's settings without `followFpl`, which turns
+  follow mode off. Deploy with the old API stopped (no rolling deploy across
+  this change). The new API turns follow mode back on for any imported
+  league whose newest settings lack the key, at start and hourly (the
+  planner), forgets its sync fingerprint (the next automatic re-sync
+  replaces the moves made meanwhile) and logs `follow mode was lost ...
+turned back on` at error level for each; a commissioner's switch off
+  stores `followFpl: false` and is kept. On a rollback to an older API,
+  migration 26 stays applied and goose does not run it again: when moving
+  forward again the new API's start repairs the leagues, or re-run the
+  migration's `INSERT` by hand
+  (`server/internal/store/migrations/00026_follow_fpl.sql`).
 - Expected cost: about 5 FPL requests per unchanged run, plus one per seat
   per unfinished gameweek's picks when something changed; FPL's 429s back
   off in the client like every other FPL request.
