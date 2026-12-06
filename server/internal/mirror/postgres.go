@@ -198,6 +198,13 @@ func (p *Postgres) ForgetFingerprint(ctx context.Context, tx any, leagueID strin
 	return err
 }
 
+func (p *Postgres) Release(ctx context.Context, leagueID, kind string, at time.Time) error {
+	_, err := p.pool.Exec(ctx,
+		`UPDATE mirror_sync SET pending = NULL, requested_at = NULL
+		 WHERE league_id = $1 AND pending = $2 AND requested_at = $3`, leagueID, kind, at)
+	return err
+}
+
 func (p *Postgres) Request(ctx context.Context, leagueID, kind string, at, staleBefore time.Time) (bool, error) {
 	tag, err := p.pool.Exec(ctx,
 		`INSERT INTO mirror_sync (league_id, pending, requested_at) VALUES ($1, $2, $3)

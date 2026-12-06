@@ -332,17 +332,25 @@ func (s *Service) Follow(ctx context.Context, a FollowArgs) (FollowResult, error
 	res, err := s.follow(ctx, l, a, now)
 	if errors.Is(err, errNotFollowing) {
 		s.log().InfoContext(ctx, "automatic re-sync skipped: the league stopped following FPL Draft", "league", l.ID)
-		return FollowResult{Skipped: true}, s.finish(ctx, l.ID, nil)
+		return FollowResult{Skipped: true}, s.release(ctx, l.ID, now)
 	}
 	if err != nil {
 		if ctx.Err() != nil {
 			// Shutting down: give the pending mark back so River's retry
 			// of this job can take it.
-			_ = s.finish(context.WithoutCancel(ctx), l.ID, nil)
+			_ = s.release(context.WithoutCancel(ctx), l.ID, now)
 			return res, ctx.Err()
 		}
 		res.Err = err
-		return res, s.failed(ctx, l.ID, a, err)
+		if ferr := s.failed(ctx, l.ID, a, err); ferr != nil {
+			// Not recorded (the database?): River runs the job again, and
+			// must find the pending mark free, not held by this run.
+			if rerr := s.release(ctx, l.ID, now); rerr != nil {
+				s.log().ErrorContext(ctx, "automatic re-sync: give the pending mark back", "league", l.ID, "err", rerr)
+			}
+			return res, ferr
+		}
+		return res, nil
 	}
 	if res.WaitingWaivers {
 		s.retryWaivers(ctx, a)
@@ -425,6 +433,12 @@ func (s *Service) retryPicks(ctx context.Context, a FollowArgs) {
 	}
 	s.retry(ctx, FollowArgs{LeagueID: a.LeagueID, At: a.At.Add(picksRetryBase << (n - 1)), Reason: ReasonPicksRetry,
 		Gameweek: a.Gameweek, Attempt: n, Origin: origin(a)})
+}
+
+// release gives back the pending mark this run took at at, unless
+// another request took it since (a stale mark).
+func (s *Service) release(ctx context.Context, leagueID string, at time.Time) error {
+	return s.Store.Release(ctx, leagueID, PendingResync, at)
 }
 
 func waiverSlot(a FollowArgs) bool {

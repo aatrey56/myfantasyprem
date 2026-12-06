@@ -117,6 +117,9 @@ type Store interface {
 	// else (one atomic write). tx is a league transaction's
 	// (league.Tx.Raw) to commit with it, or nil.
 	ForgetFingerprint(ctx context.Context, tx any, leagueID string) error
+	// Release clears the pending mark of kind set at at (Request), and
+	// leaves any other.
+	Release(ctx context.Context, leagueID, kind string, at time.Time) error
 	// Request marks a re-sync or check pending at at, unless one is
 	// already pending since staleBefore or later; it reports whether it
 	// did. Atomic, so two requests cannot both win.
@@ -250,6 +253,16 @@ func (m *Memory) ForgetFingerprint(_ context.Context, _ any, leagueID string) er
 	defer m.mu.Unlock()
 	if r, ok := m.syncs[leagueID]; ok {
 		r.Fingerprint = ""
+		m.syncs[leagueID] = r
+	}
+	return nil
+}
+
+func (m *Memory) Release(_ context.Context, leagueID, kind string, at time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if r, ok := m.syncs[leagueID]; ok && r.Pending == kind && r.RequestedAt != nil && r.RequestedAt.Equal(at) {
+		r.Pending, r.RequestedAt = "", nil
 		m.syncs[leagueID] = r
 	}
 	return nil

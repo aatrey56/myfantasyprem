@@ -3,6 +3,7 @@ package mirror_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -757,6 +758,43 @@ func TestPlanFollowRestoresFollowModeAnOlderServerDropped(t *testing.T) {
 		}
 		if follows() {
 			t.Error("the commissioner's switch off was undone")
+		}
+	})
+}
+
+// saveFails is a store whose sync record writes fail while fail is set.
+type saveFails struct {
+	mirror.Store
+	fail atomic.Bool
+}
+
+func (s *saveFails) SaveSync(ctx context.Context, r mirror.SyncRecord) error {
+	if s.fail.Load() {
+		return errors.New("database down")
+	}
+	return s.Store.SaveSync(ctx, r)
+}
+
+// A failure that cannot even be recorded goes back to River, which runs
+// the job again: that run must find the pending mark free.
+func TestFollowGivesThePendingMarkBackWhenRiverRetries(t *testing.T) {
+	realEnvs(t, func(t *testing.T, e *env) {
+		_, st, _ := importReal(t, e)
+		lid := st.League.ID
+		store := &saveFails{Store: e.svc.Store}
+		e.svc.Store = store
+		store.fail.Store(true)
+		*e.clock = e.clock.Add(time.Hour)
+		a := mirror.FollowArgs{LeagueID: lid, At: e.now(), Reason: mirror.ReasonSafety}
+		if _, err := e.svc.Follow(ctx, a); err == nil {
+			t.Fatal("follow with the database down returned no error")
+		}
+		store.fail.Store(false)
+		if r, _ := store.Sync(ctx, lid); r.Pending != "" {
+			t.Errorf("pending mark kept: %+v", r)
+		}
+		if res, err := e.svc.Follow(ctx, a); err != nil || res.Skipped {
+			t.Errorf("River's retry = %+v %v", res, err)
 		}
 	})
 }
