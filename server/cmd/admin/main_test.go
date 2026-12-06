@@ -134,9 +134,10 @@ func TestAdminCommands(t *testing.T) {
 		t.Fatalf("existing session = %q", out)
 	}
 	// fetch-history on the demo world: 300 players, 3 with recorded seasons
-	// and 9000068 with none (demo.HistoryCodes); the other 296 have no
-	// element-summary file (404). A code FPL no longer has counts as checked
-	// for the season, so a second run skips all 300.
+	// and 9000068 with none (demo.HistoryCodes); the other 296 are not in
+	// the demo's classic bootstrap. A code classic FPL does not list counts
+	// as checked for the season, so a second run skips all 300, and -all
+	// refetches every player again.
 	demoEnv := func(k string) string {
 		if k == "POLLER_SOURCE" {
 			return "demo"

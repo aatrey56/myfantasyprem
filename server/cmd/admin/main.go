@@ -227,9 +227,11 @@ func run(ctx context.Context, args []string, getenv func(string) string, out, er
 				"authProviders": providers, "createdAt": u.CreatedAt.UTC()},
 		})
 	case "fetch-history":
-		// POLLER_SOURCE=demo reads the embedded demo world; otherwise FPL,
-		// one request at a time at the client's 2 a second.
-		var src history.Source = fpl.New(fpl.Options{BaseURL: getenv("FPL_BASE_URL"), UserAgent: getenv("FPL_USER_AGENT"), Logger: log})
+		// POLLER_SOURCE=demo reads the embedded demo world; otherwise
+		// classic FPL (FPL_CLASSIC_BASE_URL overrides it), one request at a
+		// time at the client's 2 a second.
+		var src history.Source = fpl.New(fpl.Options{BaseURL: getenv("FPL_BASE_URL"), ClassicBaseURL: getenv("FPL_CLASSIC_BASE_URL"),
+			UserAgent: getenv("FPL_USER_AGENT"), Logger: log})
 		providerName := "fpl"
 		if getenv("POLLER_SOURCE") == "demo" {
 			src, providerName = demo.Source(log), demo.ProviderName

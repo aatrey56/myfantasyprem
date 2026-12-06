@@ -347,13 +347,15 @@ func run(ctx context.Context, getenv func(string) string, logOut io.Writer, read
 }
 
 // historySource is where previous seasons come from, and the provider
-// whose player ids key them: FPL with its own polite client (one request
-// at a time, 2 a second), or the demo world.
+// whose player ids key them: classic FPL (FPL_CLASSIC_BASE_URL; Draft has
+// no history_past) with its own polite client (one request at a time, 2 a
+// second), or the demo world.
 func historySource(cfg config.Config, log *slog.Logger) (history.Source, string) {
 	if cfg.PollerSource == config.SourceDemo {
 		return demo.Source(log), demo.ProviderName
 	}
-	return fpl.New(fpl.Options{BaseURL: cfg.FPLBaseURL, UserAgent: cfg.FPLUserAgent, Logger: log}), cfg.PollerSource
+	return fpl.New(fpl.Options{BaseURL: cfg.FPLBaseURL, ClassicBaseURL: cfg.FPLClassicBaseURL,
+		UserAgent: cfg.FPLUserAgent, Logger: log}), cfg.PollerSource
 }
 
 // newPoller builds the stats poller on the configured source. The demo

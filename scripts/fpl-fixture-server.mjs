@@ -4,6 +4,10 @@
 // FPL_BASE_URL=http://localhost:<port>/api never reaches FPL
 // (docs/adr/0012). GET /api/league/90001/details answers
 // <dir>/league/90001/details.json; anything else is 404 like FPL's.
+// It stands in for classic FPL (players' previous seasons) under
+// /classic/api: GET /classic/api/element-summary/201/ answers
+// <dir>/classic/element-summary/201.json (classicURL gives
+// FPL_CLASSIC_BASE_URL).
 // It also stands in for the image hosts (BRANDED_ASSETS): GET /img/... .png
 // answers a 1x1 PNG of our own, so the API's image proxy never reaches
 // upstream either (imageTemplates gives the ASSETS_*_URLS settings).
@@ -37,6 +41,11 @@ export function imageTemplates(apiURL) {
   };
 }
 
+/** The API's FPL_CLASSIC_BASE_URL for a fixture server (its base URL ending in /api). */
+export function classicURL(apiURL) {
+  return apiURL.replace(/\/api$/, '/classic/api');
+}
+
 /** Starts the server; resolves with its base URL (ending in /api) and a close function. */
 export function startFixtureServer(dir = DEFAULT_DIR, port = 0) {
   const root = resolve(dir);
@@ -52,6 +61,8 @@ export function startFixtureServer(dir = DEFAULT_DIR, port = 0) {
       return res.end(PIXEL);
     }
     if (path.startsWith('/api/')) path = path.slice('/api'.length);
+    else if (path.startsWith('/classic/api/'))
+      path = `/classic${path.slice('/classic/api'.length)}`;
     const file = normalize(join(root, `${path.replace(/\/+$/, '')}.json`));
     if (!file.startsWith(root + sep)) return send(404, '{"detail":"Not found."}');
     try {

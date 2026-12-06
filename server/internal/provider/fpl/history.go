@@ -13,7 +13,10 @@ import (
 
 // History is the per-season career of current players: element-summary's
 // history_past, one row per finished Premier League season back to
-// 2006/07. It has no club field.
+// 2006/07. It has no club field. Only classic FPL has it: Draft's
+// element-summary has no history_past, so history is read from
+// ClassicBaseURL, by classic element id (classic's own bootstrap maps the
+// permanent code to it; Draft's ids differ).
 //
 // FPL sends 0, not null, for a stat it did not track that season. The
 // first season FPL tracked each group (checked against the owner's
@@ -34,7 +37,43 @@ const (
 )
 
 type rawElementSummary struct {
-	HistoryPast []rawPastSeason `json:"history_past"`
+	// A pointer: a reply without history_past (Draft's element-summary,
+	// or a changed shape) is an error, never "no previous seasons".
+	HistoryPast *[]rawPastSeason `json:"history_past"`
+}
+
+// rawClassicBootstrap is the part of classic FPL's bootstrap-static that
+// maps codes to classic element ids.
+type rawClassicBootstrap struct {
+	Elements *[]struct {
+		ID   int64 `json:"id"`
+		Code int64 `json:"code"`
+	} `json:"elements"`
+}
+
+// decodeClassicIndex maps code -> classic element id. A reply without
+// elements, or with a bad or repeated id or code, fails.
+func decodeClassicIndex(body []byte) (map[string]int64, error) {
+	var raw rawClassicBootstrap
+	if err := decodeStrict(body, &raw); err != nil {
+		return nil, err
+	}
+	if raw.Elements == nil || len(*raw.Elements) == 0 {
+		return nil, errors.New("no elements")
+	}
+	out := make(map[string]int64, len(*raw.Elements))
+	ids := make(map[int64]bool, len(*raw.Elements))
+	for _, e := range *raw.Elements {
+		if e.ID <= 0 || e.Code <= 0 {
+			return nil, fmt.Errorf("element id %d code %d", e.ID, e.Code)
+		}
+		if _, dup := out[code(e.Code)]; dup || ids[e.ID] {
+			return nil, fmt.Errorf("element id %d code %d twice", e.ID, e.Code)
+		}
+		ids[e.ID] = true
+		out[code(e.Code)] = e.ID
+	}
+	return out, nil
 }
 
 type rawPastSeason struct {
@@ -109,9 +148,12 @@ func decodeHistoryPast(body []byte, playerCode string) ([]provider.PlayerSeason,
 	if err := decodeStrict(body, &raw); err != nil {
 		return nil, err
 	}
-	out := make([]provider.PlayerSeason, 0, len(raw.HistoryPast))
+	if raw.HistoryPast == nil {
+		return nil, errors.New("no history_past")
+	}
+	out := make([]provider.PlayerSeason, 0, len(*raw.HistoryPast))
 	seen := map[string]bool{}
-	for _, r := range raw.HistoryPast {
+	for _, r := range *raw.HistoryPast {
 		y, err := seasonStart(r.SeasonName)
 		if err != nil {
 			return nil, err
@@ -167,32 +209,37 @@ func decodeHistoryPast(body []byte, playerCode string) ([]provider.PlayerSeason,
 
 // SeasonHistory returns the finished seasons of the current player with
 // external id playerCode (FPL code), oldest first as FPL sends them
-// (GET /element-summary/{element id}). The element id comes from the last
-// bootstrap (RefreshIndex re-reads it); an unknown code is
-// provider.ErrNotFound. Calls go through the
-// client's pacing (MinInterval), so a caller looping over every player
-// stays polite.
+// (classic GET /element-summary/{classic element id}/). The id comes from
+// classic's last bootstrap (RefreshIndex re-reads it); a code classic does
+// not list is provider.ErrNotFound. A 404 for a listed id, or a reply
+// without history_past, is an upstream error, never "no seasons". Calls go
+// through the client's pacing (MinInterval), so a caller looping over
+// every player stays polite.
 func (c *Client) SeasonHistory(ctx context.Context, playerCode string) ([]provider.PlayerSeason, error) {
-	idx, err := c.index(ctx)
+	idx, err := c.classicIndex(ctx)
 	if err != nil {
 		return nil, err
 	}
 	// No bootstrap refetch for an unknown code: a code gone from FPL would
 	// refetch it on every call. The caller refreshes per batch (RefreshIndex).
-	id, ok := idx.elementID(playerCode)
+	id, ok := idx[playerCode]
 	if !ok {
 		return nil, fmt.Errorf("fpl: player %s: %w", playerCode, provider.ErrNotFound)
 	}
-	path := "/element-summary/" + strconv.FormatInt(id, 10)
-	body, err := c.get(ctx, path)
+	path := "/element-summary/" + strconv.FormatInt(id, 10) + "/"
+	body, err := c.getClassic(ctx, path)
+	if errors.Is(err, provider.ErrNotFound) {
+		// Listed in classic's bootstrap but no summary: not "no history".
+		return nil, fmt.Errorf("fpl: classic element %d (code %s): %w: %v", id, playerCode, provider.ErrUpstream, err)
+	}
 	if err != nil {
 		return nil, err
 	}
 	// The body is only needed once; never answer a later call from a 304.
-	c.forget(path)
+	c.forgetURL(c.opts.ClassicBaseURL + path)
 	seasons, err := decodeHistoryPast(body, playerCode)
 	if errors.Is(err, errWrongPlayer) {
-		return nil, fmt.Errorf("fpl: element %d: %w", id, err)
+		return nil, fmt.Errorf("fpl: classic element %d: %w", id, err)
 	}
 	if err != nil {
 		return nil, invalid("element-summary", err)
@@ -200,10 +247,40 @@ func (c *Client) SeasonHistory(ctx context.Context, playerCode string) ([]provid
 	return seasons, nil
 }
 
-// RefreshIndex re-reads bootstrap, so element ids reassigned at FPL's
-// season rollover are picked up. history.Fetcher calls it before each batch.
+// classicIndex returns code -> classic element id, fetching classic's
+// bootstrap if needed.
+func (c *Client) classicIndex(ctx context.Context) (map[string]int64, error) {
+	c.mu.Lock()
+	idx := c.classic
+	c.mu.Unlock()
+	if idx != nil {
+		return idx, nil
+	}
+	return c.refreshClassic(ctx)
+}
+
+func (c *Client) refreshClassic(ctx context.Context) (map[string]int64, error) {
+	const path = "/bootstrap-static/"
+	body, err := c.getClassic(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	idx, err := decodeClassicIndex(body)
+	if err != nil {
+		c.forgetURL(c.opts.ClassicBaseURL + path)
+		return nil, invalid("classic bootstrap-static", err)
+	}
+	c.mu.Lock()
+	c.classic = idx
+	c.mu.Unlock()
+	return idx, nil
+}
+
+// RefreshIndex re-reads classic FPL's bootstrap, so element ids reassigned
+// at FPL's season rollover are picked up. history.Fetcher calls it before
+// each batch.
 func (c *Client) RefreshIndex(ctx context.Context) error {
-	_, _, err := c.bootstrap(ctx)
+	_, err := c.refreshClassic(ctx)
 	return err
 }
 
@@ -226,13 +303,4 @@ func (c *Client) SeasonLive(ctx context.Context, since time.Time) (bool, time.Ti
 		}
 	}
 	return !first.DeadlineAt.Before(since), first.DeadlineAt, nil
-}
-
-func (idx *bootstrapIndex) elementID(playerCode string) (int64, bool) {
-	for id, c := range idx.elementCode {
-		if c == playerCode {
-			return id, true
-		}
-	}
-	return 0, false
 }
