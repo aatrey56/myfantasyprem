@@ -117,6 +117,7 @@ describe('accounts', () => {
         data.IMPORTED_LEAGUE_ID,
         data.MISMATCH_LEAGUE_ID,
         data.PENDING_LEAGUE_ID,
+        data.FOLLOW_LEAGUE_ID,
       ].sort(),
     );
     expect(byId.get(data.IMPORTED_LEAGUE_ID)!.league).toMatchObject({

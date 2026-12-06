@@ -113,6 +113,8 @@ export function leagueSettings(opts: {
     },
     startGameweek: opts.startGameweek ?? 1,
     endGameweek: 38,
+    // A league created here never follows FPL Draft; an imported one sets it (imported.ts).
+    followFpl: false,
   };
 }
 

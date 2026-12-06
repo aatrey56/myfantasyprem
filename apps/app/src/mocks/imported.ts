@@ -1,9 +1,10 @@
 /**
  * FPL Draft leagues imported into the app (ADR 0012), on top of the
- * in-season mock league: playable like any league from the start, with the
- * commissioner's re-sync from FPL and check against FPL (both queued, then
- * done on the next read of the status), the latest check's report, and the
- * seats with their claim links.
+ * in-season mock league: playable here, or following FPL Draft (ADR 0018:
+ * moves are made there, automatic re-syncs keep the league up to date),
+ * with the commissioner's re-sync from FPL and check against FPL (both
+ * queued, then done on the next read of the status), the latest check's
+ * report, and the seats with their claim links.
  */
 import type { Schemas } from '@myfantasyprem/api-client';
 
@@ -52,19 +53,35 @@ export interface ImportedConfig extends Omit<InSeasonConfig, 'review' | 'draftJi
    * shows in review with no actions, and a re-sync keeps it.
    */
   pendingTrade?: { fplTradeId: number; from: number; to: number; positions: Schemas['Position'][] };
+  /** Follows FPL Draft (ADR 0018): moves are refused here. Default false (playable here). */
+  followFpl?: boolean;
+  /** Minutes since the league last matched FPL (default 6). */
+  lastSyncedMinutesAgo?: number;
+  /** Automatic re-syncs that failed in a row, with `lastError` saying why. */
+  autoSyncFailures?: number;
+  lastError?: string;
 }
+
+/** The next automatic re-sync while a league follows FPL Draft. */
+const NEXT_SYNC_MS = 40 * 60_000;
 
 const CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTVWXYZ';
 
 export function createImportedLeague(cfg: ImportedConfig) {
-  /** FPL's state of the league: what every re-sync resets it to. */
-  const fromFpl = () => createInSeasonLeague({ ...cfg, review: 'commissioner', draftJitter: 0.2 });
+  let following = cfg.followFpl ?? false;
+  let nextSyncAt: number | null = following ? NOW + NEXT_SYNC_MS : null;
+  /** FPL's state of the league: what every re-sync resets it to (the follow switch stays). */
+  const fromFpl = () => {
+    const l = createInSeasonLeague({ ...cfg, review: 'commissioner', draftJitter: 0.2 });
+    l.settings.followFpl = following;
+    return l;
+  };
   let base = fromFpl();
   const order = cfg.teams.map((_, i) => base.teamById(mockId('tm', cfg.idOffset + i + 1))!);
   const teamAt = (i: number) => base.teamById(order[i]!.id)!;
   let joined = cfg.joined;
   let pendingJob: Schemas['SyncPending'] | null = null;
-  let lastSyncedAt = NOW - 6 * 60_000;
+  let lastSyncedAt = NOW - (cfg.lastSyncedMinutesAgo ?? 6) * 60_000;
   let lastAttemptAt = lastSyncedAt;
   let checkedAt = lastSyncedAt;
   let note: string | null = null;
@@ -214,8 +231,10 @@ export function createImportedLeague(cfg: ImportedConfig) {
       fplLeagueId: cfg.fplLeagueId,
       lastSyncedAt: new Date(lastSyncedAt).toISOString(),
       lastAttemptAt: new Date(lastAttemptAt).toISOString(),
+      nextSyncAt: following && nextSyncAt !== null ? new Date(nextSyncAt).toISOString() : null,
+      autoSyncFailures: following ? (cfg.autoSyncFailures ?? 0) : 0,
       pending: pendingJob,
-      lastError: null,
+      lastError: following && cfg.autoSyncFailures ? (cfg.lastError ?? null) : null,
       note,
       verification: commissioner ? verification() : null,
       shadow: commissioner ? shadow() : null,
@@ -296,6 +315,13 @@ export function createImportedLeague(cfg: ImportedConfig) {
 
   function resync(): Schemas['LeagueSync'] {
     return queue('resync');
+  }
+
+  /** The commissioner's follow switch (ADR 0018); automatic syncs run only while it is on. */
+  function setFollowFpl(on: boolean) {
+    following = on;
+    base.settings.followFpl = on;
+    nextSyncAt = on ? Date.now() + NEXT_SYNC_MS : null;
   }
 
   function check(): Schemas['LeagueSync'] {
@@ -486,6 +512,7 @@ export function createImportedLeague(cfg: ImportedConfig) {
     status,
     resync,
     check,
+    setFollowFpl,
     explain,
     seatList,
     resendInvite,

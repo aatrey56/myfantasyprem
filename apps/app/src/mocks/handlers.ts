@@ -142,6 +142,8 @@ interface MockImport {
   id: string;
   fplLeagueId: number;
   createdAt: number;
+  /** The imported league was set to follow FPL Draft (once, when the import succeeded). */
+  followed?: boolean;
 }
 
 const imports = new Map<string, MockImport>();
@@ -159,6 +161,13 @@ function importView(job: MockImport): Schemas['Import'] {
       : status === 'running'
         ? Math.floor(((age - 300) / 900) * total)
         : total;
+  // ADR 0018: a freshly imported league follows FPL Draft. The mocks import
+  // into the existing imported league, so it starts following once here.
+  if (status === 'succeeded' && !job.followed) {
+    job.followed = true;
+    const league = data.leagues.get(data.IMPORTED_LEAGUE_ID);
+    if (league && data.isImported(league)) league.setFollowFpl(true);
+  }
   return {
     id: job.id,
     fplLeagueId: job.fplLeagueId,
@@ -490,6 +499,23 @@ const notCommissioner = () =>
 const seasonNotStarted = () =>
   problem(409, 'Season not started', 'This league has not drafted yet.', 'season-not-started');
 
+const notImported = () =>
+  problem(409, 'Not imported', 'This league was created here, not imported.', 'not-imported');
+
+/** ADR 0018: a move refused because the league follows FPL Draft. */
+const followsFplProblem = () =>
+  problem(
+    409,
+    'Made in FPL Draft',
+    'This league follows FPL Draft: make this move in FPL Draft. It shows here after the next sync.',
+    'league-follows-fpl',
+  );
+const followsFpl = (league: data.MockLeague) => league.settings.followFpl === true;
+
+/** A league's trade as the viewer sees it: no actions while the league follows FPL Draft. */
+const tradeFor = (league: data.MockLeague, trade: Schemas['Trade']): Schemas['Trade'] =>
+  followsFpl(league) ? { ...trade, viewerActions: [] } : trade;
+
 /**
  * Finds a league the demo user can see: 400 for a malformed id, 404 for an
  * unknown one, 403 when the user is not in it.
@@ -785,6 +811,23 @@ const leagueHandlers = [
           'setting-locked',
         );
       }
+      // ADR 0018: only an imported league follows FPL Draft. While it does
+      // (and this request does not turn that off), the name, trade and
+      // waiver settings come from FPL Draft: sending them unchanged is fine.
+      if (s?.followFpl !== undefined && !data.isImported(league)) return notImported();
+      if (followsFpl(league) && s?.followFpl !== false) {
+        const current = league.settings;
+        const t = s?.trades;
+        const changes =
+          (body.name !== undefined && body.name.trim() !== league.summary().name) ||
+          (t?.review !== undefined && t.review !== current.trades.review) ||
+          (t?.reviewHours !== undefined && t.reviewHours !== current.trades.reviewHours) ||
+          (t?.vetoThreshold !== undefined && t.vetoThreshold !== current.trades.vetoThreshold) ||
+          (t?.deadlineGameweek !== undefined &&
+            t.deadlineGameweek !== current.trades.deadlineGameweek) ||
+          (s?.waivers?.order !== undefined && s.waivers.order !== current.waivers.order);
+        if (changes) return followsFplProblem();
+      }
       if (body.name !== undefined) {
         const name = body.name.trim();
         if (name.length < 3 || name.length > 40)
@@ -822,6 +865,7 @@ const leagueHandlers = [
         if (t.deadlineGameweek !== undefined) settings.trades.deadlineGameweek = t.deadlineGameweek;
       }
       if (s?.startGameweek !== undefined) settings.startGameweek = s.startGameweek;
+      if (s?.followFpl !== undefined && data.isImported(league)) league.setFollowFpl(s.followFpl);
       if (s?.waivers?.order !== undefined) {
         if (s.waivers.order !== 'reverse_standings' && s.waivers.order !== 'rolling')
           return problem(422, 'Invalid request', 'Unknown waiver order.', 'invalid-request');
@@ -1003,6 +1047,7 @@ const leagueHandlers = [
       if (bad) return bad;
       const team = found.league.teamById(params.teamId);
       if (!team) return notFound('Team');
+      if (followsFpl(found.league)) return followsFplProblem();
       if (team.id !== found.league.viewer().team?.id) {
         return problem(
           403,
@@ -1455,7 +1500,9 @@ const statusHandlers = [
     const found = findLeague(params.leagueId);
     if ('error' in found) return found.error;
     if (!data.isInSeason(found.league)) return seasonNotStarted();
-    return ok(leagueStatus(found.league as InSeasonLeague), 'live');
+    const page = leagueStatus(found.league as InSeasonLeague);
+    // A league that follows FPL Draft has no attention items (ADR 0018).
+    return ok(followsFpl(found.league) ? { ...page, attention: [] } : page, 'live');
   }),
 
   http.get<{ gw: string }, never, DefaultBodyType>('*/v1/gameweeks/:gw/awards', ({ params }) => {
@@ -1700,13 +1747,16 @@ const draftHandlers = [
 
 // ---------------------------------------------------------------- lineups, waivers, trades
 
+/** An in-season league; `move`: a move, refused while the league follows FPL Draft. */
 function inSeason(
   leagueId: string,
+  { move = false } = {},
 ): { error: HttpResponse<Problem> } | { league: InSeasonLeague | ImportedLeague } {
   const found = findLeague(leagueId);
   if ('error' in found) return { error: found.error };
   const l = found.league;
   if (!data.isInSeason(l)) return { error: seasonNotStarted() };
+  if (move && followsFpl(l)) return { error: followsFplProblem() };
   return { league: l };
 }
 
@@ -1731,7 +1781,7 @@ const lineupHandlers = [
     '*/v1/leagues/:leagueId/teams/:teamId/lineup',
     guarded(async ({ params, request }) => {
       const bad = badId('teamId', 'tm', params.teamId);
-      const found = inSeason(params.leagueId);
+      const found = inSeason(params.leagueId, { move: true });
       if ('error' in found) return found.error;
       if (bad) return bad;
       const body = await jsonBody<Schemas['LineupUpdate']>(request);
@@ -1778,7 +1828,7 @@ const waiverHandlers = [
   http.post<L, Schemas['WaiverClaimCreate'], DefaultBodyType>(
     '*/v1/leagues/:leagueId/waivers/claims',
     guarded(async ({ params, request }) => {
-      const found = inSeason(params.leagueId);
+      const found = inSeason(params.leagueId, { move: true });
       if ('error' in found) return found.error;
       const body = await jsonBody<Schemas['WaiverClaimCreate']>(request);
       if (!body?.addPlayerId || !body.dropPlayerId)
@@ -1790,7 +1840,7 @@ const waiverHandlers = [
   http.patch<L & { claimId: string }, Schemas['WaiverClaimUpdate'], DefaultBodyType>(
     '*/v1/leagues/:leagueId/waivers/claims/:claimId',
     guarded(async ({ params, request }) => {
-      const found = inSeason(params.leagueId);
+      const found = inSeason(params.leagueId, { move: true });
       if ('error' in found) return found.error;
       const bad = badId('claimId', 'wv', params.claimId);
       if (bad) return bad;
@@ -1802,7 +1852,7 @@ const waiverHandlers = [
   http.delete<L & { claimId: string }, never, DefaultBodyType>(
     '*/v1/leagues/:leagueId/waivers/claims/:claimId',
     guarded(({ params }) => {
-      const found = inSeason(params.leagueId);
+      const found = inSeason(params.leagueId, { move: true });
       if ('error' in found) return found.error;
       const bad = badId('claimId', 'wv', params.claimId);
       if (bad) return bad;
@@ -1813,7 +1863,7 @@ const waiverHandlers = [
   http.put<L, Schemas['WaiverClaimOrder'], DefaultBodyType>(
     '*/v1/leagues/:leagueId/waivers/claim-order',
     guarded(async ({ params, request }) => {
-      const found = inSeason(params.leagueId);
+      const found = inSeason(params.leagueId, { move: true });
       if ('error' in found) return found.error;
       const body = await jsonBody<Schemas['WaiverClaimOrder']>(request);
       if (!body || !Array.isArray(body.claimIds)) return badRequest('Send claimIds.');
@@ -1823,7 +1873,7 @@ const waiverHandlers = [
   http.post<L, Schemas['FreeAgentMoveRequest'], DefaultBodyType>(
     '*/v1/leagues/:leagueId/free-agent-moves',
     guarded(async ({ params, request }) => {
-      const found = inSeason(params.leagueId);
+      const found = inSeason(params.leagueId, { move: true });
       if ('error' in found) return found.error;
       const body = await jsonBody<Schemas['FreeAgentMoveRequest']>(request);
       if (!body?.addPlayerId || !body.dropPlayerId)
@@ -1853,7 +1903,7 @@ function tradeAction(action: 'accept' | 'decline' | 'withdraw') {
   return http.post<T, never, DefaultBodyType>(
     `*/v1/leagues/:leagueId/trades/:tradeId/${action}`,
     guarded(({ params }) => {
-      const found = inSeason(params.leagueId);
+      const found = inSeason(params.leagueId, { move: true });
       if ('error' in found) return found.error;
       const bad = badId('tradeId', 'trd', params.tradeId);
       if (bad) return bad;
@@ -1929,12 +1979,15 @@ const tradeHandlers = [
     const l = found.league;
     const items = data.isInSeason(l) ? l.listTrades(status, q.get('teamId')) : [];
     const { slice, next } = page(items, q.get('cursor'), limit);
-    return HttpResponse.json({ data: slice, meta: { ...meta(), nextCursor: next } });
+    return HttpResponse.json({
+      data: slice.map((t) => tradeFor(l, t)),
+      meta: { ...meta(), nextCursor: next },
+    });
   }),
   http.post<L, Schemas['TradeCreate'], DefaultBodyType>(
     '*/v1/leagues/:leagueId/trades',
     guarded(async ({ params, request }) => {
-      const found = inSeason(params.leagueId);
+      const found = inSeason(params.leagueId, { move: true });
       if ('error' in found) return found.error;
       const body = await jsonBody<Schemas['TradeCreate']>(request);
       if (
@@ -1960,7 +2013,7 @@ const tradeHandlers = [
       if ('error' in found) return found.error;
       const bad = badId('tradeId', 'trd', params.tradeId);
       if (bad) return bad;
-      return ok(found.league.getTrade(params.tradeId));
+      return ok(tradeFor(found.league, found.league.getTrade(params.tradeId)));
     }),
   ),
   tradeAction('accept'),
@@ -1969,7 +2022,7 @@ const tradeHandlers = [
   http.post<T, Schemas['TradeVoteRequest'], DefaultBodyType>(
     '*/v1/leagues/:leagueId/trades/:tradeId/votes',
     guarded(async ({ params, request }) => {
-      const found = inSeason(params.leagueId);
+      const found = inSeason(params.leagueId, { move: true });
       if ('error' in found) return found.error;
       const body = await jsonBody<Schemas['TradeVoteRequest']>(request);
       if (body?.vote !== 'veto' && body?.vote !== 'allow' && body?.vote !== 'withdraw')
@@ -1980,7 +2033,7 @@ const tradeHandlers = [
   http.post<T, Schemas['TradeReviewRequest'], DefaultBodyType>(
     '*/v1/leagues/:leagueId/trades/:tradeId/review',
     guarded(async ({ params, request }) => {
-      const found = inSeason(params.leagueId);
+      const found = inSeason(params.leagueId, { move: true });
       if ('error' in found) return found.error;
       const body = await jsonBody<Schemas['TradeReviewRequest']>(request);
       if (body?.decision !== 'approve' && body?.decision !== 'veto') {
@@ -2014,9 +2067,6 @@ const realtimeHandlers = [
 ];
 
 // ---------------------------------------------------------------- sync (ADR 0012)
-
-const notImported = () =>
-  problem(409, 'Not imported', 'This league was created here, not imported.', 'not-imported');
 
 /** An imported league the caller is in, or the problem to send. */
 function imported(leagueId: string): { error: HttpResponse<Problem> } | { league: ImportedLeague } {
