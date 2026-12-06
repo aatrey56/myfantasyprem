@@ -91,7 +91,7 @@ setting and the veto vote, and shows when the league last synced.
 
 An hourly River job, `fpl_follow_plan` (River's leader, like
 `fpl_shadow_plan`), schedules `fpl_follow_sync {leagueId, at, reason,
-gameweek, attempt}` jobs for the next 36 hours for every league in season
+gameweek, attempt, origin}` jobs (`origin`: a retry's slot reason) for the next 36 hours for every league in season
 that follows FPL Draft, from the stored FPL calendar (`mirror.FollowTimes`,
 built like the shadow checks' `ShadowTimes`):
 
@@ -103,7 +103,8 @@ built like the shadow checks' `ShadowTimes`):
 | `safety`               | every 3 hours on the UTC clock            | Catches anything else: a trade processed at another time (other trade modes, a commissioner acting on FPL), a finished gameweek's reordered picks, FPL fixing a past move. Not while matches are on (kickoff − 15 min to kickoff + 2 h 10), nor within 30 min of another slot |
 
 The FPL steps run even while matches are on (they are needed and normally
-fall outside matches); safety slots never do. Live scores never depend on
+fall outside matches); safety slots never do, checked again when one runs
+(a kickoff may have moved since it was planned), its retries included. Live scores never depend on
 a re-sync: the stats poller rescores every 30 s, and a re-sync's rescore is
 the same idempotent recompute under the gameweek's scoring lock.
 
@@ -114,8 +115,10 @@ Each job (`mirror.Service.Follow`):
    (`FPL_RESYNC_DISABLED_LEAGUES` covers automatic re-syncs too).
 2. Takes the league's one pending re-sync (`mirror_sync.pending`, the same
    mark and the same 30-minute staleness rule as the commissioner's
-   re-sync and check). If one is already queued or running it skips (that
-   one does the work); a waiver slot keeps waiting.
+   re-sync and check). If a re-sync is already queued or running, a safety
+   slot skips (that one does the work); any other slot, or any slot behind
+   a check (which applies nothing) or a crashed job's mark, tries again 10
+   minutes later, four times at most; a waiver slot keeps waiting.
 3. Reads FPL's five league endpoints (not yet the picks) and compares
    their **fingerprint** with the one stored by the last re-sync: a hash of
    the league details without match scores and standings (only the
@@ -130,7 +133,13 @@ Each job (`mirror.Service.Follow`):
    commissioner's re-sync does (`refresh`: reset, apply, rescore, verify),
    storing the new fingerprint. A fingerprint is only stored when every
    seat's picks of every gameweek read were public, so missing picks are
-   fetched again next time.
+   fetched again next time. When a seat's picks of the newest locked
+   gameweek are missing (FPL publishes them some minutes after the
+   deadline), it tries again 10, 20 and 40 minutes later, matches or not;
+   picks FPL never published for an older gameweek are logged once.
+   Before resetting, it checks under the league's lock that the league
+   still follows FPL Draft (turned off meanwhile: it skips and the moves
+   made here stay).
 4. For a waiver slot, decides whether FPL has run gameweek N's waivers: a
    waiver transaction for N is listed, or FPL's game status says
    `waivers_processed` with `next_event` N (a league where nobody claimed
@@ -139,8 +148,11 @@ Each job (`mirror.Service.Follow`):
 5. A failure (FPL down, a bad response) is recorded on the sync record
    (`lastError`, `autoSyncFailures`, `retry_at`; the league keeps its
    state) and retried with backoff: 5 min, doubling to 2 h, at most 6 in a
-   row; then the next planned slot covers it. A shutdown is returned to
-   River, which runs the job again; the pending mark is given back first.
+   row; then the next planned slot covers it. A job timeout is such a
+   failure. A shutdown, or an error recording a failure, is returned to
+   River, which runs the job again (3 attempts at most); the pending mark
+   this run took is given back first. Every retry (waivers, busy, picks,
+   failure) is recorded as `retry_at`, shown as the next sync.
 
 Jobs are unique by their arguments (River `UniqueOpts{ByArgs}`, completed
 jobs included), and the slot's time is in the arguments, so a planner

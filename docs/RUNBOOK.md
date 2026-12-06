@@ -588,8 +588,11 @@ version DESC LIMIT 1) s ON true WHERE (s.settings ->> 'followFpl')::boolean;`
 - State: `SELECT league_id, last_synced_at, last_attempt_at, last_error,
 failures, retry_at, pending FROM mirror_sync;` `last_synced_at` moves on
   each run that found the league matching FPL. Logs: `automatic re-sync`
-  (with `unchanged` and `waiting_waivers`), `automatic re-sync failed`,
-  `automatic re-sync skipped: one is already queued or running`.
+  (with `unchanged`, `waiting_waivers` and `missing_picks`), `automatic
+re-sync failed`, `automatic re-sync: another re-sync or check holds the
+league` (retried every 10 minutes, four times, except a safety slot behind
+  a re-sync), `automatic re-sync skipped: matches are on`, `automatic re-sync:
+FPL has no picks for a past gameweek` (each run then applies in full).
 - Failures: FPL down or a bad response is recorded (`last_error`,
   `failures`; the commissioner sees it under the league's sync status) and
   retried after 5, 10, 20… minutes up to 2 hours, six times in a row; then
