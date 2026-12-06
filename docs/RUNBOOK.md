@@ -56,6 +56,7 @@ npm run dev:web     # second terminal: the web app on :8081, API from apps/app/.
 | `POLLER_SOURCE`                                                                    | `fpl`                          | `fpl` (FPL Draft's API) or `demo` (embedded demo world).                                                                                   |
 | `FPL_BASE_URL`                                                                     | FPL Draft's API                | Override the upstream base URL (a proxy or fallback route).                                                                                |
 | `FPL_USER_AGENT`                                                                   | `MyFantasyPrem-stats/…`        | The User-Agent sent upstream; keep a contact in it.                                                                                        |
+| `FPL_CLASSIC_BASE_URL`                                                             | classic FPL's API              | Classic FPL, read only for players' previous seasons (Draft has no `history_past`).                                                        |
 | `FPL_SHADOW_UNTIL`                                                                 | (no end)                       | Stop the automatic FPL checks of imported leagues (the switch-over), e.g. `2027-01-01`.                                                    |
 | `METRICS_ADDR`                                                                     | (off)                          | Serve expvar metrics at `/debug/vars` on this address, e.g. `127.0.0.1:9090`.                                                              |
 | `AUTH_DEV_MAGIC_LINKS`                                                             | `false`                        | Log magic links instead of mailing them. Never in production.                                                                              |
@@ -422,9 +423,37 @@ tick` settles it (autopick, autopick on for that team). If it keeps
   and any player seen for the first time, one request at a time (about 6
   minutes for 700 players). `player_history_fetches` says when each code
   was last fetched.
+- Source: classic FPL (`FPL_CLASSIC_BASE_URL`, default
+  `https://fantasy.premierleague.com/api`), because FPL Draft's
+  element-summary has no `history_past`. Each batch reads classic's
+  `bootstrap-static/` to map the permanent `code` to classic's element id
+  (not Draft's), then `element-summary/{id}/`, with `FPL_USER_AGENT` at
+  the client's 2 a second.
+- A failed fetch (network, a 404 for a player classic lists, a reply
+  without `history_past`, another player's rows) is logged, counted
+  `failed` and not recorded, so the next hourly run tries again; a batch
+  where every fetch failed logs `player history: every fetch in the batch
+failed` at warn. Only a code classic's bootstrap does not list counts as
+  "none upstream" and is recorded until next season.
 - By hand: `npm run admin -- fetch-history` (new players and a new
   season only) or `npm run admin -- fetch-history -all` (every player).
   `POLLER_SOURCE=demo` reads the demo world instead of FPL.
+- Backfill (every player refetched, including codes recorded with no
+  seasons): `-all` refetches every code saved before now, whatever
+  `player_history_fetches` says. In production, after deploying the API
+  image that has the fix:
+
+  ```bash
+  cd ~/myfantasyprem
+  deploy/deploy.sh admin fetch-history -all
+  ```
+
+  It prints `History: N players fetched, 0 already current, M with none
+upstream, F failed.` (about 6 minutes for 700 players). Check
+  `SELECT count(DISTINCT code) FROM player_seasons;` afterwards (via
+  `deploy/deploy.sh psql`); rerun it if `failed` is not 0. Without `-all`,
+  codes already recorded this season are skipped until 1 July.
+
 - A stat FPL did not track in a season is NULL, never 0 (see
   `server/internal/provider/fpl/history.go` for the first seasons).
 
