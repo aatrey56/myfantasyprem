@@ -322,6 +322,18 @@ func (s *Service) Follow(ctx context.Context, a FollowArgs) (FollowResult, error
 		return FollowResult{Skipped: true}, err
 	}
 	now := s.now()
+	// A safety re-sync (or its retry) never runs while matches are on,
+	// checked now: a kickoff may have moved since it was planned.
+	if origin(a) == ReasonSafety && a.Reason != ReasonPicksRetry {
+		fixtures, err := s.Stats.Fixtures(ctx)
+		if err != nil {
+			return FollowResult{}, err
+		}
+		if Live(fixtures, now) {
+			s.log().InfoContext(ctx, "automatic re-sync skipped: matches are on", "league", l.ID, "reason", a.Reason)
+			return FollowResult{Skipped: true}, nil
+		}
+	}
 	ok, err := s.Store.Request(ctx, l.ID, PendingResync, now, now.Add(-staleRequest))
 	if err != nil {
 		return FollowResult{}, err

@@ -358,7 +358,8 @@ func TestFollowFailuresRetryWithBackoff(t *testing.T) {
 				t.Fatalf("record after failure %d = %+v", i+1, r)
 			}
 			jobs := followArgs(rec)
-			if last := jobs[len(jobs)-1]; last.Reason != mirror.ReasonRetry || !last.At.Equal(e.now().Add(wait)) || last.Attempt != i+1 {
+			if last := jobs[len(jobs)-1]; last.Reason != mirror.ReasonRetry || !last.At.Equal(e.now().Add(wait)) || last.Attempt != i+1 ||
+				last.Origin != mirror.ReasonSafety {
 				t.Errorf("retry = %+v", last)
 			}
 			v, err := e.svc.View(ctx, owner, lid)
@@ -890,6 +891,44 @@ func TestFollowFingerprintsEveryUnfinishedGameweek(t *testing.T) {
 		delete(u.gws, realGameweeks-1)
 		if res, err := e.svc.Follow(ctx, a); err != nil || res.Unchanged {
 			t.Errorf("follow after GW%d finished = %+v %v, want its picks read again", realGameweeks-1, res, err)
+		}
+	})
+}
+
+// A safety re-sync planned outside matches skips if matches are on when
+// it runs (a kickoff moved), and so does its failure retry, which keeps
+// its slot's reason; an FPL step runs anyway.
+func TestFollowSafetySlotSkipsWhileMatchesAreOn(t *testing.T) {
+	realEnvs(t, func(t *testing.T, e *env) {
+		_, st, _ := importReal(t, e)
+		lid := st.League.ID
+		fx, err := e.stats.Fixtures(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var kick time.Time
+		for _, f := range fx {
+			if f.KickoffAt != nil && f.KickoffAt.After(e.now()) && (kick.IsZero() || f.KickoffAt.Before(kick)) {
+				kick = *f.KickoffAt
+			}
+		}
+		if kick.IsZero() {
+			t.Fatal("no kickoff ahead")
+		}
+		*e.clock = kick.Add(30 * time.Minute)
+		for _, a := range []mirror.FollowArgs{
+			{LeagueID: lid, At: e.now(), Reason: mirror.ReasonSafety},
+			{LeagueID: lid, At: e.now(), Reason: mirror.ReasonRetry, Attempt: 1, Origin: mirror.ReasonSafety},
+		} {
+			if res, err := e.svc.Follow(ctx, a); err != nil || !res.Skipped {
+				t.Errorf("%+v during matches = %+v %v", a, res, err)
+			}
+		}
+		if r, _ := e.svc.Store.Sync(ctx, lid); r.LastAttemptAt != nil && !r.LastAttemptAt.Before(kick) {
+			t.Errorf("a safety re-sync ran during matches: %+v", r)
+		}
+		if res, err := e.svc.Follow(ctx, mirror.FollowArgs{LeagueID: lid, At: e.now(), Reason: mirror.ReasonAfterDeadline, Gameweek: 7}); err != nil || res.Skipped {
+			t.Errorf("FPL step during matches = %+v %v", res, err)
 		}
 	})
 }
