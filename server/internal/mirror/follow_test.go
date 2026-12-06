@@ -755,6 +755,52 @@ func TestFollowRetriesMissingPicksOnlyAfterTheDeadline(t *testing.T) {
 	})
 }
 
+// A job that runs late (River busy, the API down for a while) times its
+// retries from when it runs, not from its planned time: those would be in
+// the past and all fire at once.
+func TestFollowRetriesOfALateJobAreFromNow(t *testing.T) {
+	realEnvs(t, func(t *testing.T, e *env) {
+		owner, st, _ := importReal(t, e)
+		lid := st.League.ID
+		rec := &recording{}
+		e.svc.Sched = rec
+		last := func() mirror.FollowArgs {
+			t.Helper()
+			got := followArgs(rec)
+			if len(got) == 0 {
+				t.Fatal("no retry")
+			}
+			return got[len(got)-1]
+		}
+		// Picks: the deadline's re-sync, three hours late.
+		*e.clock = gameweek(t, e, 7).DeadlineAt.Add(3 * time.Hour)
+		planned := gameweek(t, e, 7).DeadlineAt.Add(10 * time.Minute)
+		if res, err := e.svc.Follow(ctx, mirror.FollowArgs{LeagueID: lid, At: planned, Reason: mirror.ReasonAfterDeadline, Gameweek: 7}); err != nil || !res.MissingPicks {
+			t.Fatalf("follow = %+v %v", res, err)
+		}
+		if r := last(); r.Reason != mirror.ReasonPicksRetry || !r.At.Equal(e.now().Add(10*time.Minute)) {
+			t.Errorf("picks retry = %+v, want 10 minutes from now", r)
+		}
+		// Waivers: FPL's run not seen yet.
+		if res, err := e.svc.Follow(ctx, mirror.FollowArgs{LeagueID: lid, At: planned, Reason: mirror.ReasonAfterWaivers, Gameweek: 8}); err != nil || !res.WaitingWaivers {
+			t.Fatalf("follow = %+v %v", res, err)
+		}
+		if r := last(); r.Reason != mirror.ReasonWaiverRetry || !r.At.Equal(e.now().Add(30*time.Minute)) {
+			t.Errorf("waiver retry = %+v, want 30 minutes from now", r)
+		}
+		// Busy: a check holds the league.
+		if _, err := e.svc.RequestCheck(ctx, owner, lid); err != nil {
+			t.Fatal(err)
+		}
+		if res, err := e.svc.Follow(ctx, mirror.FollowArgs{LeagueID: lid, At: planned, Reason: mirror.ReasonAfterTrades}); err != nil || !res.Skipped {
+			t.Fatalf("follow = %+v %v", res, err)
+		}
+		if r := last(); r.Reason != mirror.ReasonBusyRetry || !r.At.Equal(e.now().Add(10*time.Minute)) {
+			t.Errorf("busy retry = %+v, want 10 minutes from now", r)
+		}
+	})
+}
+
 // FPL's trade times are the offer's and the acceptance's; it processes the
 // trade at the next waiver deadline. A trade accepted four days ago and
 // processed at GW7's waivers two days ago is news.

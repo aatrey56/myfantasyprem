@@ -108,6 +108,9 @@ const (
 	retryBase  = 5 * time.Minute
 	retryMax   = 2 * time.Hour
 	maxRetries = 6
+	// lateBy: a job that runs later than this after its planned time counts
+	// its retries from when it runs (retryFrom).
+	lateBy = time.Minute
 	// notifyWithin: FPL's moves older than this when a re-sync first sees
 	// them (a league that stopped following for a while) are not news.
 	notifyWithin = 72 * time.Hour
@@ -488,7 +491,7 @@ func (s *Service) retryPicks(ctx context.Context, a FollowArgs) {
 		s.log().WarnContext(ctx, "automatic re-sync: FPL's picks still missing; the next slot fetches them", "league", a.LeagueID)
 		return
 	}
-	s.retry(ctx, FollowArgs{LeagueID: a.LeagueID, At: a.At.Add(picksRetryBase << (n - 1)), Reason: ReasonPicksRetry,
+	s.retry(ctx, FollowArgs{LeagueID: a.LeagueID, At: s.retryFrom(a).Add(picksRetryBase << (n - 1)), Reason: ReasonPicksRetry,
 		Gameweek: a.Gameweek, Attempt: n, Origin: origin(a)})
 }
 
@@ -531,10 +534,20 @@ func (s *Service) busy(ctx context.Context, a FollowArgs) error {
 		if a.Reason == ReasonBusyRetry {
 			n = a.Attempt + 1
 		}
-		s.retry(ctx, FollowArgs{LeagueID: a.LeagueID, At: a.At.Add(busyRetryEvery), Reason: ReasonBusyRetry,
+		s.retry(ctx, FollowArgs{LeagueID: a.LeagueID, At: s.retryFrom(a).Add(busyRetryEvery), Reason: ReasonBusyRetry,
 			Gameweek: a.Gameweek, Attempt: n, Origin: origin(a)})
 	}
 	return nil
+}
+
+// retryFrom is the time a's retries count from: its planned time, so they
+// are the same however often it runs (unique jobs), or now when it runs
+// late (lateBy), so they are not in the past and do not all fire at once.
+func (s *Service) retryFrom(a FollowArgs) time.Time {
+	if now := s.now(); now.Sub(a.At) > lateBy {
+		return now.Truncate(time.Second)
+	}
+	return a.At
 }
 
 // retry schedules a retry, logging a failure (the next slot covers it),
@@ -586,7 +599,7 @@ func (s *Service) retryWaivers(ctx context.Context, a FollowArgs) {
 			"league", a.LeagueID, "gameweek", a.Gameweek)
 		return
 	}
-	s.retry(ctx, FollowArgs{LeagueID: a.LeagueID, At: a.At.Add(waiverRetryEvery), Reason: ReasonWaiverRetry,
+	s.retry(ctx, FollowArgs{LeagueID: a.LeagueID, At: s.retryFrom(a).Add(waiverRetryEvery), Reason: ReasonWaiverRetry,
 		Gameweek: a.Gameweek, Attempt: a.Attempt + 1, Origin: ReasonAfterWaivers})
 }
 
