@@ -147,11 +147,13 @@ func TestRiverFollowSlotsAreUnique(t *testing.T) {
 	planned := 0
 	for range 2 { // two processes, each with its own planner memory
 		r := runner(e, nil)
+		svc := &mirror.Service{Leagues: e.Repo, Stats: e.Stats, Store: mirror.NewPostgresStore(pool), Now: e.Clock.Now}
+		r.Mirror = svc // registers the follow workers
 		riv, err := NewRiver(pool, r, RiverConfig{TickEvery: time.Hour}, e.Log)
 		if err != nil {
 			t.Fatal(err)
 		}
-		svc := &mirror.Service{Leagues: e.Repo, Stats: e.Stats, Store: mirror.NewPostgresStore(pool), Sched: riv, Now: e.Clock.Now}
+		svc.Sched = riv
 		n, err := svc.PlanFollow(e.Ctx)
 		if err != nil {
 			t.Fatal(err)

@@ -215,9 +215,10 @@ func TestMigrationSetsWaiverOrder(t *testing.T) {
 		source, settings string
 		want             want
 	}{
-		// (tradeReview set, so migration 24 adds no version of its own.)
+		// (tradeReview set, so migration 24 adds no version of its own, and
+		// followFpl on the imported league, so neither does migration 26.)
 		"lg_01k7m2xq8rfv3c9a4t6wbn5hd1": {"native", `{"teamCount": 4, "tradeReview": "commissioner"}`, want{"rolling", 2}},
-		"lg_01k7m2xq8rfv3c9a4t6wbn5hd2": {"fpl_import", `{"teamCount": 12, "tradeReview": "commissioner"}`, want{"reverse_standings", 2}},
+		"lg_01k7m2xq8rfv3c9a4t6wbn5hd2": {"fpl_import", `{"teamCount": 12, "tradeReview": "commissioner", "followFpl": true}`, want{"reverse_standings", 2}},
 		"lg_01k7m2xq8rfv3c9a4t6wbn5hd3": {"native", `{"teamCount": 4, "waiverOrder": "reverse_standings", "tradeReview": "commissioner"}`, want{"reverse_standings", 1}},
 	}
 	for id, l := range leagues {
