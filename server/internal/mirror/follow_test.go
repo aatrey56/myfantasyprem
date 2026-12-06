@@ -827,7 +827,8 @@ func TestFollowAnnouncesOnlyMovesSinceTheLeagueStartedFollowing(t *testing.T) {
 // A server older than follow mode (a rollback, or the old API still up
 // during a deploy) saves an imported league's settings without followFpl,
 // which turns follow mode off. The planner, at start and hourly, turns it
-// back on; a commissioner's switch off is kept.
+// back on; a commissioner's switch off is kept, even when an older server
+// saved the settings after it.
 func TestPlanFollowRestoresFollowModeAnOlderServerDropped(t *testing.T) {
 	realEnvs(t, func(t *testing.T, e *env) {
 		if e.pool == nil {
@@ -871,6 +872,30 @@ func TestPlanFollowRestoresFollowModeAnOlderServerDropped(t *testing.T) {
 		}
 		if follows() {
 			t.Error("the commissioner's switch off was undone")
+		}
+		// An older server saves the league again after the switch off: the
+		// newest settings that have the key say off, so it stays off.
+		oldSave()
+		if _, err := e.svc.PlanFollow(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if follows() {
+			t.Error("follow mode restored over the commissioner's switch off")
+		}
+		// It stores the key (off), so the next run has nothing to repair.
+		versions := func() (n int) {
+			t.Helper()
+			if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM league_settings WHERE league_id = $1`, lid).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			return n
+		}
+		n := versions()
+		if _, err := e.svc.PlanFollow(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if versions() != n || follows() {
+			t.Errorf("settings versions %d → %d", n, versions())
 		}
 	})
 }
