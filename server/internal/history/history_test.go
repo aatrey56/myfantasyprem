@@ -387,3 +387,32 @@ func TestFetcherHoldsTillClassicRelaunches(t *testing.T) {
 		t.Fatalf("after classic's relaunch %+v %v", res, err)
 	}
 }
+
+// The e2e fpl phase serves testdata/real-gw6 for both Draft and classic
+// FPL (scripts/fpl-fixture-server.mjs). The history job runs on it offline:
+// classic's bootstrap is there, the players it lists have summaries (Raya
+// and Henderson), and the others are missing, not failed.
+func TestFetcherRunsOnTheE2EFixtures(t *testing.T) {
+	client := fpl.New(fpl.Options{Transport: fpl.DirTransport{FS: os.DirFS("../provider/fpl/testdata/real-gw6")},
+		MinInterval: -1, MaxAttempts: 1, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	boot, err := client.Bootstrap(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var codes []string
+	for _, p := range boot.Players {
+		codes = append(codes, p.ExternalID)
+	}
+	store := NewMemory()
+	now := time.Date(2026, 10, 14, 12, 0, 0, 0, time.UTC)
+	f := &Fetcher{Source: client, Store: store, Now: func() time.Time { return now },
+		Codes: func(context.Context) ([]string, error) { return codes, nil },
+		Log:   slog.New(slog.NewTextHandler(io.Discard, nil))}
+	res, err := f.Run(ctx, SeasonStart(now))
+	if err != nil || res != (Result{Fetched: 2, Missing: len(codes) - 2}) {
+		t.Fatalf("run %+v %v", res, err)
+	}
+	if got, _ := store.Seasons(ctx, "154561"); len(got) != 5 || got[0].Season != "2025/26" {
+		t.Fatalf("Raya: %d seasons", len(got))
+	}
+}

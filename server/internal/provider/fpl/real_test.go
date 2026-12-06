@@ -12,7 +12,11 @@ import (
 // once by hand (never fetched by a test): bootstrap-static and
 // event/6/live as served on 13 October 2026, gameweek 6 finished and 7
 // next. game.json and pl/event-status.json are written in their recorded
-// shape to match.
+// shape to match. classic/ is a minimal stand-in for classic FPL, so the
+// history job runs offline on it (the e2e fpl phase): its bootstrap lists
+// Draft's gameweek deadlines and two players, Raya and Henderson, whose
+// element-summary is testdata/classic's real history_past under their
+// real codes.
 
 func realClient() *Client {
 	return New(Options{Transport: DirTransport{FS: os.DirFS("testdata/real-gw6")}, Logger: quiet(), MinInterval: -1})
