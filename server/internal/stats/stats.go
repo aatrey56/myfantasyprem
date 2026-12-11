@@ -48,6 +48,7 @@ type Player struct {
 	NewsAt       *time.Time // when the news was added; nil if unknown
 	ChanceNext   *int       // upstream's chance of playing next round; nil if none
 	DraftRank    int
+	FPLForm      *float64 // upstream's own form (provider.Player.Form); nil if none
 }
 
 // Gameweek is one gameweek and its deadlines and processing flags.
