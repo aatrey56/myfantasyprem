@@ -224,7 +224,7 @@ describe('GameLog', () => {
     } as Schemas['UpcomingFixture'];
     await log('MID', [week(2), week(1)], [next]);
     const row = screen.getByTestId('log-next-3');
-    expect(within(row).getByText('@ CHE')).toBeTruthy();
+    expect(within(row).getByText('@CHE')).toBeTruthy();
     expect(within(row).getAllByText('–').length).toBeGreaterThan(5);
   });
 });
@@ -259,38 +259,68 @@ describe('GameLog dates', () => {
     />
   );
 
-  it('puts a DATE column right after OPP, in the pinned block, and a date in each row', async () => {
+  it('pins one OPP cell: the opponent over its date, and a narrow GW', async () => {
     await render(
       log([week(2, [fx(2, '2026-11-03T12:00:00Z')]), week(1, [fx(1, '2026-10-27T12:00:00Z')])]),
     );
-    const head = screen.getByTestId('log-date-head', { includeHiddenElements: true });
-    expect(within(head).getByText('Date')).toBeTruthy();
-    expect(within(screen.getByTestId('log-date-1')).getByText('27 Oct')).toBeTruthy();
-    expect(within(screen.getByTestId('log-date-2')).getByText('3 Nov')).toBeTruthy();
-    // Centred under its centred header, and the same width.
-    expect(StyleSheet.flatten(screen.getByTestId('log-date-1').props.style)).toMatchObject({
-      alignItems: 'center',
-    });
+    const head = screen.getByTestId('log-match-head', { includeHiddenElements: true });
+    expect(within(head).getByText('OPP')).toBeTruthy();
+    expect(screen.queryByTestId('log-date-head', { includeHiddenElements: true })).toBeNull();
+    const cell = screen.getByTestId('log-match-1');
+    const lines = within(cell)
+      .getAllByText(/./)
+      .map((n) => n.props.children);
+    expect(lines).toEqual(['vARS', '27 Oct']);
+    // The opponent above, its date smaller below.
+    const [opp, date] = within(cell).getAllByText(/./);
+    expect(StyleSheet.flatten(date!.props.style).fontSize).toBeLessThan(
+      StyleSheet.flatten(opp!.props.style).fontSize,
+    );
+    expect(within(screen.getByTestId('log-match-2')).getByText('3 Nov')).toBeTruthy();
     expect(StyleSheet.flatten(head.props.style).width).toBe(
-      StyleSheet.flatten(screen.getByTestId('log-date-1').props.style).width,
+      StyleSheet.flatten(cell.props.style).width,
     );
     expect(screen.getByTestId('log-row-1').props.accessibilityLabel).toMatch(/, 27 Oct$/);
   });
 
-  it('lists both dates in a double gameweek, one line per opponent, and a dash for a TBC game', async () => {
+  it('stacks both games of a double, each over its date, and a dash for a TBC game', async () => {
     await render(
       log([
         week(2, [fx(3, '2026-11-03T12:00:00Z'), fx(4, '2026-11-06T12:00:00Z')]),
         week(1, [fx(1, null)]),
       ]),
     );
-    const double = screen.getByTestId('log-date-2');
+    const double = screen.getByTestId('log-match-2');
     expect(
       within(double)
-        .getAllByText(/^\d+ [A-Z][a-z]{2}$/)
+        .getAllByText(/./)
         .map((n) => n.props.children),
-    ).toEqual(['3 Nov', '6 Nov']);
-    expect(within(screen.getByTestId('log-date-1')).getByText('–')).toBeTruthy();
+    ).toEqual(['vARS', '3 Nov', 'vARS', '6 Nov']);
+    expect(within(screen.getByTestId('log-match-1')).getByText('–')).toBeTruthy();
+  });
+
+  it('fits eight stat columns beside the pinned block on a 390pt phone', async () => {
+    await render(log([week(1, [fx(1, '2026-10-27T12:00:00Z')])]));
+    const width = (id: string) =>
+      StyleSheet.flatten(screen.getByTestId(id, { includeHiddenElements: true }).props.style)
+        .width as number;
+    // 390 less the sheet's padding (2 x 16), the card border and the table's left padding (8).
+    const room = 390 - 32 - 2 - 8;
+    const pinned = width('log-pinned-head');
+    const firstEight = [
+      'points',
+      'minutes',
+      'goalsScored',
+      'assists',
+      'cleanSheets',
+      'defensiveContributionPoints',
+      'bonus',
+      'expectedGoals',
+    ];
+    // Seven tiles of the first group with gaps, then a group gap and xG.
+    const tiles = firstEight.reduce((w, k) => w + width(`log-head-${k}`), 0);
+    expect(pinned - 8 + tiles + 6 * 2 + 6).toBeLessThanOrEqual(room);
+    for (const k of firstEight) expect(width(`log-head-${k}`)).toBeLessThanOrEqual(36);
   });
 
   it('dates the gameweeks still to come, and leaves a blank one empty', async () => {
@@ -302,7 +332,8 @@ describe('GameLog dates', () => {
       kickoffAt: '2026-11-10T12:00:00Z',
     } as Schemas['UpcomingFixture'];
     await render(log([week(1, [fx(1, '2026-10-27T12:00:00Z')])], undefined, [next]));
-    expect(within(screen.getByTestId('log-date-3')).getByText('10 Nov')).toBeTruthy();
+    expect(within(screen.getByTestId('log-match-3')).getByText('10 Nov')).toBeTruthy();
+    expect(within(screen.getByTestId('log-match-3')).getByText('@CHE')).toBeTruthy();
     expect(within(screen.getByTestId('log-blank-2')).queryByText(/^\d+ [A-Z][a-z]{2}$/)).toBeNull();
   });
 
@@ -612,6 +643,14 @@ describe('CareerTable', () => {
     expectedGoalInvolvements: null,
     ictIndex: null,
     defensiveContribution: null,
+    goalsConceded: null,
+    ownGoals: null,
+    penaltiesSaved: null,
+    yellowCards: null,
+    redCards: null,
+    saves: null,
+    bps: null,
+    expectedGoalsConceded: null,
   };
   // Henderson's real 2015/16 (no ICT, starts, xG yet) and 2022/23.
   const seasons: Schemas['PlayerSeasonTotals'][] = [
@@ -653,19 +692,53 @@ describe('CareerTable', () => {
     // Career: 57 + 69 = 126 points; ICT only from 2022/23 (103.0); DC never tracked.
     expect(screen.getByTestId('career-row-total-points')).toHaveTextContent('126');
     expect(screen.getByTestId('career-row-total-ictIndex')).toHaveTextContent('103.0');
-    expect(screen.getByTestId('career-row-total-defensiveContribution')).toHaveTextContent('—');
+    // DC is games with DC points: none known for finished seasons.
+    expect(screen.getByTestId('career-row-2022/23-dcGames')).toHaveTextContent('—');
+    expect(screen.getByTestId('career-row-total-dcGames')).toHaveTextContent('—');
+    expect(screen.queryByTestId('career-head-saves', { includeHiddenElements: true })).toBeNull();
     expect(
       screen.getByTestId('career-head-assists', { includeHiddenElements: true }).props[
         'aria-label'
       ],
     ).toBe('FPL assists');
-    expect(screen.getByTestId('career-note')).toHaveTextContent(/FPL assists/);
+    expect(screen.getByTestId('career-note')).toHaveTextContent(
+      'A: FPL assists (FPL also credits e.g. winning a penalty or a deflected shot, so more than Opta). ST: starts, recorded by FPL from 2022/23. DC: matches with full defensive-contribution points. —: not recorded that season.',
+    );
   });
 
-  it('says so when there are no previous seasons', async () => {
+  it('puts this season on top, in progress, and counts it once in the career row', async () => {
+    const current = {
+      ...blank,
+      season: '2026/27',
+      current: true,
+      points: 40,
+      minutes: 900,
+      goalsScored: 1,
+      dcGames: 3,
+    };
+    await render(<CareerTable seasons={seasons} current={current} position="DEF" />);
+    const ids = screen.getAllByTestId(/^career-row-[^-]+$/).map((n) => n.props.testID);
+    expect(ids[0]).toBe('career-row-2026/27');
+    expect(within(screen.getByTestId('career-row-2026/27')).getByText('In progress')).toBeTruthy();
+    expect(screen.getByTestId('career-row-2026/27-dcGames')).toHaveTextContent('3');
+    // 40 + 69 + 57 points; goals 1 + 0 + 2; DC games from this season only.
+    expect(screen.getByTestId('career-row-total-points')).toHaveTextContent('166');
+    expect(screen.getByTestId('career-row-total-goalsScored')).toHaveTextContent('3');
+    expect(screen.getByTestId('career-row-total-dcGames')).toHaveTextContent('3');
+  });
+
+  it('shows saves and pens saved for a goalkeeper, without DC', async () => {
+    await render(<CareerTable seasons={seasons} position="GKP" />);
+    const head = (k: string) =>
+      screen.queryByTestId(`career-head-${k}`, { includeHiddenElements: true });
+    expect(head('saves')).toBeTruthy();
+    expect(head('penaltiesSaved')).toBeTruthy();
+    expect(head('dcGames')).toBeNull();
+    expect(screen.getByTestId('career-note')).not.toHaveTextContent(/DC:/);
+  });
+
+  it('says so when there are no seasons at all', async () => {
     await render(<CareerTable seasons={[]} />);
-    expect(screen.getByTestId('career-empty')).toHaveTextContent(
-      'No previous Premier League seasons.',
-    );
+    expect(screen.getByTestId('career-empty')).toHaveTextContent('No Premier League seasons yet.');
   });
 });

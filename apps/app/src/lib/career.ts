@@ -1,7 +1,7 @@
 import type { Schemas } from '@myfantasyprem/api-client';
 
 /**
- * The player card's "Previous seasons" table: the season in progress on
+ * The player card's "Seasons" table: the season in progress on
  * top, then one row per finished season, newest first, and a career row. A
  * null stat was not tracked by FPL that season (or not sent), so it reads
  * "—", never 0. The career total adds only the seasons where the stat was
