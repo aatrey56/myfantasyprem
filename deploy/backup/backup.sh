@@ -27,6 +27,8 @@ fail() {
 	exit 1
 }
 trap 'fail "unexpected error (line $LINENO)"' HUP INT TERM
+# Any exit (set -e included) removes this run's unfinished dump.
+trap 'rm -f "${file:-/nonexistent}.partial"' EXIT
 
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 name="${PGDATABASE}-${stamp}${BACKUP_TAG:+-$BACKUP_TAG}.dump"
