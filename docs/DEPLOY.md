@@ -23,7 +23,7 @@ on a DuckDNS name, everything on **one origin**.
                                                   /v1/* (wss too), /updates/*, /healthz -> api:8080
                                                 api (Go) ──> postgres 17 (volume pgdata)
                                                 duckdns: refreshes the A record every 5 minutes
-                                                nightly timer: deploy.sh backup ──> R2 (off-site)
+                                                nightly timer: deploy.sh backup ──> volume backups (newest 7) + R2 once configured
 ```
 
 Settings: `APP_ENV=production`, `EMAIL_PROVIDER=none` (sign-in through
@@ -105,8 +105,8 @@ Fill in: `DOMAIN`, `DUCKDNS_DOMAIN` (`harvestfc`), `DUCKDNS_TOKEN`,
 `POSTGRES_PASSWORD`, `APP_URL` / `CORS_ALLOWED_ORIGINS` (`https://DOMAIN`),
 `REALTIME_URL` (`wss://DOMAIN/v1/realtime`), `UPDATES_PUBLIC_URL`
 (`https://DOMAIN`), `FPL_USER_AGENT` (a real contact), the `BACKUP_S3_*`
-settings (R2, step 5 of the older guide below; optional on day one but do
-it the same week), `API_IMAGE`. Keep `COMPOSE_PROFILES=duckdns`,
+settings (R2, step 5 of the older guide below; leave the key id empty and
+backups stay on the VM only, add R2 the same week), `API_IMAGE`. Keep `COMPOSE_PROFILES=duckdns`,
 `APP_ENV=production`, `EMAIL_PROVIDER=none`, `BRANDED_ASSETS=true`,
 `PG_MAJOR=17`, and the network values (`MFP_SUBNET`, `MFP_IP_RANGE`,
 `CADDY_IP`): the API trusts `X-Forwarded-For` only from `CADDY_IP`, so
@@ -144,7 +144,7 @@ or push from the laptop (`deploy.sh push v1`, see "7. API image" in the older se
 
 ```bash
 cd ~/myfantasyprem
-deploy/deploy.sh deploy v1     # backup (if R2 is set), migrate, start api; rolls back if unhealthy
+deploy/deploy.sh deploy v1     # backup (local; R2 too if set), migrate, start api; rolls back if unhealthy
 deploy/deploy.sh up            # also starts caddy and duckdns
 deploy/deploy.sh status
 deploy/deploy.sh logs duckdns  # "duckdns: OK" within a minute
@@ -183,7 +183,7 @@ deploy/deploy.sh up            # the load stopped the API; start it again
 ```
 
 Step 7 already created the (empty) tables, so `--replace` is needed: it
-backs up first when R2 is set, stops the API, drops the schema, restores,
+backs up first (SKIP_BACKUP=1 skips), stops the API, drops the schema, restores,
 runs this release's migrations and prints the row counts of the key tables
 (users, leagues, teams, rosters, matchups, transactions, ...) before and
 after. Compare "after" with the same counts on the Mac:
@@ -243,11 +243,11 @@ terminal scrollback afterwards. Everyone else joins through their seat's claim
 link from the commissioner, or a sign-in link the commissioner issues for
 a claimed team.
 
-### 11. Backups off-site and the restore drill
+### 11. Backups and the restore drill
 
 ```bash
 cd ~/myfantasyprem
-deploy/deploy.sh backup            # once by hand: uploads to R2
+deploy/deploy.sh backup            # once by hand: dump kept on the VM, uploaded to R2 if configured
 deploy/deploy.sh install-timer     # nightly at 03:15 UTC
 deploy/deploy.sh restore latest    # drill: restores into myfantasyprem_restore, prints row counts
 deploy/deploy.sh psql              # DROP DATABASE myfantasyprem_restore;
@@ -625,8 +625,14 @@ in. Browser devtools show no CSP errors.
 - Nightly at 03:15 UTC (`systemctl list-timers myfantasyprem-backup.timer`)
   plus one before every `deploy` (named `<db>-<time>-predeploy.dump`):
   `pg_dump` custom format, compressed, checked with `pg_restore --list`,
-  uploaded with a SHA-256 file, remote size verified, older than 30 days
-  pruned. The last 3 days also stay on the VM (volume `backups`).
+  with a SHA-256 file. The newest `BACKUP_LOCAL_KEEP` (default 7, tagged
+  predeploy dumps included) stay on the VM (volume `backups`; this replaces
+  the old 3-day rule). With R2 configured (`BACKUP_S3_ACCESS_KEY_ID` and
+  `BACKUP_S3_BUCKET` set) each dump is also uploaded, its remote size
+  verified, and remote dumps older than 30 days pruned. Without R2 the run
+  logs `off-site upload skipped: R2 not configured`, still pings the
+  heartbeat, and `restore` reads from the local volume. A local-only copy
+  does not survive losing the VM: add R2.
 - A database with no tables (a new VM before its restore) is never dumped,
   so an empty dump cannot become the newest; the nightly run then skips the
   heartbeat, which alerts. `restore latest` also skips any dump without
