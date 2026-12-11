@@ -3,9 +3,11 @@
 # scratch database (<db>_restore) next to the live one, checked, and left
 # there; the live database is not touched.
 #
-#   restore.sh --list                  list remote backups, oldest first
+#   restore.sh --list                  list backups (remote; local ones without off-site storage), oldest first
 #   restore.sh [latest|NAME|/path]     drill: restore into <db>_restore and report row counts
 #
+# Without off-site storage (BACKUP_S3_* empty) NAME and latest come from the
+# local `backups` volume; a /path works either way.
 # latest is the newest dump that holds data: dumps without any table data
 # (taken of an empty database) are skipped.
 #   restore.sh [latest|NAME] --replace swap the restored copy in as the live database
@@ -15,14 +17,18 @@
 # <db>_pre_restore_<timestamp>; drop it by hand once you are happy. The
 # swap is one transaction: on failure the live database is unchanged.
 
-. /usr/local/bin/lib.sh
+. "${BACKUP_LIB:-/usr/local/bin/lib.sh}"
 
 src=latest
 replace=false
 for arg in "$@"; do
 	case "$arg" in
 	--list)
-		rclone lsl --include '*.dump' "$REMOTE" | sort -k2,3
+		if [ "$REMOTE_ENABLED" = true ]; then
+			rclone lsl --include '*.dump' "$REMOTE" | sort -k2,3
+		else
+			ls -1 "$LOCAL_DIR" | grep '\.dump$' | sort
+		fi
 		exit 0
 		;;
 	--replace) replace=true ;;
@@ -55,6 +61,22 @@ fetch() {
 		log "warning: no checksum file for $1"
 	fi
 }
+# use_local NAME: take a dump from the local volume (local-only mode).
+use_local() {
+	file="$LOCAL_DIR/$1"
+	[ -f "$file" ] || {
+		log "no local backup $1 in $LOCAL_DIR"
+		exit 1
+	}
+	if [ -f "$file.sha256" ]; then
+		(cd "$LOCAL_DIR" && sha256sum -c "$1.sha256") >&2 || {
+			log "checksum mismatch: $1"
+			exit 1
+		}
+	else
+		log "warning: no checksum file for $1"
+	fi
+}
 # data_tables: how many tables the dump in $file holds data for.
 data_tables() { pg_restore --list "$file" | grep -c 'TABLE DATA' || true; }
 
@@ -62,18 +84,23 @@ case "$src" in
 /*) file="$src" ;;
 latest)
 	file=
-	for name in $(rclone lsf --include '*.dump' "$REMOTE" | sort -r); do
-		fetch "$name"
+	if [ "$REMOTE_ENABLED" = true ]; then
+		names=$(rclone lsf --include '*.dump' "$REMOTE" | sort -r)
+	else
+		names=$(ls -1 "$LOCAL_DIR" | grep '\.dump$' | sort -r || true)
+	fi
+	for name in $names; do
+		if [ "$REMOTE_ENABLED" = true ]; then fetch "$name"; else use_local "$name"; fi
 		[ "$(data_tables)" -gt 0 ] && break
 		log "skipping $name: no table data (a dump of an empty database)"
 		file=
 	done
 	[ -n "$file" ] || {
-		log "no backup with data in $REMOTE"
+		log "no backup with data in ${REMOTE:-$LOCAL_DIR}"
 		exit 1
 	}
 	;;
-*) fetch "$src" ;;
+*) if [ "$REMOTE_ENABLED" = true ]; then fetch "$src"; else use_local "$src"; fi ;;
 esac
 pg_restore --list "$file" >/dev/null
 [ "$(data_tables)" -gt 0 ] || log "warning: $(basename "$file") holds no table data"

@@ -55,7 +55,7 @@ name: Sheets
     id: 'card-name'
 
 # The club pop-up is a centred dialog on phones; a tap on the backdrop closes it.
-# Its chip sits at the end of the filter row (after the tag and position
+# Its chip sits at the end of the filter row (after the position
 # chips): scroll the row, not the tabs, until it shows.
 - repeat:
     while:

@@ -41,7 +41,7 @@ for (const [name, viewport] of [
   test.describe(`previous seasons (${name})`, () => {
     test.use({ viewport });
 
-    test('lists seasons newest first, a career row and dashes for untracked stats', async ({
+    test('lists this season first, then past seasons newest first, a career row and dashes', async ({
       page,
     }) => {
       const card = await openVeteran(page);
@@ -51,10 +51,24 @@ for (const [name, viewport] of [
       const ids = await table
         .locator('[data-testid^="career-row-"][aria-label]')
         .evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')));
-      expect(ids[0]).toBe('career-row-2025/26');
+      // The season in progress on top, marked so; then the finished ones.
+      expect(ids[0]).toBe('career-row-2026/27');
+      await expect(card.getByTestId('career-row-2026/27')).toContainText('In progress');
+      expect(ids[1]).toBe('career-row-2025/26');
       expect(ids.at(-1)).toBe('career-row-total');
       const seasons = ids.slice(0, -1).map((id) => id!.replace('career-row-', ''));
       expect([...seasons].sort().reverse()).toEqual(seasons);
+      expect(new Set(seasons).size).toBe(seasons.length);
+      // DC: games with DC points, known for this season only.
+      await expect(
+        card
+          .getByTestId('career-row-2026/27-dcGames')
+          .or(card.getByTestId('career-row-2026/27-saves')),
+      ).toHaveText(/^\d+$/);
+      if ((await card.getByTestId('career-row-2025/26-dcGames').count()) > 0) {
+        await expect(card.getByTestId('career-row-2025/26-dcGames')).toHaveText('—');
+      }
+      await expect(card.getByTestId('career-row-2025/26-bps')).toHaveText(/^\d+$/);
       // FPL tracked no ICT before 2016/17, no xG before 2022/23.
       await expect(card.getByTestId('career-row-2015/16-ictIndex')).toHaveText('—');
       await expect(card.getByTestId('career-row-2015/16-expectedGoals')).toHaveText('—');
@@ -62,6 +76,7 @@ for (const [name, viewport] of [
       await expect(card.getByTestId('career-row-total')).toContainText('Career');
       await expect(card.getByTestId('career-row-total-points')).toHaveText(/^\d+$/);
       await expect(card.getByTestId('career-note')).toContainText('FPL assists');
+      await expect(card.getByTestId('career-note')).toContainText('not recorded that season');
       expect(await overflowingElements(page)).toEqual([]);
     });
 
@@ -71,9 +86,9 @@ for (const [name, viewport] of [
       await scroll.scrollIntoViewIfNeeded();
       const label = card.getByTestId('career-row-2025/26').getByText('2025/26');
       const before = (await label.boundingBox())!;
-      const dc = card.getByTestId('career-row-2025/26-defensiveContribution');
-      await dc.scrollIntoViewIfNeeded();
-      await expect(dc).toBeInViewport();
+      const last = card.getByTestId('career-row-2025/26-ownGoals');
+      await last.scrollIntoViewIfNeeded();
+      await expect(last).toBeInViewport();
       await expect.poll(async () => (await label.boundingBox())!.x).toBeCloseTo(before.x, 0);
     });
   });

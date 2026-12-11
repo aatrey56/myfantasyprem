@@ -3,7 +3,7 @@
 # checkout, except `push`, which runs on a laptop.
 #
 #   deploy.sh up                    start everything (postgres, api, caddy, duckdns)
-#   deploy.sh deploy TAG            backup, pull, migrate, roll the API to TAG; auto-rollback if unhealthy
+#   deploy.sh deploy TAG            backup (SKIP_BACKUP=1 skips), pull, migrate, roll the API to TAG; auto-rollback if unhealthy
 #   deploy.sh rollback              roll the API back to the previous TAG (no migrations)
 #   deploy.sh status                containers, release, health, migrations, poller state
 #   deploy.sh logs [SERVICE]        follow logs (default api)
@@ -12,12 +12,12 @@
 #   deploy.sh web DIST              publish a web build (apps/app/dist copied to the VM) as a new release
 #   deploy.sh web-rollback          point the site back at the previous web release
 #   deploy.sh migrate-from-dump FILE [--replace]  load a pg_dump (-Fc or plain SQL); needs a deployed release first
-#   deploy.sh backup                dump to R2 now
+#   deploy.sh backup                dump now: kept on the VM (newest 7), uploaded to R2 when BACKUP_S3_* is set
 #   deploy.sh restore [ARGS]        restore.sh (drill by default; --replace swaps it live)
 #   deploy.sh psql                  psql on the live database
 #   deploy.sh build [TAG]           build the API image on this machine (no registry needed)
 #   deploy.sh push TAG              build arm64+amd64 and push to API_IMAGE (laptop; docker login ghcr.io first)
-#   deploy.sh install-timer         nightly backup at 03:15 UTC via systemd (sudo)
+#   deploy.sh install-timer         nightly backup at 03:15 UTC via systemd (sudo); works before R2 is set
 #   deploy.sh down                  stop everything (data stays in the volumes)
 #
 # Settings come from deploy/.env; the API tag in service is in deploy/.release.
@@ -42,6 +42,10 @@ envget() { grep -E "^$1=" "$ENV_FILE" | tail -n 1 | cut -d= -f2- | sed -e 's/^"/
 current_tag() { cat "$RELEASE" 2>/dev/null || echo latest; }
 api_image() { local i; i="$(envget API_IMAGE)"; echo "${i:-ghcr.io/OWNER/myfantasyprem-api}"; }
 dc() { API_TAG="${API_TAG:-$(current_tag)}" docker compose -f "$DIR/compose.prod.yml" --env-file "$ENV_FILE" "$@"; }
+# The backup image is built from deploy/backup: rebuild it (cached, quick) so a
+# pull that changed the scripts takes effect. SKIP_BACKUP=1 skips the
+# pre-deploy backup if this build cannot run (no network for apk, say).
+backup_run() { dc build -q backup && dc run --rm backup "$@"; }
 
 # web_root: the directory Caddy serves (WEB_ROOT, relative to deploy/).
 web_root() {
@@ -112,7 +116,6 @@ pq_app() {
 	dc exec -T postgres psql -U "$(envget POSTGRES_USER)" -d "$(envget POSTGRES_DB)" -v ON_ERROR_STOP=1 -Atc "$1"
 }
 
-backups_configured() { [ -n "$(envget BACKUP_S3_ACCESS_KEY_ID)" ] && [ -n "$(envget BACKUP_S3_BUCKET)" ]; }
 
 # wait_healthy SECONDS: wait for the api container's healthcheck to pass.
 wait_healthy() {
@@ -179,11 +182,11 @@ deploy)
 	pull_or_check "$tag"
 	ensure_web_root
 	dc up -d postgres
-	if backups_configured && [ "${SKIP_BACKUP:-}" != 1 ]; then
+	if [ "${SKIP_BACKUP:-}" != 1 ]; then
 		say "pre-deploy backup"
-		BACKUP_TAG=predeploy dc run --rm backup backup.sh
+		BACKUP_TAG=predeploy backup_run backup.sh
 	else
-		say "skipping pre-deploy backup (backups not configured or SKIP_BACKUP=1)"
+		say "skipping pre-deploy backup (SKIP_BACKUP=1)"
 	fi
 	say "migrating with $tag"
 	API_TAG="$tag" dc run --rm migrate up
@@ -309,9 +312,9 @@ migrate-from-dump)
 	row_counts >&2 || true
 	if [ "$tables" != 0 ]; then
 		[ "$replace" = yes ] || die "the database already has $tables tables; --replace drops them all (take deploy.sh backup first)"
-		if backups_configured && [ "${SKIP_BACKUP:-}" != 1 ]; then
+		if [ "${SKIP_BACKUP:-}" != 1 ]; then
 			say "backup before replacing"
-			BACKUP_TAG=predump dc run --rm backup backup.sh
+			BACKUP_TAG=predump backup_run backup.sh
 		fi
 		say "stopping api; dropping schema public"
 		dc stop api || true
@@ -332,12 +335,12 @@ migrate-from-dump)
 	say "loaded $file. Start the API again with deploy.sh up (it was stopped if --replace was used)"
 	;;
 seed) die "seed loads the fictional demo world; never on the production database" ;;
-backup) dc run --rm backup backup.sh ;;
+backup) backup_run backup.sh ;;
 restore)
 	if [[ " $* " == *" --replace "* ]]; then
 		say "stopping api for the restore"
 		dc stop api
-		RESTORE_CONFIRM=yes dc run --rm backup restore.sh "$@" || {
+		RESTORE_CONFIRM=yes backup_run restore.sh "$@" || {
 			# Report what is there rather than assume. restore.sh swaps in one
 			# transaction, but a kill mid-swap can leave $db closed to sessions.
 			db="$(envget POSTGRES_DB)"
@@ -354,7 +357,7 @@ restore)
 		dc start api
 		wait_healthy 120 && say "api healthy on the restored database"
 	else
-		dc run --rm backup restore.sh "$@"
+		backup_run restore.sh "$@"
 	fi
 	;;
 psql) dc exec postgres psql -U "$(envget POSTGRES_USER)" -d "$(envget POSTGRES_DB)" ;;
@@ -374,7 +377,7 @@ install-timer)
 	unit=/etc/systemd/system/myfantasyprem-backup
 	sudo tee "$unit.service" >/dev/null <<EOF
 [Unit]
-Description=MyFantasyPrem nightly Postgres backup to R2
+Description=MyFantasyPrem nightly Postgres backup (local; off-site when R2 is set)
 Wants=docker.service
 After=docker.service
 

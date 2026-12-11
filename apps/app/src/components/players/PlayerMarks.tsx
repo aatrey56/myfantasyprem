@@ -1,27 +1,17 @@
 import { View } from 'react-native';
 
 import { AppText } from '../AppText';
-import type { TagMeta } from '@/lib/tags';
 import { tint, useTheme } from '@/theme';
 
 /**
- * A row's personal marks after the name: my tag's emoji (private to me)
- * and a small BLOCK chip when the player is on his team's trade block.
+ * A row's personal marks after the name: a small BLOCK chip when the player
+ * is on his team's trade block.
  */
-export function PlayerMarks({ tag, onBlock }: { tag?: TagMeta | null; onBlock?: boolean }) {
+export function PlayerMarks({ onBlock }: { onBlock?: boolean }) {
   const { colors, radii } = useTheme();
-  if (!tag && !onBlock) return null;
+  if (!onBlock) return null;
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-      {tag ? (
-        <AppText
-          testID="row-tag"
-          accessibilityLabel={`Tagged ${tag.label}`}
-          style={{ fontSize: 13, lineHeight: 16 }}
-        >
-          {tag.emoji}
-        </AppText>
-      ) : null}
       {onBlock ? (
         <View
           testID="row-block"
@@ -46,8 +36,6 @@ export function PlayerMarks({ tag, onBlock }: { tag?: TagMeta | null; onBlock?: 
 }
 
 /** Spoken marks for a row's label. */
-export function marksA11y(tag?: TagMeta | null, onBlock?: boolean): string {
-  return [tag ? `tagged ${tag.label}` : '', onBlock ? 'on the trade block' : '']
-    .filter(Boolean)
-    .join(', ');
+export function marksA11y(onBlock?: boolean): string {
+  return onBlock ? 'on the trade block' : '';
 }

@@ -3996,8 +3996,11 @@ type PlayerSeasonStats struct {
 // More fields (for example the club) may be added.
 type PlayerSeasonTotals struct {
 	// Assists FPL assists, which count more than Opta's (about 20% more).
-	Assists     *int `json:"assists"`
-	Bonus       *int `json:"bonus"`
+	Assists *int `json:"assists"`
+	Bonus   *int `json:"bonus"`
+
+	// Bps Bonus points system score, summed over the season.
+	Bps         *int `json:"bps"`
 	CleanSheets *int `json:"cleanSheets"`
 
 	// DefensiveContribution FPL's defensive contribution count (CBI, tackles, recoveries).
@@ -4005,16 +4008,23 @@ type PlayerSeasonTotals struct {
 	ExpectedAssists          *float32 `json:"expectedAssists"`
 	ExpectedGoalInvolvements *float32 `json:"expectedGoalInvolvements"`
 	ExpectedGoals            *float32 `json:"expectedGoals"`
+	ExpectedGoalsConceded    *float32 `json:"expectedGoalsConceded"`
+	GoalsConceded            *int     `json:"goalsConceded"`
 	GoalsScored              *int     `json:"goalsScored"`
 	IctIndex                 *float32 `json:"ictIndex"`
 	Minutes                  *int     `json:"minutes"`
+	OwnGoals                 *int     `json:"ownGoals"`
+	PenaltiesSaved           *int     `json:"penaltiesSaved"`
 
 	// Points FPL points (classic scoring) that season.
-	Points *int `json:"points"`
+	Points   *int `json:"points"`
+	RedCards *int `json:"redCards"`
+	Saves    *int `json:"saves"`
 
 	// Season FPL's season label, such as `2021/22`.
-	Season string `json:"season"`
-	Starts *int   `json:"starts"`
+	Season      string `json:"season"`
+	Starts      *int   `json:"starts"`
+	YellowCards *int   `json:"yellowCards"`
 }
 
 // PlayerTag Open enum: a personal tag. hot 🔥, cold 🧊, target 🎯, sell 💰,

@@ -29,10 +29,18 @@ func TestPlayerDetailPreviousSeasons(t *testing.T) {
 			*s.ExpectedGoals != float32(7.22) || *s.DefensiveContribution != 75 {
 			t.Errorf("2025/26 = %+v", s)
 		}
+		// The rest of the stored row: GC 24, 5 yellows, BPS 761, xGC "43.05"; 0 saves are real.
+		if *s.GoalsConceded != 24 || *s.OwnGoals != 0 || *s.PenaltiesSaved != 0 || *s.YellowCards != 5 ||
+			*s.RedCards != 0 || *s.Saves != 0 || *s.Bps != 761 || *s.ExpectedGoalsConceded != float32(43.05) {
+			t.Errorf("2025/26 more = %+v", s)
+		}
 		// 2021/22: ICT 258.9 tracked; starts, xG, xA, xGI and DC were 0 = untracked.
 		s = by["2021/22"]
 		if s.IctIndex == nil || *s.IctIndex != float32(258.9) {
 			t.Errorf("2021/22 ict = %v", s.IctIndex)
+		}
+		if s.ExpectedGoalsConceded != nil || s.Bps == nil || *s.Bps != 347 || *s.GoalsConceded != 45 {
+			t.Errorf("2021/22 xGC untracked, BPS 347, GC 45: %+v", s)
 		}
 		if s.Starts != nil || s.ExpectedGoals != nil || s.ExpectedAssists != nil || s.ExpectedGoalInvolvements != nil || s.DefensiveContribution != nil {
 			t.Errorf("2021/22 untracked stats = %+v", s)

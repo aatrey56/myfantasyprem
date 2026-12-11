@@ -96,7 +96,7 @@ for (const vp of [
         await expect(nav.getByTestId(id)).toContainText(label);
       }
       await expect(visible(page, 'open-available')).toHaveAttribute('aria-current', 'page');
-      // Chips: View · Available | ★ · tags. No position chips, club picker or filter sheet.
+      // Chips: View · Available | ★. No position chips, club picker or filter sheet.
       const chips = visible(page, 'player-filters');
       for (const id of ['view-menu', 'filter-available', 'filter-watchlist']) {
         await expect(chips.getByTestId(id)).toBeVisible();
