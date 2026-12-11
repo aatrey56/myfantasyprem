@@ -124,14 +124,95 @@ describe('heatColors', () => {
 });
 
 describe('heatGroups and heatCell', () => {
-  it('adds the keeping group for goalkeepers only', () => {
-    expect(heatGroups('GKP').map((g) => g.id)).toContain('keeping');
-    expect(heatGroups('DEF').map((g) => g.id)).not.toContain('keeping');
-    expect(heatGroups('MID')[0]!.columns[0]!.key).toBe('points');
+  const keys = (pos: string) => heatGroups(pos).flatMap((g) => g.columns.map((c) => c.label));
+  const labelled = (pos: string) =>
+    heatGroups(pos).flatMap((g) =>
+      g.label ? [`${g.label}: ${g.columns.map((c) => c.label)}`] : [],
+    );
+
+  it('orders outfield columns: what scores, then attack, defence, cards and ICT', () => {
+    for (const pos of ['DEF', 'MID', 'FWD']) {
+      expect(keys(pos)).toEqual([
+        'PTS',
+        'MP',
+        'GS',
+        'A',
+        'CS',
+        'DC',
+        'BON',
+        'xG',
+        'xA',
+        'xGI',
+        'GC',
+        'xGC',
+        'CBIT',
+        'REC',
+        'TKL',
+        'YC',
+        'RC',
+        'I',
+        'C',
+        'T',
+        'ICT',
+        'BPS',
+      ]);
+      expect(labelled(pos)).toEqual([
+        'Attack: xG,xA,xGI',
+        'Defence: GC,xGC,CBIT,REC,TKL',
+        'Cards: YC,RC',
+        'ICT: I,C,T,ICT,BPS',
+      ]);
+      expect(keys(pos)).not.toContain('SV');
+      expect(keys(pos)).not.toContain('PS');
+    }
+  });
+
+  it('orders goalkeeper columns: saves and pens saved up front, cards before goals', () => {
+    expect(keys('GKP')).toEqual([
+      'PTS',
+      'MP',
+      'SV',
+      'BON',
+      'PS',
+      'YC',
+      'RC',
+      'GS',
+      'A',
+      'xG',
+      'xA',
+      'xGI',
+      'CS',
+      'GC',
+      'xGC',
+      'DC',
+      'CBIT',
+      'REC',
+      'TKL',
+      'I',
+      'C',
+      'T',
+      'ICT',
+      'BPS',
+    ]);
+    expect(labelled('GKP')).toEqual([
+      'Cards: YC,RC',
+      'Attack: xG,xA,xGI',
+      'Defence: CS,GC,xGC,DC,CBIT,REC,TKL',
+      'ICT: I,C,T,ICT,BPS',
+    ]);
+    expect(heatGroups('GKP')[0]!.columns.map((c) => c.key)).toEqual([
+      'points',
+      'minutes',
+      'saves',
+      'bonus',
+      'penaltiesSaved',
+    ]);
   });
 
   it('formats and grades a cell; a blank has no minutes', () => {
-    const [xg] = heatGroups('FWD')[1]!.columns.filter((c) => c.key === 'expectedGoals');
+    const [xg] = heatGroups('FWD')
+      .find((g) => g.id === 'attack')!
+      .columns.filter((c) => c.key === 'expectedGoals');
     expect(heatCell(gw(1, { stats: { ...zeros(), expectedGoals: 0.613 } }), xg!, 'FWD')).toEqual({
       text: '0.61',
       quality: 'good',
@@ -142,7 +223,9 @@ describe('heatGroups and heatCell', () => {
 });
 
 describe('the ICT group', () => {
-  const ict = heatGroups('GKP').find((g) => g.id === 'ict')!.columns;
+  const ict = heatGroups('GKP')
+    .find((g) => g.id === 'ict')!
+    .columns.filter((c) => c.key !== 'bps');
 
   it('grades every column on one rule scaled to it, with one decimal', () => {
     const g = gw(1, {

@@ -258,3 +258,8 @@ export function opponentLabel(fixtures: readonly Schemas['PlayerFixture'][]): st
     })
     .join(', ');
 }
+
+/** A fixture as the game log's opponent cell reads it: `@FUL` away, `vBHA` at home. */
+export function logOpponent(f: Pick<Schemas['PlayerFixture'], 'isHome' | 'opponent'>): string {
+  return `${f.isHome ? 'v' : '@'}${f.opponent.code.toUpperCase()}`;
+}
