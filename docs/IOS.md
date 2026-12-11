@@ -364,14 +364,13 @@ On mocks (`e2e/ios/flows`):
   has it) and, once that entry is stale, a relaunch that refetches the
   rebuilt world. Screenshots in `docs/screenshots/ios-wave-b`.
 - `freeze`: the owner's frozen app after a sheet closed around a
-  mutation. Five times: a player card from Status, the Avoid tag set and
-  removed, closed by ✕ and by a pull down, each followed by a tab switch
+  mutation. Five times: a player card from Status, closed by ✕ and by a pull down, each followed by a tab switch
   that must land. Then the swap dialog on Team opened, closed, opened again
   and closed by a tap on its backdrop, a saved swap, and tab switches. (The native mock build
   has no scenarios, so a server-refused save is covered by the web test
   `e2e/swap-freeze.spec.ts`.)
 - `card-pull`: the full-height player card scrolled a little and back to
-  the top, then pulled down once from its tag chips (not the grabber). It
+  the top, then pulled down once from its middle (not the grabber). It
   must close on that first pull, five times in a row.
 
 Against the local API (`e2e/ios/api-flows`), on a fresh demo database:

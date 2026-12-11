@@ -1,6 +1,6 @@
 /**
  * Wave C screens against the stateful MSW handlers: the trade block from
- * the card, the Trades carousel and table, personal tags and the filter,
+ * the card, the Trades carousel and table,
  * and the Team tab's news, newest first.
  */
 import { fireEvent, screen, within } from '@testing-library/react-native';
@@ -138,22 +138,6 @@ describe('trade block', () => {
     expect(within(table).getAllByTestId(/^block-team-/)).toHaveLength(3);
     expect(within(table).getAllByTestId(/^block-trade-/)).toHaveLength(3);
     expect(within(table).queryAllByTestId(/^block-remove-/)).toHaveLength(0);
-  });
-});
-
-describe('tags', () => {
-  it('tags a player on his card and filters the Players hub by it', async () => {
-    const p = myPlayer();
-    await renderRouter('./src/app', { initialUrl: `/leagues/${data.LEAGUE_ID}/players/${p.id}` });
-    await fireEvent.press(await screen.findByTestId('card-tag-hot', {}, T));
-    await waitFor(() => expect(screen.getByTestId('card-tag-hot')).toBeSelected());
-    await waitFor(() =>
-      expect(requests).toContain(`PUT /v1/leagues/${data.LEAGUE_ID}/tags/${p.id}`),
-    );
-    // Another tag replaces it.
-    await fireEvent.press(screen.getByTestId('card-tag-sell'));
-    await waitFor(() => expect(screen.getByTestId('card-tag-sell')).toBeSelected());
-    expect(screen.getByTestId('card-tag-hot')).not.toBeSelected();
   });
 });
 

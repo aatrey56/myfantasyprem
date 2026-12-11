@@ -11,7 +11,6 @@ import { marksA11y, PlayerMarks } from './players/PlayerMarks';
 import { pressFeedback, type PressState } from './pressable';
 import { usePlayerPressPrefetch } from '@/api/prefetch';
 import { FixtureRank } from './projections/Difficulty';
-import type { TagMeta } from '@/lib/tags';
 import { fixtureA11y, fixtureLabel, type FixtureLike } from '@/lib/fixtures';
 import { showsDifficulty } from '@/lib/projections';
 import { formatKickoff } from '@/lib/time';
@@ -56,8 +55,6 @@ export interface PlayerRowProps {
    * pill, `• POS • CLUB` under the name, and the points in a labelled box.
    */
   avatar?: boolean;
-  /** My personal tag on the player (an emoji after the name). */
-  myTag?: TagMeta | null;
   /** He is on his team's trade block (a BLOCK chip after the name). */
   onBlock?: boolean;
   testID?: string;
@@ -144,7 +141,6 @@ export function PlayerRow({
   divider,
   rank,
   avatar,
-  myTag,
   onBlock,
   testID,
   accessibilityHint,
@@ -181,7 +177,7 @@ export function PlayerRow({
             : `${points} points`,
     subOut ? `auto-sub out${projected ? ', projected' : ''}` : '',
     subIn ? `auto-sub in${projected ? ', projected' : ''}` : '',
-    marksA11y(myTag, onBlock),
+    marksA11y(onBlock),
     detail ?? '',
   ]
     .filter(Boolean)
@@ -283,7 +279,7 @@ export function PlayerRow({
           {sTag.label}
         </AppText>
       ) : null}
-      <PlayerMarks tag={myTag} onBlock={onBlock} />
+      <PlayerMarks onBlock={onBlock} />
       {subOut ? <SubChip kind="out" projected={projected} /> : null}
       {subIn ? <SubChip kind="in" projected={projected} /> : null}
     </>

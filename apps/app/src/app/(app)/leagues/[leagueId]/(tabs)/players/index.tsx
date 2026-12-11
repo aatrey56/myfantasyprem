@@ -12,9 +12,7 @@ import {
   useLeaguePlayers,
 } from '@/api/hooks';
 import { useWaiverClaims, useWaiverState } from '@/api/moves-hooks';
-import { useTagByPlayer } from '@/api/tag-hooks';
 import { useBlockByPlayer } from '@/api/trade-block-hooks';
-import { TAGS, tagMeta, type PlayerTag } from '@/lib/tags';
 import { AppText } from '@/components/AppText';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
@@ -116,9 +114,6 @@ export default function PlayersScreen() {
   const [text, setText] = useState('');
   const q = useDebounced(text.trim(), 250);
   const [watchlist, setWatchlist] = useState(false);
-  const [tag, setTag] = useState<PlayerTag | null>(null);
-  const tagShown = tagMeta(tag);
-  const myTags = useTagByPlayer(leagueId);
   const blocked = useBlockByPlayer(leagueId);
   const [viewOpen, setViewOpen] = useState(false);
   const [sortOpen, setSortOpen] = useState(false);
@@ -166,10 +161,9 @@ export default function PlayersScreen() {
       limit: PLAYERS_FIRST_FILTER.limit,
       ...where,
       ...(watchlist ? { watchlist: true } : {}),
-      ...(tag ? { tag } : {}),
       ...(view === 'search' && q ? { q } : {}),
     };
-  }, [view, available, sort, scope, q, watchlist, tag, rising, season]);
+  }, [view, available, sort, scope, q, watchlist, rising, season]);
   // Held until the stored sort and view are read (and a club checked): no wasted first request.
   const players = useLeaguePlayers(leagueId, filter, {
     enabled: sortReady && viewReady && scopeReady,
@@ -188,7 +182,7 @@ export default function PlayersScreen() {
   const items = flattenUnique(players.data?.pages, (p) => p.player.id);
   const filtered =
     (view === 'available' && !available) ||
-    (browsing && (watchlist || tag !== null || (view === 'search' && q !== ''))) ||
+    (browsing && (watchlist || (view === 'search' && q !== ''))) ||
     scope.kind !== 'all';
   const pending = claims.data?.data.length ?? 0;
   const now = useNow(60_000);
@@ -209,7 +203,6 @@ export default function PlayersScreen() {
   const clear = () => {
     setText('');
     setWatchlist(false);
-    setTag(null);
     setViewSettings({ view: ALL_VIEW, available: true });
   };
   const sortChip = sortChipText(sort);
@@ -220,13 +213,11 @@ export default function PlayersScreen() {
         ? 'Leaders'
         : watchlist
           ? 'Watchlist'
-          : tagShown
-            ? `${tagShown.emoji} ${tagShown.label}`
-            : view === 'search'
-              ? 'Search'
-              : available
-                ? 'Available'
-                : 'All players';
+          : view === 'search'
+            ? 'Search'
+            : available
+              ? 'Available'
+              : 'All players';
   const box = (p: Schemas['PlayerListItem']) =>
     shown.view === 'trend'
       ? {
@@ -314,7 +305,6 @@ export default function PlayersScreen() {
             pointsLabel={b.label}
             pointsA11y={'a11y' in b ? b.a11y : undefined}
             detail={detail}
-            myTag={myTags.get(p.player.id)}
             onBlock={blocked.has(p.player.id)}
             onOpenCard={openCard ? () => openCard(p.player.id) : undefined}
             style={{ flex: 1, minWidth: 0, paddingLeft: spacing.sm }}
@@ -482,22 +472,6 @@ export default function PlayersScreen() {
               onPress={() => setWatchlist(!watchlist)}
               testID="filter-watchlist"
             />
-            <View
-              style={{ flexDirection: 'row', gap: spacing.sm }}
-              accessibilityLabel="My tags"
-              role="group"
-            >
-              {TAGS.map((t) => (
-                <FilterChip
-                  key={t.tag}
-                  label={t.emoji}
-                  accessibilityLabel={`Tagged ${t.label}`}
-                  selected={tag === t.tag}
-                  onPress={() => setTag(tag === t.tag ? null : t.tag)}
-                  testID={`filter-tag-${t.tag}`}
-                />
-              ))}
-            </View>
           </>
         ) : null}
       </ScrollView>
@@ -528,19 +502,11 @@ export default function PlayersScreen() {
             <Card>
               <EmptyState
                 icon={watchlist ? Star : Users}
-                title={
-                  watchlist
-                    ? 'Your watchlist is empty'
-                    : tagShown
-                      ? `No players tagged ${tagShown.label}`
-                      : 'No players match'
-                }
+                title={watchlist ? 'Your watchlist is empty' : 'No players match'}
                 body={
                   watchlist
                     ? 'Star a player on their card to keep an eye on them here.'
-                    : tagShown
-                      ? 'Tag a player on his card; only you see your tags.'
-                      : 'Try another name or view.'
+                    : 'Try another name or view.'
                 }
                 testID="players-empty"
               >

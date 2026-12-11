@@ -23,7 +23,6 @@ import { clubColors } from '@/lib/identity';
 import { linesOf, type LineupState, type SwapCheck } from '@/lib/lineup';
 import { useLayout } from '@/hooks/useLayout';
 import { tint, useTheme } from '@/theme';
-import type { TagMeta } from '@/lib/tags';
 
 type Entry = Schemas['LineupEntry'];
 
@@ -366,8 +365,6 @@ export interface ListViewProps extends LineupViewProps {
   onSwap: (playerId: string) => void;
   /** Expected points by player id (ADR 0014); omit to hide them. */
   expected?: ReadonlyMap<string, number | null>;
-  /** My tags by player id (an emoji after the name). */
-  myTags?: ReadonlyMap<string, TagMeta>;
   /** Players on the trade block (a BLOCK chip). */
   blocked?: ReadonlyMap<string, unknown>;
 }
@@ -386,7 +383,6 @@ export function ListView({
   selectedId,
   onSwap,
   onInfo,
-  myTags,
   blocked,
 }: ListViewProps) {
   const { spacing } = useTheme();
@@ -404,7 +400,6 @@ export function ListView({
         season={e.season}
         chanceOfPlaying={e.chanceOfPlaying}
         newsIcon
-        myTag={myTags?.get(id)}
         onBlock={blocked?.has(id)}
         points={score ? score.points : null}
         expected={expected ? (expected.get(id) ?? null) : undefined}
