@@ -305,8 +305,14 @@ func (c *Client) classicIndex(ctx context.Context) (*classicIndex, error) {
 }
 
 func (c *Client) refreshClassic(ctx context.Context) (*classicIndex, error) {
+	return c.refreshClassicWith(ctx, c.getClassic)
+}
+
+// refreshClassicWith reads classic's bootstrap with get and keeps it as the
+// last good index.
+func (c *Client) refreshClassicWith(ctx context.Context, get func(context.Context, string) ([]byte, error)) (*classicIndex, error) {
 	const path = "/bootstrap-static/"
-	body, err := c.getClassic(ctx, path)
+	body, err := get(ctx, path)
 	if err != nil {
 		return nil, err
 	}
@@ -316,7 +322,7 @@ func (c *Client) refreshClassic(ctx context.Context) (*classicIndex, error) {
 		return nil, invalid("classic bootstrap-static", err)
 	}
 	c.mu.Lock()
-	c.classic = idx
+	c.classic, c.classicAt = idx, c.opts.Now()
 	c.mu.Unlock()
 	return idx, nil
 }

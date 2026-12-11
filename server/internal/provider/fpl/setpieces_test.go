@@ -1,8 +1,14 @@
 package fpl
 
 import (
+	"context"
+	"net/http"
+	"os"
+	"strings"
+	"sync"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/aatrey56/myfantasyprem/server/internal/provider"
 )
@@ -53,7 +59,9 @@ func TestBootstrapKeepsLastSetPiecesWhenClassicFails(t *testing.T) {
 	fsys := testFS(t, nil)
 	good := fsys["classic/bootstrap-static.json"]
 	delete(fsys, "classic/bootstrap-static.json")
-	c := New(Options{Transport: DirTransport{FS: fsys}, Logger: quiet(), MinInterval: -1, MaxAttempts: 1})
+	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	c := New(Options{Transport: DirTransport{FS: fsys}, Logger: quiet(), MinInterval: -1,
+		Now: func() time.Time { return now }})
 	if sp := setPiecesByCode(t, c)["1003"]; sp != (provider.SetPieces{}) {
 		t.Errorf("no classic yet: %+v", sp)
 	}
@@ -62,6 +70,7 @@ func TestBootstrapKeepsLastSetPiecesWhenClassicFails(t *testing.T) {
 		t.Fatalf("classic back: %+v", sp)
 	}
 	fsys["classic/bootstrap-static.json"] = &fstest.MapFile{Data: []byte(`{"elements": []}`)}
+	now = now.Add(2 * time.Hour) // the good read is stale: classic is read again
 	if sp := setPiecesByCode(t, c)["1003"]; order(sp.Penalties) != 1 || order(sp.CornersAndIndirectFreekicks) != 2 {
 		t.Errorf("classic invalid: last good orders lost: %+v", sp)
 	}
@@ -73,7 +82,9 @@ func TestBootstrapSetPiecesKnown(t *testing.T) {
 	fsys := testFS(t, nil)
 	good := fsys["classic/bootstrap-static.json"]
 	delete(fsys, "classic/bootstrap-static.json")
-	c := New(Options{Transport: DirTransport{FS: fsys}, Logger: quiet(), MinInterval: -1, MaxAttempts: 1})
+	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	c := New(Options{Transport: DirTransport{FS: fsys}, Logger: quiet(), MinInterval: -1,
+		Now: func() time.Time { return now }})
 	known := func() bool {
 		t.Helper()
 		b, err := c.Bootstrap(ctx)
@@ -90,7 +101,104 @@ func TestBootstrapSetPiecesKnown(t *testing.T) {
 		t.Error("classic read: not known")
 	}
 	delete(fsys, "classic/bootstrap-static.json")
+	now = now.Add(2 * time.Hour)
 	if !known() {
 		t.Error("classic failed after a good read: last good orders not known")
+	}
+}
+
+// Bootstrap runs in the Draft sync and mid-match in live scoring: a good
+// classic read serves the set pieces for an hour before classic is read
+// again.
+func TestBootstrapReusesARecentClassicRead(t *testing.T) {
+	s, c, _ := newServer(t, nil)
+	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	c.opts.Now = func() time.Time { return now }
+	const classic = "/classic/api/bootstrap-static/"
+	for _, step := range []struct {
+		after time.Duration
+		hits  int
+	}{
+		{0, 1},                // first read
+		{59 * time.Minute, 1}, // 59 minutes old: reused
+		{time.Minute, 2},      // 60 minutes old: read again
+		{time.Minute, 2},      // 1 minute old: reused
+	} {
+		now = now.Add(step.after)
+		if sp := setPiecesByCode(t, c)["1003"]; order(sp.Penalties) != 1 {
+			t.Fatalf("set pieces = %+v", sp)
+		}
+		if got := s.hits[classic]; got != step.hits {
+			t.Errorf("after +%v: classic hits = %d, want %d", step.after, got, step.hits)
+		}
+	}
+	if s.hits["/api/bootstrap-static"] != 4 {
+		t.Errorf("Draft hits = %d, want 4", s.hits["/api/bootstrap-static"])
+	}
+}
+
+// A classic failure costs one attempt: no retry, no backoff and no
+// Retry-After wait, however long classic asks for.
+func TestBootstrapTriesClassicOnceWithoutWaiting(t *testing.T) {
+	s, c, ns := newServer(t, func(w http.ResponseWriter, r *http.Request, _ int) bool {
+		if strings.HasPrefix(r.URL.Path, "/classic/") {
+			w.Header().Set("Retry-After", "120")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return true
+		}
+		return false
+	})
+	b, err := c.Bootstrap(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.SetPiecesKnown {
+		t.Error("classic failed with no last good read: known")
+	}
+	if got := s.hits["/classic/api/bootstrap-static/"]; got != 1 {
+		t.Errorf("classic attempts = %d, want 1", got)
+	}
+	if len(ns.waits) != 0 {
+		t.Errorf("waits = %v, want none", ns.waits)
+	}
+	// Not cached as a good read: the next Bootstrap tries classic again.
+	if _, err := c.Bootstrap(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.hits["/classic/api/bootstrap-static/"]; got != 2 {
+		t.Errorf("classic attempts after a retry = %d, want 2", got)
+	}
+}
+
+// deadlines records how long each request had left, by host.
+type deadlines struct {
+	next http.RoundTripper
+	mu   sync.Mutex
+	left map[string]time.Duration
+}
+
+func (d *deadlines) RoundTrip(r *http.Request) (*http.Response, error) {
+	if dl, ok := r.Context().Deadline(); ok {
+		d.mu.Lock()
+		d.left[r.URL.Host+r.URL.Path] = time.Until(dl)
+		d.mu.Unlock()
+	}
+	return d.next.RoundTrip(r)
+}
+
+// The classic set-piece read gets at most 5s; Draft keeps its 15s Timeout.
+func TestBootstrapBoundsClassicTo5s(t *testing.T) {
+	tr := &deadlines{next: DirTransport{FS: os.DirFS("testdata")}, left: map[string]time.Duration{}}
+	c := New(Options{Transport: tr, Logger: quiet(), MinInterval: -1})
+	if _, err := c.Bootstrap(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	classic := tr.left[classicHost+"/api/bootstrap-static/"]
+	if classic <= 4*time.Second || classic > 5*time.Second {
+		t.Errorf("classic time left = %v, want just under 5s", classic)
+	}
+	draft := tr.left["draft.premierleague.com/api/bootstrap-static"]
+	if draft <= 14*time.Second || draft > 15*time.Second {
+		t.Errorf("Draft time left = %v, want just under 15s (left: %v)", draft, tr.left)
 	}
 }
