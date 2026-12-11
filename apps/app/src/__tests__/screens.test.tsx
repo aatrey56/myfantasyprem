@@ -384,7 +384,7 @@ describe('upcoming matchups', () => {
   });
 });
 
-describe('Match tab carousel', () => {
+describe('Match tab matchup list', () => {
   it("a jump to a matchup still loading shows the skeleton, not the last matchup's lineups", async () => {
     mockStore = memorySessionStore(SESSION);
     const league = data.leagues.get(data.LEAGUE_ID) as Extract<
@@ -398,16 +398,25 @@ describe('Match tab carousel', () => {
         (m.home.kind === 'team' && m.home.team.id === myTeamId) ||
         (m.away.kind === 'team' && m.away.team.id === myTeamId),
     )!;
-    // Page 0 is mine; page 3 is not a neighbour of 0, so it is not prefetched.
     const target = summaries.filter((m) => m.id !== mine.id)[2]!;
     await renderRouter('./src/app', { initialUrl: `/leagues/${data.LEAGUE_ID}/matchup` });
     expect(await screen.findByTestId('matchup-detail', {}, { timeout: 5000 })).toBeOnTheScreen();
     const gate = hold(new RegExp(`/matchups/${target.id}$`));
-    await fireEvent.press(screen.getByTestId('carousel-dot-3'));
+    await fireEvent.press(screen.getByTestId(`matchup-row-${target.id}`));
     await waitFor(() => expect(screen.queryByTestId('matchup-detail')).toBeNull());
     expect(screen.getAllByTestId('loading').length).toBeGreaterThan(0);
+    // The header already shows the picked matchup (its summary), not mine.
+    const name = (s: (typeof target)['home']) =>
+      s.kind === 'team' ? s.team.name : 'League average';
+    expect(screen.getByTestId('score-left-name')).toHaveTextContent(name(target.home));
+    expect(screen.getByTestId('back-to-my-matchup')).toBeOnTheScreen();
     await act(async () => gate.release());
     expect(await screen.findByTestId('matchup-detail', {}, { timeout: 5000 })).toBeOnTheScreen();
+    expect(screen.getByTestId('h2h-comparison')).toBeOnTheScreen();
+    // Back to mine from the link on top.
+    await fireEvent.press(screen.getByTestId('back-to-my-matchup'));
+    await waitFor(() => expect(screen.queryByTestId('back-to-my-matchup')).toBeNull());
+    expect(screen.getByTestId('score-left-name')).toHaveTextContent(league.myTeam!.name);
   });
 });
 
