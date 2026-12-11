@@ -39,6 +39,14 @@ export function previousSeasonsFor(playerId: string): PastSeason[] {
       expectedGoalInvolvements: y >= 2022 ? Number((xg + xa).toFixed(2)) : null,
       ictIndex: y >= 2016 ? ((r >>> 2) % 3000) / 10 : null,
       defensiveContribution: y >= 2024 ? (r >>> 4) % 220 : null,
+      goalsConceded: (r >>> 6) % 60,
+      ownGoals: (r >>> 15) % 7 === 0 ? 1 : 0,
+      penaltiesSaved: (r >>> 17) % 9 === 0 ? 1 : 0,
+      yellowCards: (r >>> 8) % 9,
+      redCards: (r >>> 19) % 11 === 0 ? 1 : 0,
+      saves: (r >>> 10) % 110,
+      bps: 100 + ((r >>> 12) % 700),
+      expectedGoalsConceded: y >= 2022 ? ((r >>> 14) % 6000) / 100 : null,
     });
   }
   return out;
