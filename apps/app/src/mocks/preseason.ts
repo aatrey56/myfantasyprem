@@ -9,6 +9,7 @@
  */
 import type { Schemas } from '@myfantasyprem/api-client';
 import { previousSeasonsFor } from './seasons';
+import { setPiecesFor } from './set-pieces';
 
 import { conflict, forbidden, invalid, notFound } from './errors';
 import { DEMO_USER_ID, DEMO_USER_NAME, SQUAD, leagueSettings } from './league';
@@ -631,6 +632,7 @@ export function createPreseasonLeague(cfg: PreseasonConfig) {
       })),
       upcoming: upcomingFor(playerId),
       previousSeasons: previousSeasonsFor(playerId),
+      setPieces: setPiecesFor(playerId),
     };
   }
 

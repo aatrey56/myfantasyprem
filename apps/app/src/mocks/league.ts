@@ -12,6 +12,7 @@
  */
 import type { Schemas } from '@myfantasyprem/api-client';
 import { previousSeasonsFor } from './seasons';
+import { setPiecesFor } from './set-pieces';
 
 import { createMovesLog } from './commissioner-moves';
 import { conflict, forbidden, invalid, MockError, notFound } from './errors';
@@ -812,6 +813,7 @@ export function createInSeasonLeague(cfg: InSeasonConfig) {
       })),
       upcoming: upcomingFor(playerId),
       previousSeasons: previousSeasonsFor(playerId),
+      setPieces: setPiecesFor(playerId),
     };
   }
 
