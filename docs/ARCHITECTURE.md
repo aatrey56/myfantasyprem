@@ -193,7 +193,8 @@ seasons            (id '2026-27' PK, current_gameweek, next_gameweek, waivers_pr
 clubs              (id clb_ PK internal, season → seasons, code, name)  UNIQUE(season, code)
 players            (id plr_ PK, display_name, position, club_id → clubs, availability, news, draft_rank,
                     news_at NULL, chance_next NULL 0-100,  -- FPL news_added, chance_of_playing_next_round
-                    fpl_form NULL)                         -- FPL's own form (elements[].form)
+                    fpl_form NULL,                         -- FPL's own form (elements[].form)
+                    penalties_order, corners_order, direct_fk_order NULL >= 1)  -- classic FPL's set-piece orders
 player_external_id (player_id → players, provider, external_id, season NULL, match_method, confidence, verified_at)
                    UNIQUE NULLS NOT DISTINCT (provider, external_id, season)            -- ADR 0006
 external_ref       (entity club|fixture, provider, external_id, season NULL, internal_id)

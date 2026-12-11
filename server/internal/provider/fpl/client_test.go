@@ -291,7 +291,23 @@ func TestGameweekStatusBonusPerMatchday(t *testing.T) {
 	}
 }
 
-// server serves testdata, with optional overrides by path.
+// localOnly fails the test on any request that would leave the machine,
+// so no test reaches FPL.
+type localOnly struct {
+	t    *testing.T
+	next http.RoundTripper
+}
+
+func (l localOnly) RoundTrip(r *http.Request) (*http.Response, error) {
+	if h := r.URL.Hostname(); h != "127.0.0.1" && h != "localhost" && h != "::1" {
+		l.t.Errorf("test request to non-local host %s", r.URL)
+		return nil, errors.New("non-local host in a test")
+	}
+	return l.next.RoundTrip(r)
+}
+
+// server serves testdata, with optional overrides by path. Draft is under
+// /api, classic under /classic/api.
 type server struct {
 	mu       sync.Mutex
 	hits     map[string]int
@@ -312,13 +328,18 @@ func newServer(t *testing.T, override func(w http.ResponseWriter, r *http.Reques
 		if s.override != nil && s.override(w, r, hit) {
 			return
 		}
+		if rest, ok := strings.CutPrefix(r.URL.Path, "/classic"); ok {
+			r = r.Clone(r.Context())
+			r.URL.Host, r.URL.Path = classicHost, rest
+		}
 		resp, _ := files.RoundTrip(r)
 		w.WriteHeader(resp.StatusCode)
 		_, _ = io.Copy(w, resp.Body)
 	}))
 	t.Cleanup(ts.Close)
 	ns := &noSleep{}
-	c := New(Options{BaseURL: ts.URL + "/api", Logger: quiet(), Sleep: ns.sleep, MinInterval: -1})
+	c := New(Options{BaseURL: ts.URL + "/api", ClassicBaseURL: ts.URL + "/classic/api",
+		Transport: localOnly{t, http.DefaultTransport}, Logger: quiet(), Sleep: ns.sleep, MinInterval: -1})
 	return s, c, ns
 }
 
@@ -340,6 +361,9 @@ func TestRetriesTransientFailuresWithBackoff(t *testing.T) {
 	}
 	if s.hits["/api/bootstrap-static"] != 3 {
 		t.Errorf("hits = %d, want 3", s.hits["/api/bootstrap-static"])
+	}
+	if s.hits["/classic/api/bootstrap-static/"] != 1 {
+		t.Errorf("classic hits = %d, want 1 (served locally)", s.hits["/classic/api/bootstrap-static/"])
 	}
 	if len(ns.waits) != 2 || ns.waits[0] < 7*time.Second {
 		t.Errorf("waits = %v; the first must honour Retry-After: 7", ns.waits)

@@ -97,6 +97,10 @@ type Bootstrap struct {
 	Clubs     []Club
 	Gameweeks []Gameweek
 	Settings  GameSettings
+	// SetPiecesKnown: the players' SetPieces are a real read (fresh or the
+	// last good one). False when no orders could be had (e.g. classic FPL
+	// down since a restart): stores then keep the orders they have.
+	SetPiecesKnown bool
 	// Payload is the upstream response as received, for the audit log
 	// (stat_snapshots). Never parse it outside the provider.
 	Payload []byte
@@ -134,6 +138,17 @@ type Player struct {
 	// Form is upstream's own form (FPL: points per match over the last 30
 	// days, one decimal); nil when upstream gives none.
 	Form *float64
+	// SetPieces is the player's place in the club's set-piece orders.
+	SetPieces SetPieces
+}
+
+// SetPieces is a player's place in each of the club's set-piece orders,
+// 1 = first choice. A nil order means not on that list (or upstream
+// has none).
+type SetPieces struct {
+	Penalties                   *int
+	CornersAndIndirectFreekicks *int
+	DirectFreekicks             *int
 }
 
 // Club is a Premier League club.

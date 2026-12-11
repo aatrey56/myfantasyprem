@@ -121,7 +121,7 @@ func (in *Ingester) season(ctx context.Context, asOf map[int]int64, b *provider.
 		return err
 	}
 	in.useRules(ctx, RulesFromTable(b.Settings.Scoring))
-	batch := Batch{Provider: in.Provider, FixturesAsOf: asOf}
+	batch := Batch{Provider: in.Provider, FixturesAsOf: asOf, SetPiecesKnown: b.SetPiecesKnown}
 	for _, c := range b.Clubs {
 		batch.Clubs = append(batch.Clubs, Club{ID: clubs.resolve(c.ExternalID), Code: c.ShortName, Name: c.Name})
 	}
@@ -143,6 +143,7 @@ func (in *Ingester) season(ctx context.Context, asOf map[int]int64, b *provider.
 			NewsAt:       utc(p.NewsAt),
 			ChanceNext:   p.ChanceNext,
 			DraftRank:    ranked[p.ExternalID],
+			SetPieces:    p.SetPieces,
 			FPLForm:      p.Form,
 		})
 	}

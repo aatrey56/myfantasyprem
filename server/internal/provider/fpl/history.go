@@ -2,6 +2,7 @@ package fpl
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -43,7 +44,9 @@ type rawElementSummary struct {
 }
 
 // rawClassicBootstrap is the part of classic FPL's bootstrap-static that
-// maps codes to classic element ids and says which season classic serves.
+// maps codes to classic element ids, says which season classic serves and
+// gives the set-piece orders (Draft's bootstrap has the same fields but
+// leaves them null: every element in testdata/real-gw6).
 type rawClassicBootstrap struct {
 	Events *[]struct {
 		ID           int       `json:"id"`
@@ -52,14 +55,32 @@ type rawClassicBootstrap struct {
 	Elements *[]struct {
 		ID   int64 `json:"id"`
 		Code int64 `json:"code"`
+		// Raw, so an odd order (a string, a fraction) drops only that
+		// order, never the id index history needs.
+		Penalties json.RawMessage `json:"penalties_order"`
+		Corners   json.RawMessage `json:"corners_and_indirect_freekicks_order"`
+		DirectFKs json.RawMessage `json:"direct_freekicks_order"`
 	} `json:"elements"`
 }
 
-// classicIndex is what history needs from classic's bootstrap.
+// classicIndex is what history and the set pieces need from classic's
+// bootstrap.
 type classicIndex struct {
 	ids map[string]int64 // code -> classic element id
 	// first is classic's first gameweek deadline: the season it serves.
 	first time.Time
+	// setPieces holds the codes on at least one set-piece list.
+	setPieces map[string]provider.SetPieces
+}
+
+// setPieceOrder keeps a positive integer order; anything else (null, 0, a
+// string, a fraction) is "not on the list".
+func setPieceOrder(raw json.RawMessage) *int {
+	var n int
+	if json.Unmarshal(raw, &n) != nil || n < 1 {
+		return nil
+	}
+	return &n
 }
 
 // decodeClassicIndex reads classic's bootstrap. A reply without elements
@@ -76,7 +97,7 @@ func decodeClassicIndex(body []byte) (*classicIndex, error) {
 	if raw.Events == nil || len(*raw.Events) == 0 {
 		return nil, errors.New("no events")
 	}
-	idx := &classicIndex{ids: make(map[string]int64, len(*raw.Elements))}
+	idx := &classicIndex{ids: make(map[string]int64, len(*raw.Elements)), setPieces: map[string]provider.SetPieces{}}
 	firstID := 0
 	for _, ev := range *raw.Events {
 		if ev.ID < 1 || ev.DeadlineTime.IsZero() {
@@ -96,6 +117,11 @@ func decodeClassicIndex(body []byte) (*classicIndex, error) {
 		}
 		ids[e.ID] = true
 		idx.ids[code(e.Code)] = e.ID
+		sp := provider.SetPieces{Penalties: setPieceOrder(e.Penalties),
+			CornersAndIndirectFreekicks: setPieceOrder(e.Corners), DirectFreekicks: setPieceOrder(e.DirectFKs)}
+		if sp != (provider.SetPieces{}) {
+			idx.setPieces[code(e.Code)] = sp
+		}
 	}
 	return idx, nil
 }
@@ -284,8 +310,14 @@ func (c *Client) classicIndex(ctx context.Context) (*classicIndex, error) {
 }
 
 func (c *Client) refreshClassic(ctx context.Context) (*classicIndex, error) {
+	return c.refreshClassicWith(ctx, c.getClassic)
+}
+
+// refreshClassicWith reads classic's bootstrap with get and keeps it as the
+// last good index.
+func (c *Client) refreshClassicWith(ctx context.Context, get func(context.Context, string) ([]byte, error)) (*classicIndex, error) {
 	const path = "/bootstrap-static/"
-	body, err := c.getClassic(ctx, path)
+	body, err := get(ctx, path)
 	if err != nil {
 		return nil, err
 	}
@@ -295,7 +327,7 @@ func (c *Client) refreshClassic(ctx context.Context) (*classicIndex, error) {
 		return nil, invalid("classic bootstrap-static", err)
 	}
 	c.mu.Lock()
-	c.classic = idx
+	c.classic, c.classicAt = idx, c.opts.Now()
 	c.mu.Unlock()
 	return idx, nil
 }

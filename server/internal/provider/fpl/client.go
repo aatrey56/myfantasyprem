@@ -94,6 +94,8 @@ type Client struct {
 	lastBoot *bootstrapIndex         // per-season id joins from the last good bootstrap
 	classic  *classicIndex           // from classic's last good bootstrap
 	leagues  map[string]*leagueIndex // per league, from its last good details
+	// classicAt is when classic was last read successfully.
+	classicAt time.Time
 }
 
 type cached struct {
@@ -190,6 +192,18 @@ func (c *Client) get(ctx context.Context, path string) ([]byte, error) {
 // getClassic is get on classic FPL, with the same pacing and User-Agent.
 func (c *Client) getClassic(ctx context.Context, path string) ([]byte, error) {
 	return c.getFrom(ctx, c.opts.ClassicBaseURL, path)
+}
+
+// getClassicOnce is one attempt at path on classic FPL, bounded by
+// classicSetPiecesTimeout: no retry, so never a backoff or Retry-After wait.
+func (c *Client) getClassicOnce(ctx context.Context, path string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, classicSetPiecesTimeout)
+	defer cancel()
+	body, err := c.once(ctx, c.opts.ClassicBaseURL+path)
+	if err != nil {
+		return nil, fmt.Errorf("fpl: GET %s: %w: %w", path, provider.ErrUpstream, err)
+	}
+	return body, nil
 }
 
 func (c *Client) getFrom(ctx context.Context, base, path string) ([]byte, error) {
@@ -332,10 +346,53 @@ func (c *Client) forgetURL(url string) {
 	c.mu.Unlock()
 }
 
-// Bootstrap implements provider.StatsSource.
+// Bootstrap implements provider.StatsSource. The players' set-piece
+// orders come from classic FPL's bootstrap (Draft's are always null),
+// joined on code. The classic read is best-effort (setPieceIndex), so it
+// never blocks or delays the Draft sync or live scoring. Before the first
+// good read there are no orders, and SetPiecesKnown is false.
 func (c *Client) Bootstrap(ctx context.Context) (*provider.Bootstrap, error) {
 	b, _, err := c.bootstrap(ctx)
-	return b, err
+	if err != nil {
+		return nil, err
+	}
+	if idx := c.setPieceIndex(ctx); idx != nil {
+		b.SetPiecesKnown = true
+		for i := range b.Players {
+			b.Players[i].SetPieces = idx.setPieces[b.Players[i].ExternalID]
+		}
+	}
+	return b, nil
+}
+
+const (
+	// classicSetPiecesMaxAge is how long a good classic read serves the
+	// set pieces before Bootstrap reads classic again: the orders change
+	// at most between gameweeks, and live scoring refreshes bootstrap
+	// mid-match.
+	classicSetPiecesMaxAge = time.Hour
+	// classicSetPiecesTimeout bounds Bootstrap's single classic attempt.
+	classicSetPiecesTimeout = 5 * time.Second
+)
+
+// setPieceIndex returns classic's last good index, re-reading classic when
+// that read is older than classicSetPiecesMaxAge: one attempt, at most
+// classicSetPiecesTimeout, no retry and no Retry-After wait. If it fails,
+// the last good index (or nil before any) is used.
+func (c *Client) setPieceIndex(ctx context.Context) *classicIndex {
+	c.mu.Lock()
+	last, at := c.classic, c.classicAt
+	c.mu.Unlock()
+	if last != nil && c.opts.Now().Sub(at) < classicSetPiecesMaxAge {
+		return last
+	}
+	idx, err := c.refreshClassicWith(ctx, c.getClassicOnce)
+	if err != nil {
+		c.opts.Logger.WarnContext(ctx, "fpl: classic bootstrap for set pieces failed; keeping the last good orders",
+			"err", err, "have_last", last != nil)
+		return last
+	}
+	return idx
 }
 
 func (c *Client) bootstrap(ctx context.Context) (*provider.Bootstrap, *bootstrapIndex, error) {

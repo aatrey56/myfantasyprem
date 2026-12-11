@@ -17,6 +17,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/aatrey56/myfantasyprem/server/internal/provider"
 	"github.com/aatrey56/myfantasyprem/server/internal/scoring"
 )
 
@@ -48,7 +49,8 @@ type Player struct {
 	NewsAt       *time.Time // when the news was added; nil if unknown
 	ChanceNext   *int       // upstream's chance of playing next round; nil if none
 	DraftRank    int
-	FPLForm      *float64 // upstream's own form (provider.Player.Form); nil if none
+	SetPieces    provider.SetPieces // set-piece orders; nil when not on a list
+	FPLForm      *float64           // upstream's own form (provider.Player.Form); nil if none
 }
 
 // Gameweek is one gameweek and its deadlines and processing flags.
@@ -242,15 +244,19 @@ type Snapshot struct {
 // Batch is one ingest, applied atomically. Nil or empty parts are left
 // alone; Live replaces every row of its gameweek.
 type Batch struct {
-	Provider  string
-	Mappings  []Mapping
-	Clubs     []Club
-	Players   []Player
-	Gameweeks []Gameweek
-	Fixtures  []Fixture
-	Status    *Status
-	Live      *LiveRows
-	Snapshots []Snapshot
+	Provider string
+	Mappings []Mapping
+	Clubs    []Club
+	Players  []Player
+	// SetPiecesKnown: Players' SetPieces are a real read, and a nil order
+	// clears the stored one. False: each player keeps its stored orders
+	// (a new one gets none).
+	SetPiecesKnown bool
+	Gameweeks      []Gameweek
+	Fixtures       []Fixture
+	Status         *Status
+	Live           *LiveRows
+	Snapshots      []Snapshot
 	// Rescore marks gameweeks whose league scores must be recomputed
 	// (see Repo.RescorePending), atomically with the rest of the batch.
 	Rescore []int

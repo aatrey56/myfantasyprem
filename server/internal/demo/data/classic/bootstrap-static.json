@@ -18,7 +18,10 @@
   {
    "id": 513,
    "code": 9000113,
-   "web_name": "B. Aldous"
+   "web_name": "B. Aldous",
+   "penalties_order": 1,
+   "corners_and_indirect_freekicks_order": 2,
+   "direct_freekicks_order": null
   }
  ],
  "events": [

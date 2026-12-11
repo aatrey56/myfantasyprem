@@ -65,3 +65,22 @@ func TestPlayerDetailPreviousSeasons(t *testing.T) {
 		}
 	})
 }
+
+// The demo's classic bootstrap puts 9000113 first on penalties and second
+// on corners; a player on no list has every order null.
+func TestPlayerDetailSetPieces(t *testing.T) {
+	eachDemo(t, func(t *testing.T, f demoFixture) {
+		var out PlayerDetailResponse
+		f.get(t, f.token, "/v1/leagues/"+f.league+"/players/"+demoPlayer(t, f.srv, "9000113"), &out)
+		sp := out.Data.SetPieces
+		if sp.Penalties == nil || *sp.Penalties != 1 || sp.CornersAndIndirectFreekicks == nil ||
+			*sp.CornersAndIndirectFreekicks != 2 || sp.DirectFreekicks != nil {
+			t.Errorf("9000113 set pieces = %+v", sp)
+		}
+		var o PlayerDetailResponse
+		f.get(t, f.token, "/v1/leagues/"+f.league+"/players/"+demoPlayer(t, f.srv, "9000001"), &o)
+		if sp := o.Data.SetPieces; sp.Penalties != nil || sp.CornersAndIndirectFreekicks != nil || sp.DirectFreekicks != nil {
+			t.Errorf("9000001 set pieces = %+v", sp)
+		}
+	})
+}

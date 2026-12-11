@@ -33,6 +33,7 @@ import {
   type HeatQuality,
   type LogRow,
 } from './heat';
+import { SetPiecesXg } from './SetPiecesXg';
 import { SwipePager, useNestedScroll } from './SwipePager';
 import { useLeagueContext, useLeaguePlayer, useLeaguePlayers, useTeam } from '@/api/hooks';
 import { useAddFreeAgent, useCreateClaim } from '@/api/moves-hooks';
@@ -788,6 +789,7 @@ function Summary({
       <StatStrip d={d} />
       <NextFixture d={d} />
       <GameweekStrip d={d} current={current} onOpenGameweek={onOpenGameweek} />
+      <SetPiecesXg d={d} />
       <View style={{ gap: spacing.sm }}>
         <Caps>Season</Caps>
         <SeasonStats d={d} />
