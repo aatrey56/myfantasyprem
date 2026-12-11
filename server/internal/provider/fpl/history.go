@@ -2,6 +2,7 @@ package fpl
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -52,11 +53,13 @@ type rawClassicBootstrap struct {
 		DeadlineTime time.Time `json:"deadline_time"`
 	} `json:"events"`
 	Elements *[]struct {
-		ID        int64 `json:"id"`
-		Code      int64 `json:"code"`
-		Penalties *int  `json:"penalties_order"`
-		Corners   *int  `json:"corners_and_indirect_freekicks_order"`
-		DirectFKs *int  `json:"direct_freekicks_order"`
+		ID   int64 `json:"id"`
+		Code int64 `json:"code"`
+		// Raw, so an odd order (a string, a fraction) drops only that
+		// order, never the id index history needs.
+		Penalties json.RawMessage `json:"penalties_order"`
+		Corners   json.RawMessage `json:"corners_and_indirect_freekicks_order"`
+		DirectFKs json.RawMessage `json:"direct_freekicks_order"`
 	} `json:"elements"`
 }
 
@@ -70,12 +73,14 @@ type classicIndex struct {
 	setPieces map[string]provider.SetPieces
 }
 
-// setPieceOrder keeps a positive order; anything else is "not on the list".
-func setPieceOrder(n *int) *int {
-	if n == nil || *n < 1 {
+// setPieceOrder keeps a positive integer order; anything else (null, 0, a
+// string, a fraction) is "not on the list".
+func setPieceOrder(raw json.RawMessage) *int {
+	var n int
+	if json.Unmarshal(raw, &n) != nil || n < 1 {
 		return nil
 	}
-	return n
+	return &n
 }
 
 // decodeClassicIndex reads classic's bootstrap. A reply without elements

@@ -202,3 +202,35 @@ func TestBootstrapBoundsClassicTo5s(t *testing.T) {
 		t.Errorf("Draft time left = %v, want just under 15s (left: %v)", draft, tr.left)
 	}
 }
+
+// An order that is not a positive integer drops only that order; the
+// codes still index classic ids, so previous-season history keeps working.
+func TestOddSetPieceOrdersDoNotBreakTheClassicIndex(t *testing.T) {
+	fsys := testFS(t, nil)
+	body := string(fsys["classic/bootstrap-static.json"].Data)
+	for old, odd := range map[string]string{
+		`"penalties_order": 1,`:                        `"penalties_order": "1",`,
+		`"corners_and_indirect_freekicks_order": 2,`:   `"corners_and_indirect_freekicks_order": 2.5,`,
+		`"direct_freekicks_order": 1`:                  `"direct_freekicks_order": {"n": 1}`,
+		`"corners_and_indirect_freekicks_order": null`: `"corners_and_indirect_freekicks_order": -3`,
+	} {
+		if strings.Count(body, old) != 1 {
+			t.Fatalf("fixture: %q appears %d times", old, strings.Count(body, old))
+		}
+		body = strings.Replace(body, old, odd, 1)
+	}
+	fsys["classic/bootstrap-static.json"] = &fstest.MapFile{Data: []byte(body)}
+	c := New(Options{Transport: DirTransport{FS: fsys}, Logger: quiet(), MinInterval: -1})
+	got := setPiecesByCode(t, c)
+	// Calder (1003): "1", 2.5 and null all mean "not on the list".
+	if sp := got["1003"]; sp != (provider.SetPieces{}) {
+		t.Errorf("Calder = %+v, want none", sp)
+	}
+	// Okafor (1004): penalties 2 kept; -3 and an object dropped.
+	if sp := got["1004"]; order(sp.Penalties) != 2 || sp.CornersAndIndirectFreekicks != nil || sp.DirectFreekicks != nil {
+		t.Errorf("Okafor = %+v, want penalties 2 only", sp)
+	}
+	if seasons, err := c.SeasonHistory(ctx, "1003"); err != nil || len(seasons) == 0 {
+		t.Errorf("history: %d seasons, err %v", len(seasons), err)
+	}
+}
