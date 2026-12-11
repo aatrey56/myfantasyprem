@@ -568,9 +568,11 @@ the rest in `statuspage`; `httpapi` gathers the inputs.
   ("a player's average score per match, calculated from all matches
   played by his club in the last 30 days", FPL's help). FPL publishes it
   (bootstrap `elements[].form`); every season sync stores it
-  (`players.fpl_form`, `stats.Player.FPLForm`) and the API sends that
-  value, so it matches the official app. Without one (demo data, mocks,
-  a past gameweek's projections) the server computes the same rule: the
+  (`players.fpl_form`, `stats.Player.FPLForm`) and the API displays that
+  value (player card, Players list and its `form` sort, Status page) once
+  a match has finished, so it matches the official app, mid-gameweek too,
+  where FPL already counts the live gameweek's finished matches. Without
+  one (demo data, mocks) the server computes the same rule: the
   window ends at the kickoff of the season's latest finished match in a
   gameweek before the form gameweek (the current gameweek while it is
   played, the next once it has finished; anchored on a match, not the
@@ -579,8 +581,11 @@ the rest in `statuspage`; `httpapi` gathers the inputs.
   there: a match without minutes counts 0 points, a double gameweek is
   two matches, a blank none; a match he played for a former club counts
   too. No finished match yet, or none in the window: null (shown as
-  "–"). One decimal, halves up. `formChange` is form minus the same mean
-  over the 30 days before the window. The rule is
+  "–"). One decimal, halves up. Derived numbers never mix the two:
+  `formChange` (the rise/fall sorts) is the computed form minus the same
+  mean over the 30 days before its window, and projections (Expected) use
+  the computed form for min(gameweek, form gameweek), so a live gameweek
+  moves neither (`displayForm` vs `computedForms` in `httpapi`). The rule is
   `statuspage.FormGameweek`, `statuspage.FormAsOf` and `statuspage.Form`
   (the app's `lib/form.ts`, which the mocks use); both test suites run
   `statuspage/testdata/form_cases.json`.

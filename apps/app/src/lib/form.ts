@@ -2,10 +2,14 @@
  * Form: FPL's definition, a player's points per match over his club's
  * matches in the last 30 days ("a player's average score per match,
  * calculated from all matches played by his club in the last 30 days",
- * FPL's help on player form). The server sends every `form`: FPL's own
- * value when the source publishes one, else this rule. Pure functions:
- * the MSW mocks compute every `form` with them, mirroring the Go server
- * (server/internal/statuspage: Form, FormAsOf, FormGameweek). Both test
+ * FPL's help on player form). The server shows FPL's own value as the
+ * displayed `form` when the source publishes one (once a match has
+ * finished; mid-gameweek it already counts the live gameweek's finished
+ * matches), else this rule. `formChange` and the projections' `form` and
+ * Expected always use this rule, so a live gameweek moves neither. Pure
+ * functions: the MSW mocks compute every `form` with them, mirroring the
+ * Go server (server/internal/statuspage: Form, FormAsOf, FormGameweek),
+ * which has no published value there. Both test
  * suites run server/internal/statuspage/testdata/form_cases.json: change
  * a rule there and on both sides.
  *
@@ -13,7 +17,7 @@
  *   the next once it has finished. The window ends at the kickoff of the
  *   season's latest finished match in a gameweek before it (not the clock,
  *   so form holds still through a break) and holds the matches that kicked
- *   off in the 30 days up to it.
+ *   off in the 30 days up to it, so a live gameweek does not move it.
  * - The divisor is the club's matches in the window: a match without
  *   minutes counts 0 points, a double gameweek is two matches, a blank
  *   gameweek none. No match in the window (or none finished yet): no form.
