@@ -20,13 +20,22 @@ type formCases struct {
 		CurrentFinished bool
 		Want            int
 	}
-	Form []struct {
+	AsOf []struct {
 		Name         string
 		FormGameweek int
-		Matches      []MatchPoints
-		Want         *float64
+		Fixtures     []FormFixture
+		Want         *time.Time
+	}
+	Form []struct {
+		Name    string
+		AsOf    *time.Time
+		Matches []FormMatch
+		Want    *float64
 	}
 }
+
+// defaultFormAsOf is the form cases' window end unless a case sets one.
+var defaultFormAsOf = time.Date(2026, 11, 30, 20, 0, 0, 0, time.UTC)
 
 func loadFormCases(t *testing.T) formCases {
 	t.Helper()
@@ -38,7 +47,7 @@ func loadFormCases(t *testing.T) formCases {
 	if err := json.Unmarshal(b, &c); err != nil {
 		t.Fatal(err)
 	}
-	if len(c.Gameweek) == 0 || len(c.Form) == 0 {
+	if len(c.Gameweek) == 0 || len(c.AsOf) == 0 || len(c.Form) == 0 {
 		t.Fatal("no cases")
 	}
 	return c
@@ -54,10 +63,28 @@ func TestFormGameweekCases(t *testing.T) {
 	}
 }
 
+func TestFormAsOfCases(t *testing.T) {
+	for _, tc := range loadFormCases(t).AsOf {
+		t.Run(tc.Name, func(t *testing.T) {
+			got, ok := FormAsOf(tc.Fixtures, tc.FormGameweek)
+			switch {
+			case tc.Want == nil && ok:
+				t.Errorf("FormAsOf = %v, want none", got)
+			case tc.Want != nil && (!ok || !got.Equal(*tc.Want)):
+				t.Errorf("FormAsOf = %v (ok %v), want %v", got, ok, *tc.Want)
+			}
+		})
+	}
+}
+
 func TestFormCases(t *testing.T) {
 	for _, tc := range loadFormCases(t).Form {
 		t.Run(tc.Name, func(t *testing.T) {
-			got, ok := Form(tc.Matches, tc.FormGameweek)
+			asOf := defaultFormAsOf
+			if tc.AsOf != nil {
+				asOf = *tc.AsOf
+			}
+			got, ok := Form(tc.Matches, asOf)
 			switch {
 			case tc.Want == nil && ok:
 				t.Errorf("Form = %v, want none", got)

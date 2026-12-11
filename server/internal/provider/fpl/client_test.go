@@ -59,6 +59,16 @@ func TestBootstrapMapsPlayersClubsGameweeksAndFixtures(t *testing.T) {
 		p.ClubExternalID != "901" || p.Availability != provider.AvailabilityDoubtful || p.DraftRank != 2 || p.News == "" {
 		t.Errorf("player = %+v", p)
 	}
+	// FPL's own form is a decimal string; absent from an element, none.
+	if f := b.Players[1].Form; f == nil || *f != 6 {
+		t.Errorf("player 1002 form = %v, want 6.0", f)
+	}
+	if f := b.Players[2].Form; f == nil || *f != -0.5 {
+		t.Errorf("player 1003 form = %v, want -0.5", f)
+	}
+	if p.Form != nil {
+		t.Errorf("player 1004 form = %v, want none", *p.Form)
+	}
 	for _, want := range []struct {
 		i    int
 		want provider.Availability

@@ -50,7 +50,7 @@ func (p *Postgres) Clubs(ctx context.Context) ([]Club, error) {
 func (p *Postgres) Players(ctx context.Context) ([]Player, error) {
 	rows, err := p.pool.Query(ctx,
 		`SELECT id, first_name, last_name, display_name, position, club_id, availability, news, news_at, chance_next, draft_rank,
-		        penalties_order, corners_order, direct_fk_order
+		        fpl_form, penalties_order, corners_order, direct_fk_order
 		 FROM players ORDER BY id`)
 	if err != nil {
 		return nil, err
@@ -60,7 +60,7 @@ func (p *Postgres) Players(ctx context.Context) ([]Player, error) {
 		var pos string
 		var chance, pens, corners, directFKs *int16
 		err := r.Scan(&pl.ID, &pl.FirstName, &pl.LastName, &pl.DisplayName, &pos, &pl.ClubID, &pl.Availability, &pl.News,
-			&pl.NewsAt, &chance, &pl.DraftRank, &pens, &corners, &directFKs)
+			&pl.NewsAt, &chance, &pl.DraftRank, &pl.FPLForm, &pens, &corners, &directFKs)
 		pl.Position = scoring.Position(pos)
 		pl.NewsAt = utc(pl.NewsAt)
 		pl.ChanceNext = intOf(chance)
@@ -336,25 +336,26 @@ func apply(ctx context.Context, tx pgx.Tx, b Batch) error {
 			sp = provider.SetPieces{}
 		}
 		batch.Queue(`INSERT INTO players (id, first_name, last_name, display_name, position, club_id, availability, news,
-		               news_at, chance_next, draft_rank, penalties_order, corners_order, direct_fk_order)
-		             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+		               news_at, chance_next, draft_rank, fpl_form, penalties_order, corners_order, direct_fk_order)
+		             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 		             ON CONFLICT (id) DO UPDATE SET first_name = EXCLUDED.first_name, last_name = EXCLUDED.last_name,
 		               display_name = EXCLUDED.display_name, position = EXCLUDED.position, club_id = EXCLUDED.club_id,
 		               availability = EXCLUDED.availability, news = EXCLUDED.news, news_at = EXCLUDED.news_at,
-		               chance_next = EXCLUDED.chance_next, draft_rank = EXCLUDED.draft_rank,
-		               penalties_order = CASE WHEN $15::boolean THEN EXCLUDED.penalties_order ELSE players.penalties_order END,
-		               corners_order = CASE WHEN $15::boolean THEN EXCLUDED.corners_order ELSE players.corners_order END,
-		               direct_fk_order = CASE WHEN $15::boolean THEN EXCLUDED.direct_fk_order ELSE players.direct_fk_order END,
+		               chance_next = EXCLUDED.chance_next, draft_rank = EXCLUDED.draft_rank, fpl_form = EXCLUDED.fpl_form,
+		               penalties_order = CASE WHEN $16::boolean THEN EXCLUDED.penalties_order ELSE players.penalties_order END,
+		               corners_order = CASE WHEN $16::boolean THEN EXCLUDED.corners_order ELSE players.corners_order END,
+		               direct_fk_order = CASE WHEN $16::boolean THEN EXCLUDED.direct_fk_order ELSE players.direct_fk_order END,
 		               updated_at = now()
 		             WHERE (players.first_name, players.last_name, players.display_name, players.position, players.club_id,
-		                    players.availability, players.news, players.news_at, players.chance_next, players.draft_rank)
+		                    players.availability, players.news, players.news_at, players.chance_next, players.draft_rank,
+		                    players.fpl_form)
 		                   IS DISTINCT FROM (EXCLUDED.first_name, EXCLUDED.last_name, EXCLUDED.display_name, EXCLUDED.position,
 		                    EXCLUDED.club_id, EXCLUDED.availability, EXCLUDED.news, EXCLUDED.news_at, EXCLUDED.chance_next,
-		                    EXCLUDED.draft_rank)
-		                OR ($15::boolean AND (players.penalties_order, players.corners_order, players.direct_fk_order)
+		                    EXCLUDED.draft_rank, EXCLUDED.fpl_form)
+		                OR ($16::boolean AND (players.penalties_order, players.corners_order, players.direct_fk_order)
 		                   IS DISTINCT FROM (EXCLUDED.penalties_order, EXCLUDED.corners_order, EXCLUDED.direct_fk_order))`,
 			pl.ID, pl.FirstName, pl.LastName, pl.DisplayName, string(pl.Position), pl.ClubID, pl.Availability, pl.News,
-			pl.NewsAt, pl.ChanceNext, pl.DraftRank, sp.Penalties, sp.CornersAndIndirectFreekicks, sp.DirectFreekicks,
+			pl.NewsAt, pl.ChanceNext, pl.DraftRank, pl.FPLForm, sp.Penalties, sp.CornersAndIndirectFreekicks, sp.DirectFreekicks,
 			b.SetPiecesKnown)
 	}
 	for _, f := range b.Fixtures {

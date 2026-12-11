@@ -679,8 +679,9 @@ export interface paths {
          *     win odds for every matchup of the gameweek (ADR 0014). Nothing is
          *     a forecast model:
          *
-         *     - A player's `expected` is his form (as `PlayerListItem.form`, for
-         *       the gameweek or the season's form gameweek if earlier) times the
+         *     - A player's `expected` is his form (as `PlayerListItem.form`; for
+         *       a gameweek before the season's form gameweek, computed as it
+         *       stood for that gameweek) times the
          *       fixture factor of each of his matches in the gameweek: 0.8 for
          *       the hardest opponent (difficulty rank 1) to 1.2 for the easiest
          *       (20), 0.8 + 0.4 × (rank − 1) / 19, and 1 for an unranked one. A
@@ -3445,10 +3446,11 @@ export interface components {
             /** @description Null unless `rosterStatus` is rostered. */
             owner: components["schemas"]["TeamRef"] | null;
             /**
-             * @description `form` minus the same mean for the two gameweeks before
-             *     those (gameweeks 3 and 4 for gameweek 7's form), one decimal:
-             *     positive is rising. Null until a gameweek before the form
-             *     window is completed.
+             * @description The computed form (the rule `form` describes, never the
+             *     source's published value, which already counts a live
+             *     gameweek's finished matches) minus the same mean over the 30
+             *     days before its window, one decimal: positive is rising. Null
+             *     when the player's club has no match in either window.
              */
             formChange: number | null;
             seasonStats: components["schemas"]["PlayerSeasonStats"];
@@ -3464,13 +3466,19 @@ export interface components {
              */
             waiverClearsAt: string | null;
             /**
-             * @description Mean points over the last two completed gameweeks before the
-             *     current one: for gameweek 7 (live or up next), gameweeks 5 and 6.
-             *     A gameweek without minutes or without a match counts as 0 and
-             *     a double gameweek's points are both matches', so the divisor is
-             *     always 2, or the number of completed gameweeks when fewer (in
-             *     gameweek 2, gameweek 1's points). Null in gameweek 1, before
-             *     any gameweek is completed. One decimal.
+             * @description FPL's form: points per match over the player's club's matches
+             *     in the last 30 days, one decimal. The source's own value when it
+             *     publishes one (FPL does) and a match has finished, so it matches
+             *     the official app, mid-gameweek too (where FPL already counts the
+             *     live gameweek's finished matches); otherwise computed by the
+             *     same rule: the window ends at the
+             *     kickoff of the season's latest finished match in a gameweek
+             *     before the form gameweek (the current gameweek while it is
+             *     played, the next once it has finished) and holds the matches
+             *     that kicked off in the 30 days up to it. A match without minutes
+             *     counts 0 points but still divides, a double gameweek is two
+             *     matches and a blank one none. Null before any match has
+             *     finished, or when the club has no match in the window.
              */
             form: number | null;
             /** @description Pre-draft ranking, 1 = best. Autopick uses it. */
@@ -4634,7 +4642,12 @@ export interface components {
         };
         PlayerProjection: {
             playerId: components["schemas"]["PlayerId"];
-            /** @description As `PlayerListItem.form`; null before any gameweek is completed. */
+            /**
+             * @description The computed form for `formGameweek` (the rule
+             *     `PlayerListItem.form` describes, never the source's published
+             *     value), so a live gameweek does not move it. Null when there is
+             *     none.
+             */
             form: number | null;
             /** @description Form × the sum of `fixtures[].factor`, one decimal. Null when form is. */
             expected: number | null;
@@ -5967,9 +5980,9 @@ export interface operations {
                 tag?: components["schemas"]["PlayerTag"];
                 /**
                  * @description Open enum. Season totals unless named otherwise:
-                 *     `gameweek_points` is the current gameweek's; `form` is the mean
-                 *     points over the last two completed gameweeks (see
-                 *     `PlayerListItem.form`); `points_per_match` is total points over
+                 *     `gameweek_points` is the current gameweek's; `form` is points
+                 *     per match over the last 30 days (see `PlayerListItem.form`);
+                 *     `points_per_match` is total points over
                  *     matches played (`PlayerListItem.seasonStats` counts, one
                  *     decimal). `form_rise` and `form_fall` order by
                  *     `PlayerListItem.formChange`, biggest rise or biggest fall first.

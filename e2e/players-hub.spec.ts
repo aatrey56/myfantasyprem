@@ -155,7 +155,7 @@ for (const vp of [
       );
     });
 
-    test('Trend lists 2-GW form risers, and fallers with the toggle', async ({ page }) => {
+    test('Trend lists form risers, and fallers with the toggle', async ({ page }) => {
       await page.goto(`${LEAGUE}/players`);
       await visible(page, 'open-trend').click();
       await expect(visible(page, 'players-scope-title')).toHaveText('Trending');

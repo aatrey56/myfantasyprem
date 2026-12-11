@@ -135,6 +135,9 @@ type Player struct {
 	ChanceNext *int
 	// DraftRank is the pre-draft ranking, 1 = best; 0 when upstream has none.
 	DraftRank int
+	// Form is upstream's own form (FPL: points per match over the last 30
+	// days, one decimal); nil when upstream gives none.
+	Form *float64
 	// SetPieces is the player's place in the club's set-piece orders.
 	SetPieces SetPieces
 }

@@ -31,7 +31,7 @@ export const SAMPLES = 10_000;
 export const ODDS_BASIS = 'Based on recent scores';
 
 /** What Expected is, for its label. */
-export const EXPECTED_BASIS = '2-GW form × fixture';
+export const EXPECTED_BASIS = 'Form × fixture';
 
 /** The last RECENT_WEEKS completed gameweeks before `before`, oldest first. */
 export function recentGameweeks(before: number, completed: (gw: number) => boolean): number[] {

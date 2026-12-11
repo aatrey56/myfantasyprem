@@ -137,10 +137,10 @@ func sortValue(sort ListLeaguePlayersParamsSort, t playerTotals, l lineTotals, g
 	case ListLeaguePlayersParamsSortGameweekPoints:
 		return intVal(gwPts)
 	case ListLeaguePlayersParamsSortForm:
-		if !t.hasForm {
+		if !t.hasDisplay {
 			return nil
 		}
-		return ptr(roundN(t.form, 1))
+		return ptr(roundN(t.display, 1))
 	case ListLeaguePlayersParamsSortFormRise, ListLeaguePlayersParamsSortFormFall:
 		if c := t.contractFormChange(); c != nil {
 			return ptr(roundN(float64(*c), 1))

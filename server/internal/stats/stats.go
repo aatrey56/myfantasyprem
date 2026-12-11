@@ -50,6 +50,7 @@ type Player struct {
 	ChanceNext   *int       // upstream's chance of playing next round; nil if none
 	DraftRank    int
 	SetPieces    provider.SetPieces // set-piece orders; nil when not on a list
+	FPLForm      *float64           // upstream's own form (provider.Player.Form); nil if none
 }
 
 // Gameweek is one gameweek and its deadlines and processing flags.

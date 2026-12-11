@@ -144,6 +144,7 @@ func (in *Ingester) season(ctx context.Context, asOf map[int]int64, b *provider.
 			ChanceNext:   p.ChanceNext,
 			DraftRank:    ranked[p.ExternalID],
 			SetPieces:    p.SetPieces,
+			FPLForm:      p.Form,
 		})
 	}
 	for _, g := range b.Gameweeks {

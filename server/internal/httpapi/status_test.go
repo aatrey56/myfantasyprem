@@ -129,26 +129,21 @@ func TestLeagueStatusOnTheDemoWorld(t *testing.T) {
 		// Gameweek 7 is live and gameweek 8's waivers have not run, so
 		// unowned players are locked until that run (16 Oct 12:30).
 		clears := time.Date(2026, 10, 16, 12, 30, 0, 0, time.UTC)
-		// Castellan's card: gameweeks 5 and 6 sum to 21, so form (21) / 2 = 10.5.
-		if top.Player.DisplayName != "C. Castellan" || top.Player.Position != DEF || *top.Form != 10.5 ||
+		// Sorensen's club (team 6) played three matches in form's window
+		// (gameweek 3's fell before it) and he scored 29: 29 / 3 = 9.7.
+		if top.Player.DisplayName != "B. Sorensen" || top.Player.Position != FWD || *top.Form != 9.7 ||
 			top.RosterStatus != RosterStatusLocked || top.WaiverClearsAt == nil || !top.WaiverClearsAt.Equal(clears) {
 			t.Errorf("top available = %s %s form %v %s %v", top.Player.DisplayName, top.Player.Position, *top.Form, top.RosterStatus, top.WaiverClearsAt)
 		}
-		// Form is the mean of gameweeks 5 and 6 (7 is live), which the
-		// player card lists: a gameweek he did not play counts as 0, so
-		// the divisor is 2.
+		// Form is his points over his club's matches in the window, which
+		// the player card lists; the card's form is the same.
+		w := f.srv.mustWorld(t)
 		for _, a := range page.TopAvailable[:12] {
 			var card PlayerDetailResponse
 			f.get(t, f.token, "/v1/leagues/"+f.league+"/players/"+a.Player.Id, &card)
-			sum := 0
-			for _, g := range card.Data.Gameweeks {
-				if g.Gameweek >= 5 && g.Gameweek <= 6 {
-					sum += g.Points
-				}
-			}
-			want := math.Round(float64(sum)/2*10) / 10
+			want := demoForm(w, card.Data, demoFormFrom, demoFormTo)
 			if math.Abs(float64(*a.Form)-want) > 1e-6 || card.Data.Form == nil || *card.Data.Form != *a.Form {
-				t.Errorf("%s form %v, card form %v, gameweeks 5-6 sum to %d", a.Player.DisplayName, *a.Form, card.Data.Form, sum)
+				t.Errorf("%s form %v, card form %v, want %v", a.Player.DisplayName, *a.Form, valueOf(card.Data.Form), want)
 			}
 		}
 
@@ -467,8 +462,8 @@ func TestPlayerGameStatsOnTheDemoWorld(t *testing.T) {
 	})
 }
 
-// The players list sorted by form: best first, each form the mean of
-// gameweeks 5 and 6 on the player card (gameweek 7 is live).
+// The players list sorted by form: best first, each form his points over
+// his club's matches in form's window, from the player card.
 func TestPlayersByFormOnTheDemoWorld(t *testing.T) {
 	eachDemo(t, func(t *testing.T, f demoFixture) {
 		f.clock.t = beforeGW8
@@ -487,58 +482,161 @@ func TestPlayersByFormOnTheDemoWorld(t *testing.T) {
 				t.Errorf("not best first at %d: %v after %v", i, *p.Form, *res.Data[i-1].Form)
 			}
 		}
+		// Worked out by hand from internal/demo/data: Moreau's club played
+		// three matches in the window, he scored 26.
+		if res.Data[1].Player.DisplayName != "B. Moreau" || *res.Data[1].Form != 8.7 {
+			t.Errorf("second = %s %v, want B. Moreau 8.7 (26 / 3)", res.Data[1].Player.DisplayName, *res.Data[1].Form)
+		}
+		w := f.srv.mustWorld(t)
 		for _, p := range res.Data[:8] {
 			var card PlayerDetailResponse
 			f.get(t, f.token, "/v1/leagues/"+f.league+"/players/"+p.Player.Id, &card)
-			sum := 0
-			for _, g := range card.Data.Gameweeks {
-				if g.Gameweek >= 5 && g.Gameweek <= 6 {
-					sum += g.Points
-				}
-			}
-			if want := math.Round(float64(sum)/2*10) / 10; math.Abs(float64(*p.Form)-want) > 1e-6 {
-				t.Errorf("%s form %v, gameweeks 5-6 sum to %d", p.Player.DisplayName, *p.Form, sum)
+			if want := demoForm(w, card.Data, demoFormFrom, demoFormTo); math.Abs(float64(*p.Form)-want) > 1e-6 {
+				t.Errorf("%s form %v, want %v", p.Player.DisplayName, *p.Form, want)
 			}
 		}
 	})
 }
 
-// seasonTotals takes the form gameweek from the season's current gameweek
-// (statuspage.FormGameweek): the live one, or the next once it finished.
+// Form's window on the demo world with gameweek 7 live: the 30 days up to
+// gameweek 6's last kickoff (internal/demo/data: Monday 28 September
+// 20:00), so gameweek 3's matches up to Saturday 29 August 20:00 fall
+// out. demoPrevFrom opens the 30 days before, formChange's base.
+var (
+	demoFormTo   = time.Date(2026, 9, 28, 20, 0, 0, 0, time.UTC)
+	demoFormFrom = demoFormTo.Add(-30 * 24 * time.Hour)
+	demoPrevFrom = demoFormFrom.Add(-30 * 24 * time.Hour)
+)
+
+// demoForm is FPL's form rule worked from a player card: his points in the
+// matches that kicked off after from and by to, over his club's finished
+// matches in that span (one he missed still counts), one decimal.
+func demoForm(w *league.World, card PlayerDetail, from, to time.Time) float64 {
+	in := func(k time.Time) bool { return k.After(from) && !k.After(to) }
+	points, matches := 0, 0
+	for _, g := range card.Gameweeks {
+		for _, fx := range g.Fixtures {
+			if in(fx.KickoffAt) {
+				points += fx.Points
+			}
+		}
+	}
+	club := w.Players[card.Player.Id].ClubID
+	for _, fx := range w.Fixtures {
+		if fx.Over() && fx.KickoffAt != nil && in(*fx.KickoffAt) && (fx.HomeClubID == club || fx.AwayClubID == club) {
+			matches++
+		}
+	}
+	if matches == 0 {
+		return math.NaN()
+	}
+	return math.Floor(float64(points)/float64(matches)*10+0.5) / 10
+}
+
+// seasonTotals shows FPL's form for the season's form gameweek (the live
+// one, or the next once it finished): FPL's own value when the source has
+// one and a match has finished, else points per match of the player's
+// club over the 30 days up to the last finished match before it. Form
+// change and projections (computedForms) always use the computed value.
 func TestSeasonTotalsForm(t *testing.T) {
-	row := func(gw, pts, mins int) stats.PlayerFixture {
-		return stats.PlayerFixture{Gameweek: gw, Points: pts, Stats: scoring.FixtureStats{Minutes: mins}}
+	day := func(m time.Month, d int) *time.Time { k := time.Date(2026, m, d, 15, 0, 0, 0, time.UTC); return &k }
+	// Club c plays every Saturday from 15 August (gameweeks 1-7) and again
+	// on Wednesday 23 September (gameweek 6's double). Club d plays once,
+	// in gameweek 6.
+	fixtures := []stats.Fixture{
+		{ID: "f1", Gameweek: 1, HomeClubID: "c", AwayClubID: "x", KickoffAt: day(8, 15)},
+		{ID: "f2", Gameweek: 2, HomeClubID: "c", AwayClubID: "x", KickoffAt: day(8, 22)},
+		{ID: "f3", Gameweek: 3, HomeClubID: "c", AwayClubID: "x", KickoffAt: day(8, 29)},
+		{ID: "f4", Gameweek: 4, HomeClubID: "c", AwayClubID: "x", KickoffAt: day(9, 5)},
+		{ID: "f5", Gameweek: 5, HomeClubID: "c", AwayClubID: "x", KickoffAt: day(9, 12)},
+		{ID: "f6", Gameweek: 6, HomeClubID: "c", AwayClubID: "x", KickoffAt: day(9, 19)},
+		{ID: "f6b", Gameweek: 6, HomeClubID: "x", AwayClubID: "c", KickoffAt: day(9, 23)},
+		{ID: "f6d", Gameweek: 6, HomeClubID: "d", AwayClubID: "x", KickoffAt: day(9, 19)},
+		{ID: "f7", Gameweek: 7, HomeClubID: "c", AwayClubID: "x", KickoffAt: day(9, 26)},
 	}
-	// Gameweeks 1-6: 3, 8, 4, 0 without minutes, 9 and a double (2 + 5);
-	// gameweek 7 (live or next) scores 20, which form never counts.
+	row := func(fx string, gw, pts, mins int) stats.PlayerFixture {
+		return stats.PlayerFixture{FixtureID: fx, Gameweek: gw, Points: pts, Stats: scoring.FixtureStats{Minutes: mins}}
+	}
+	// p (club c): 3, 8, 4, 0 without minutes, 9, the double 2 + 5, and 20
+	// in gameweek 7, which a live gameweek 7 does not count. q moved from
+	// c to d: 6 for c in gameweek 5, no row for d's match.
 	rows := map[int]map[string][]stats.PlayerFixture{
-		1: {"p": {row(1, 3, 90)}}, 2: {"p": {row(2, 8, 90)}}, 3: {"p": {row(3, 4, 90)}},
-		4: {"p": {row(4, 0, 0)}}, 5: {"p": {row(5, 9, 90)}}, 6: {"p": {row(6, 2, 90), row(6, 5, 90)}},
-		7: {"p": {row(7, 20, 90)}},
+		1: {"p": {row("f1", 1, 3, 90)}}, 2: {"p": {row("f2", 2, 8, 90)}}, 3: {"p": {row("f3", 3, 4, 90)}},
+		4: {"p": {row("f4", 4, 0, 0)}}, 5: {"p": {row("f5", 5, 9, 90)}, "q": {row("f5", 5, 6, 90)}},
+		6: {"p": {row("f6", 6, 2, 90), row("f6b", 6, 5, 90)}}, 7: {"p": {row("f7", 7, 20, 90)}},
 	}
+	six := 6.0
 	for _, tc := range []struct {
 		name     string
+		player   string
+		fplForm  *float64
 		current  int
 		finished bool
-		want     *float32
+		// over are fixtures of the live gameweek already finished.
+		over []string
+		want *float32
+		// wantComputed is computedForms' form for the form gameweek
+		// (Expected points; nil: none), only given with an FPL form,
+		// else it is want. wantChange is formChange, checked when set.
+		wantComputed *float64
+		wantChange   *float32
 	}{
-		{"gameweek 7 live: (9 + 2 + 5) / 2", 7, false, ptr(float32(8))},
-		{"gameweek 6 finished: the same, for gameweek 7", 6, true, ptr(float32(8))},
-		{"gameweek 6 live: (0 + 9) / 2", 6, false, ptr(float32(4.5))},
-		{"gameweek 3: (3 + 8) / 2", 3, false, ptr(float32(5.5))},
-		{"gameweek 2: gameweek 1's points", 2, false, ptr(float32(3))},
-		{"gameweek 1 finished: still gameweek 1's points, for gameweek 2", 1, true, ptr(float32(3))},
-		{"gameweek 1 live: no form", 1, false, nil},
+		// Gameweek 6's double on 23 September ends the window, which opens
+		// after 24 August: gameweeks 3-6, five matches.
+		// The 30 days before it (after 25 July, up to 24 August): gameweeks
+		// 1-2, (3 + 8) / 2 = 5.5, so the change is 4 - 5.5 = -1.5.
+		{"gameweek 7 live: (4 + 0 + 9 + 2 + 5) / 5", "p", nil, 7, false, nil, ptr(float32(4)), ptr(4.0), ptr(float32(-1.5))},
+		{"gameweek 6 finished: the same, for gameweek 7", "p", nil, 6, true, nil, ptr(float32(4)), nil, nil},
+		{"gameweek 6 live: up to 12 September, (3 + 8 + 4 + 0 + 9) / 5", "p", nil, 6, false, nil, ptr(float32(4.8)), nil, nil},
+		{"gameweek 3: (3 + 8) / 2", "p", nil, 3, false, nil, ptr(float32(5.5)), nil, nil},
+		{"gameweek 2: gameweek 1's points", "p", nil, 2, false, nil, ptr(float32(3)), nil, nil},
+		{"gameweek 1 finished: still gameweek 1's points, for gameweek 2", "p", nil, 1, true, nil, ptr(float32(3)), nil, nil},
+		{"gameweek 1 live: no form", "p", nil, 1, false, nil, nil, nil, nil},
+		{"FPL's own form stands", "p", &six, 7, false, nil, ptr(float32(6)), ptr(4.0), nil},
+		{"but not before any match has finished", "p", &six, 1, false, nil, nil, nil, nil},
+		// Gameweek 7 live, its match (20 points) finished: FPL's form
+		// already counts it, but Expected and formChange stay on the
+		// computed windows (4, and 4 - 5.5), never FPL's 6 - 5.5.
+		{"gameweek 7 live with a match over: FPL's form shows, the rest is computed", "p", &six, 7, false, []string{"f7"}, ptr(float32(6)), ptr(4.0), ptr(float32(-1.5))},
+		// Gameweek 1 live with its match over: the form gameweek is still 1,
+		// so nothing is computed yet, but FPL's form is shown.
+		{"gameweek 1 live with a match over: FPL's form", "p", &six, 1, false, []string{"f1"}, ptr(float32(6)), nil, nil},
+		{"gameweek 1 live with a match over, no FPL form: none yet", "p", nil, 1, false, []string{"f1"}, nil, nil, nil},
+		{"a transfer: his old club's match he played and his new club's, (6 + 0) / 2", "q", nil, 7, false, nil, ptr(float32(3)), nil, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			fx := slices.Clone(fixtures)
+			for i := range fx {
+				if fx[i].Gameweek < tc.current || fx[i].Gameweek == tc.current && tc.finished || slices.Contains(tc.over, fx[i].ID) {
+					fx[i].Status = stats.FixtureFinished
+				}
+			}
 			w := &league.World{
 				Status:    stats.Status{Current: tc.current},
+				Players:   map[string]stats.Player{"p": {ID: "p", ClubID: "c", FPLForm: tc.fplForm}, "q": {ID: "q", ClubID: "d"}},
 				Gameweeks: map[int]stats.Gameweek{tc.current: {Number: tc.current, Finished: tc.finished}},
+				Fixtures:  fx,
 				Rows:      rows,
 			}
-			got := seasonTotals(w)["p"].contractForm()
+			totals := seasonTotals(w)[tc.player]
+			got := totals.contractForm()
 			if (got == nil) != (tc.want == nil) || got != nil && *got != *tc.want {
 				t.Errorf("form = %v, want %v", deref32(got), deref32(tc.want))
+			}
+			c := computedForms(w, formGameweek(w))[tc.player]
+			if tc.fplForm == nil && tc.want != nil {
+				tc.wantComputed = ptr(float64(*tc.want))
+			}
+			if tc.wantComputed == nil && c.hasForm {
+				t.Errorf("computed form = %v, want none", c.form)
+			}
+			if tc.wantComputed != nil && (!c.hasForm || float32(c.form) != float32(*tc.wantComputed)) {
+				t.Errorf("computed form = %v (%v), want %v", c.form, c.hasForm, *tc.wantComputed)
+			}
+			if tc.wantChange != nil {
+				if ch := totals.contractFormChange(); ch == nil || *ch != *tc.wantChange {
+					t.Errorf("formChange = %v, want %v", deref32(ch), *tc.wantChange)
+				}
 			}
 		})
 	}
