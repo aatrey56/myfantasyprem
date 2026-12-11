@@ -34,35 +34,37 @@ const WEEKDAY = /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)$/;
 const gwCards = (card: Locator) => card.getByTestId(/^gw-card-\d+$/);
 
 /**
- * The game log's pinned GW, OPP and DATE headings sit side by side, whole and
- * level, with each row's date centred under the DATE heading.
+ * The game log's pinned GW and OPP headings sit side by side, whole and
+ * level; each row's OPP cell holds the opponent (`@FUL`, `vBHA`) over its
+ * date (`27 Oct`), both inside the cell.
  */
-async function expectDateColumn(card: Locator) {
+async function expectMatchColumn(card: Locator) {
   const box = async (l: Locator) => (await l.boundingBox())!;
-  const head = card.getByTestId('log-date-head');
-  await expect(head).toHaveText(/^date$/i);
+  const head = card.getByTestId('log-match-head');
+  await expect(head).toHaveText(/^opp$/i);
   const pinned = await box(card.getByTestId('log-pinned-head'));
   const h = await box(head);
-  // Inside the pinned block, which holds GW, OPP and DATE in that order.
   expect(h.x).toBeGreaterThanOrEqual(pinned.x);
   expect(h.x + h.width).toBeLessThanOrEqual(pinned.x + pinned.width);
   const gw = await box(card.getByText('GW', { exact: true }).first());
-  const oppHead = await box(card.getByText('OPP', { exact: true }).first());
-  expect(gw.x).toBeLessThan(oppHead.x);
-  expect(oppHead.x + oppHead.width).toBeLessThanOrEqual(h.x + 1);
-  // The heading's text is whole: it needs no more room than it has.
-  expect(
-    await head.evaluate((el) =>
-      [el, ...el.querySelectorAll('*')].every((n) => n.scrollWidth <= n.clientWidth + 1),
-    ),
-  ).toBe(true);
-  const dates = card.locator('[data-testid^="log-date-"]:not([data-testid="log-date-head"])');
-  await expect(dates.first()).toBeVisible();
-  for (const cell of await dates.all()) {
+  expect(gw.x + gw.width).toBeLessThanOrEqual(h.x + 1);
+  const cells = card.locator('[data-testid^="log-match-"]:not([data-testid="log-match-head"])');
+  await expect(cells.first()).toBeVisible();
+  for (const cell of (await cells.all()).slice(0, 8)) {
     const c = await box(cell);
-    expect(Math.abs(c.x + c.width / 2 - (h.x + h.width / 2))).toBeLessThanOrEqual(1);
-    for (const t of (await cell.locator('div').allTextContents()).filter(Boolean)) {
-      expect(t).toMatch(/^(\d{1,2} [A-Z][a-z]{2}|–)+$/);
+    // Whole: no line needs more room than the cell has.
+    expect(
+      await cell.evaluate((el) =>
+        [el, ...el.querySelectorAll('*')].every((n) => n.scrollWidth <= n.clientWidth + 1),
+      ),
+    ).toBe(true);
+    expect(c.x).toBeGreaterThanOrEqual(h.x - 1);
+    const lines = (await cell.locator('div[dir="auto"]').allTextContents()).filter(Boolean);
+    if (lines[0] === 'Blank') continue;
+    // Opponent, date; twice in a double.
+    for (let i = 0; i < lines.length; i += 2) {
+      expect(lines[i]).toMatch(/^[v@][A-Z]{3}$/);
+      expect(lines[i + 1]).toMatch(/^(\d{1,2} [A-Z][a-z]{2}|–)$/);
     }
   }
 }
@@ -103,17 +105,26 @@ test.describe('player card (desktop)', () => {
 
     await card.getByTestId('card-tab-log').click();
     await expect(card.getByTestId('card-log')).toBeVisible();
-    for (const group of ['fantasy', 'attack', 'defence', 'discipline', 'ict']) {
+    for (const group of ['attack', 'defence', 'discipline', 'ict']) {
       await expect(card.getByTestId(`log-group-${group}`)).toHaveCount(1);
     }
-    // Every column, group by group (saves and penalties saved only for keepers).
-    expect((await headers(page)).filter((h) => h !== 'SV' && h !== 'PS')).toEqual([
-      ...['PTS', 'MIN', 'BON', 'BPS'],
-      ...['G', 'A', 'xG', 'xA', 'xGI'],
-      ...['CS', 'GC', 'xGC', 'DC', 'CBIT', 'REC', 'TKL'],
+    // Every column in order: an outfield player's, or a goalkeeper's.
+    const outfield = [
+      ...['PTS', 'MP', 'GS', 'A', 'CS', 'DC', 'BON'],
+      ...['xG', 'xA', 'xGI'],
+      ...['GC', 'xGC', 'CBIT', 'REC', 'TKL'],
       ...['YC', 'RC'],
-      ...['I', 'C', 'T', 'ICT'],
-    ]);
+      ...['I', 'C', 'T', 'ICT', 'BPS'],
+    ];
+    const keeper = [
+      ...['PTS', 'MP', 'SV', 'BON', 'PS'],
+      ...['YC', 'RC'],
+      ...['GS', 'A'],
+      ...['xG', 'xA', 'xGI'],
+      ...['CS', 'GC', 'xGC', 'DC', 'CBIT', 'REC', 'TKL'],
+      ...['I', 'C', 'T', 'ICT', 'BPS'],
+    ];
+    expect([outfield, keeper]).toContainEqual(await headers(page));
     await expect(card.getByTestId('card-log')).toContainText('GW');
     await expect(card.getByTestId('card-log')).toContainText('OPP');
     // Expected stats read with two decimals, or a dash for a blank gameweek.
@@ -181,8 +192,8 @@ test.describe('player card (desktop)', () => {
     // The same date reads in the game log.
     const cardDate = await date.textContent();
     await card.getByTestId('card-tab-log').click();
-    await expectDateColumn(card);
-    await expect(card.getByTestId(`log-date-${id}`)).toHaveText(cardDate!);
+    await expectMatchColumn(card);
+    await expect(card.getByTestId(`log-match-${id}`)).toContainText(cardDate!);
     expect(await overflowingElements(page)).toEqual([]);
   });
 });
@@ -377,7 +388,6 @@ test.describe('player card (phone)', () => {
   }) => {
     const card = await openFreeAgent(page);
     await settled(card);
-    await expect(card.getByTestId('card-tags-help')).toContainText('Private labels only you');
     await card.getByTestId('card-tab-log').click();
     const scroll = card.getByTestId('card-log-scroll');
     await expect(scroll).toBeVisible();
@@ -395,7 +405,7 @@ test.describe('player card (phone)', () => {
     await expect
       .poll(async () => (await card.getByTestId('log-pinned-head').boundingBox())!.x)
       .toBeLessThanOrEqual(log.x + 1.5);
-    expect(pinned.width).toBeGreaterThan(100);
+    expect(pinned.width).toBeGreaterThan(70);
     // Whatever is at the left edge and under GW/OPP is pinned content, not a tile or header.
     const leaks = await page.evaluate(
       ({ x0, x1, top, bottom }) => {
@@ -406,7 +416,7 @@ test.describe('player card (phone)', () => {
             const id = el?.closest('[data-testid^="log-"]')?.getAttribute('data-testid') ?? '';
             if (
               /^log-(group-|head-(?!$))/.test(id) ||
-              /^log-(?!row|blank|next|pinned|date)/.test(id)
+              /^log-(?!row|blank|next|pinned|match)/.test(id)
             ) {
               out.push(`${id}@${x},${y}`);
             }
@@ -424,7 +434,7 @@ test.describe('player card (phone)', () => {
     expect(leaks).toEqual([]);
   });
 
-  test('the game log dates fit beside GW and OPP, and the gameweek cards fit their dates', async ({
+  test('the game log OPP cell fits opponent and date, and the gameweek cards fit their dates', async ({
     page,
   }) => {
     const card = await openFreeAgent(page);
@@ -443,11 +453,25 @@ test.describe('player card (phone)', () => {
       expect(t!.height).toBeLessThan(24);
     }
     await card.getByTestId('card-tab-log').click();
-    await expectDateColumn(card);
-    // The pinned columns leave most of the width to the stats beside them.
+    await expectMatchColumn(card);
+    // On a 390pt phone the pinned columns leave room for at least eight whole
+    // stat columns beside them. Scrollbars overlay on an iPhone: hide
+    // Chromium's 15px ones, which would narrow the sheet.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.addStyleTag({ content: '::-webkit-scrollbar { display: none; }' });
+    await expect
+      .poll(async () => (await card.getByTestId('card-log').boundingBox())!.width)
+      .toBeGreaterThan(350);
     const log = (await card.getByTestId('card-log').boundingBox())!;
     const pinned = (await card.getByTestId('log-pinned-head').boundingBox())!;
-    expect(pinned.x + pinned.width).toBeLessThan(log.x + log.width * 0.6);
+    expect(pinned.x + pinned.width).toBeLessThan(log.x + log.width * 0.3);
+    const right = log.x + log.width;
+    let whole = 0;
+    for (const h of await card.locator('[data-testid^="log-head-"]').all()) {
+      const b = (await h.boundingBox())!;
+      if (b.x >= pinned.x + pinned.width - 1 && b.x + b.width <= right) whole++;
+    }
+    expect(whole).toBeGreaterThanOrEqual(8);
     expect(await overflowingElements(page)).toEqual([]);
   });
 

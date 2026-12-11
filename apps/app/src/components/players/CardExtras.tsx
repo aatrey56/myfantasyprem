@@ -1,18 +1,15 @@
 import type { Schemas } from '@myfantasyprem/api-client';
 import { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 
 import { AppText } from '../AppText';
 import { Button } from '../Button';
 import { Chip } from '../Chip';
 import { ArrowLeftRight, Newspaper } from '../icons';
-import { pressFeedback, type PressState } from '../pressable';
 import { TextField } from '../TextField';
 import { useToast } from '../Toast';
-import { useSetTag, useTagByPlayer } from '@/api/tag-hooks';
 import { useBlockByPlayer, useSetTradeBlock } from '@/api/trade-block-hooks';
 import { describeError } from '@/lib/errors';
-import { TAGS } from '@/lib/tags';
 import { formatAgo } from '@/lib/time';
 import { BLOCK_POSITIONS, MAX_NOTE, wantedText } from '@/lib/trade-block';
 import { tint, useTheme } from '@/theme';
@@ -214,81 +211,6 @@ function BlockEditor({ leagueId, entry }: { leagueId: string; entry: Schemas['Tr
         }
         testID="card-block-save"
       />
-    </View>
-  );
-}
-
-/** What tags are for, under the tag picker's label. */
-export const TAG_HELP =
-  'Private labels only you can see. Tag players to remember your plans, then filter the Players list by tag.';
-
-/**
- * My tag on the player: one of the fixed set, private to me (Sleeper's
- * personal tags). Tapping the chosen tag again clears it.
- */
-export function TagPicker({ leagueId, player }: { leagueId: string; player: Player }) {
-  const { colors, spacing, radii } = useTheme();
-  const toast = useToast();
-  const current = useTagByPlayer(leagueId).get(player.id);
-  const set = useSetTag(leagueId);
-  return (
-    <View style={{ gap: spacing.xs }} testID="card-tags">
-      <AppText variant="eyebrow" muted>
-        My tag
-      </AppText>
-      <AppText variant="meta" subtle testID="card-tags-help">
-        {TAG_HELP}
-      </AppText>
-      <View role="radiogroup" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs }}>
-        {TAGS.map((t) => {
-          const selected = current?.tag === t.tag;
-          return (
-            <Pressable
-              key={t.tag}
-              role="radio"
-              accessibilityLabel={`Tag ${t.label}`}
-              accessibilityState={{ selected }}
-              aria-checked={selected}
-              onPress={() =>
-                set.mutate(
-                  { player, tag: selected ? null : t.tag },
-                  {
-                    onError: (e) =>
-                      toast({ message: describeError(e), tone: 'error', haptic: false }),
-                  },
-                )
-              }
-              hitSlop={4}
-              testID={`card-tag-${t.tag}`}
-              style={(s: PressState) => [
-                {
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 4,
-                  minHeight: 36,
-                  paddingHorizontal: spacing.sm,
-                  borderRadius: radii.pill,
-                  borderWidth: 1.5,
-                  borderColor: selected ? colors.accent : colors.border,
-                  backgroundColor: selected
-                    ? tint(colors.accent, colors.surface)
-                    : colors.surfaceControl,
-                },
-                ...pressFeedback(colors, s),
-              ]}
-            >
-              <AppText style={{ fontSize: 15, lineHeight: 18 }}>{t.emoji}</AppText>
-              <AppText
-                variant="meta"
-                weight="semibold"
-                color={selected ? colors.accentBright : colors.textMuted}
-              >
-                {t.label}
-              </AppText>
-            </Pressable>
-          );
-        })}
-      </View>
     </View>
   );
 }

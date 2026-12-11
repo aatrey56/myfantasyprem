@@ -12,6 +12,8 @@ export interface FreshnessQuery {
   /** Device time of the latest failed fetch, 0 if none. */
   errorUpdatedAt: number;
   isRefetchError: boolean;
+  /** Showing another query's data (`keepPreviousData`), not this query's own. */
+  isPlaceholderData?: boolean;
 }
 
 /** What one screen's banner should say. Times are on the device clock. */
@@ -33,6 +35,9 @@ export type Freshness =
  */
 export function computeFreshness(query: FreshnessQuery, now: number, online: boolean): Freshness {
   if (!online) return { kind: 'offline' };
+  // Placeholder data (and a disabled query) has `dataUpdatedAt` 0: nothing
+  // arrived for this query, so there is no age to judge.
+  if (query.isPlaceholderData || !(query.dataUpdatedAt > 0)) return { kind: 'fresh' };
   const meta = query.data?.meta;
   if (!meta) return { kind: 'fresh' };
   if (query.isRefetchError || query.errorUpdatedAt > query.dataUpdatedAt) {
@@ -59,6 +64,7 @@ export function computeFreshness(query: FreshnessQuery, now: number, online: boo
   if (meta.stale || late) {
     // dataAsOf converted to the device clock, for display.
     const since = valid ? query.dataUpdatedAt - ageAtServer : query.dataUpdatedAt;
+    if (!(since > 0)) return { kind: 'fresh' };
     return { kind: 'upstreamStale', since };
   }
   return { kind: 'fresh' };

@@ -44,7 +44,6 @@ import { lineupLocked, useLineup, useSetLineup } from '@/api/lineup-hooks';
 import { useTrades } from '@/api/moves-hooks';
 import { useSessionPref } from '@/auth/SessionPrefs';
 import { useLeagueProjections } from '@/api/projections';
-import { useTagByPlayer } from '@/api/tag-hooks';
 import { useBlockByPlayer } from '@/api/trade-block-hooks';
 import { RuleError } from '@/api/optimistic';
 import { usePrefetchAdjacentLineups } from '@/api/prefetch';
@@ -628,7 +627,6 @@ function Lineup({
 }) {
   const { colors, spacing, fontFamilies } = useTheme();
   const toast = useToast();
-  const myTags = useTagByPlayer(leagueId);
   const blocked = useBlockByPlayer(leagueId);
   const now = useNow(30_000);
   const gwStatus = useCurrentGameweek();
@@ -941,7 +939,6 @@ function Lineup({
                 onSwap={openSwap}
                 onInfo={onInfo}
                 expected={expectedMap}
-                myTags={myTags}
                 blocked={blocked}
               />
             )

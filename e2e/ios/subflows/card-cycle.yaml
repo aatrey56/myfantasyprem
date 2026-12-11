@@ -1,5 +1,5 @@
-# One owner reproduction: a player card from the Players list (the same card Status opens), a tag set and removed
-# (a mutation each), closed by ✕ and then by a pull down, and a tab switch
+# One owner reproduction: a player card from the Players list (the same card Status opens),
+# closed by ✕ and then by a pull down, and a tab switch
 # that must land (an invisible Modal left over takes every touch).
 appId: ${APP_ID}
 ---
@@ -16,21 +16,12 @@ appId: ${APP_ID}
     visible:
       id: 'card-name'
     timeout: 10000
-- scrollUntilVisible:
-    element:
-      id: 'card-tag-avoid'
-    direction: DOWN
-    timeout: 10000
-- tapOn:
-    id: 'card-tag-avoid'
-- tapOn:
-    id: 'card-tag-avoid'
-# Close right after the mutation: ✕.
+# Close: ✕.
 - tapOn:
     id: 'sheet-close'
 - extendedWaitUntil:
     notVisible:
-      id: 'card-tag-avoid'
+      id: 'card-name'
     timeout: 5000
 - tapOn:
     id: 'tab-team'
@@ -52,15 +43,6 @@ appId: ${APP_ID}
     visible:
       id: 'card-name'
     timeout: 10000
-- scrollUntilVisible:
-    element:
-      id: 'card-tag-avoid'
-    direction: DOWN
-    timeout: 10000
-- tapOn:
-    id: 'card-tag-avoid'
-- tapOn:
-    id: 'card-tag-avoid'
 - waitForAnimationToEnd
 - swipe:
     start: 50%, 64%
@@ -68,7 +50,7 @@ appId: ${APP_ID}
     duration: 400
 - extendedWaitUntil:
     notVisible:
-      id: 'card-tag-avoid'
+      id: 'card-name'
     timeout: 5000
 - tapOn:
     id: 'tab-team'

@@ -42,3 +42,16 @@ test('the API passes the FPL endpoints through', () => {
     assert.ok(name in api, `api lacks ${name}`);
   }
 });
+
+test('the backup service passes the local retention count and the S3 settings', () => {
+  const backup = environment('backup');
+  assert.equal(backup.BACKUP_LOCAL_KEEP, '${BACKUP_LOCAL_KEEP:-7}');
+  for (const name of [
+    'BACKUP_S3_ACCESS_KEY_ID',
+    'BACKUP_S3_BUCKET',
+    'BACKUP_S3_ENDPOINT',
+    'BACKUP_S3_SECRET_ACCESS_KEY',
+  ]) {
+    assert.match(backup[name] ?? '', /:-}$/, `${name} must default to empty (local-only backups)`);
+  }
+});

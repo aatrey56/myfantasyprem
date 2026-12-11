@@ -6,7 +6,6 @@ import { ClubCrest, PlayerPhoto, PositionBadge, positionLabel } from './Badges';
 import { Newspaper } from './icons';
 import { marksA11y, PlayerMarks } from './players/PlayerMarks';
 import { availabilityText, FixtureStrip, fixtureStatusText, statusTag, SubChip } from './PlayerRow';
-import type { TagMeta } from '@/lib/tags';
 import { pressFeedback, type PressState } from './pressable';
 import { FixtureRank } from './projections/Difficulty';
 import {
@@ -109,8 +108,6 @@ export interface LineupRowProps {
   swapTestID?: string;
   /** testID of the body when it is a button. */
   pressTestID?: string;
-  /** My personal tag on the player. */
-  myTag?: TagMeta | null;
   /** He is on my trade block. */
   onBlock?: boolean;
 }
@@ -145,7 +142,6 @@ export function LineupRow({
   testID,
   swapTestID,
   pressTestID,
-  myTag,
   onBlock,
 }: LineupRowProps) {
   const { colors, spacing, radii, fontFamilies } = useTheme();
@@ -179,7 +175,7 @@ export function LineupRow({
     expected === undefined || expected === null ? '' : `expected ${expectedText(expected)}`,
     subOut ? `auto-sub out${projected ? ', projected' : ''}` : '',
     subIn ? `auto-sub in${projected ? ', projected' : ''}` : '',
-    marksA11y(myTag, onBlock),
+    marksA11y(onBlock),
     detail ?? '',
   ]
     .filter(Boolean)
@@ -280,7 +276,7 @@ export function LineupRow({
               ) : null}
             </View>
           ) : null}
-          <PlayerMarks tag={myTag} onBlock={onBlock} />
+          <PlayerMarks onBlock={onBlock} />
           {subOut ? <SubChip kind="out" projected={projected} /> : null}
           {subIn ? <SubChip kind="in" projected={projected} /> : null}
           {detail ? (

@@ -156,7 +156,7 @@ export function MatchupScreen({ leagueId, gameweek, matchupId, onChangeGameweek 
       : schedule.isPending || startSit.isPending
         ? 'pending'
         : 'ready';
-  const freshness = useFreshness(chosen ? detail : list);
+  const freshness = useFreshness(upcoming ? preview : chosen ? detail : list);
 
   const records = useMemo(() => teamRecords(h?.standings), [h?.standings]);
   // Expected and win chance before and during the gameweek (ADR 0014).
