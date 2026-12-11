@@ -56,7 +56,7 @@ export function StandingsTable({ leagueId, rows, myTeamId }: Props) {
   );
 }
 
-function FormSquares({ form }: { form: readonly string[] }) {
+export function FormSquares({ form }: { form: readonly string[] }) {
   const { colors, radii } = useTheme();
   return (
     <View

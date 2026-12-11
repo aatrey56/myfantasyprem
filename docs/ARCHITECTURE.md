@@ -679,7 +679,8 @@ player card.
   playing is upstream's figure for a player not fully available, else
   what his news says (`statuspage.ChanceOfPlaying`).
 - **Tags** are one per player from the fixed set (open enum in the
-  contract); they are never shown to other members.
+  contract); they are never shown to other members. The app has no tag UI
+  (removed); the endpoints and table stay.
 
 ## Client data layer (apps/app)
 

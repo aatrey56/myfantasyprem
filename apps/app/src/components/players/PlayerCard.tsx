@@ -18,7 +18,7 @@ import { Sheet, useSheetClose } from '../Sheet';
 import { useSheetScrollIntoView } from '../sheet-context';
 import { Skeleton } from '../Skeleton';
 import { useToast } from '../Toast';
-import { BlockPanel, BlockToggle, newsTime, NewsLine, TagPicker } from './CardExtras';
+import { BlockPanel, BlockToggle, newsTime, NewsLine } from './CardExtras';
 import {
   chanceFromNews,
   fixtureResult,
@@ -40,12 +40,14 @@ import { useAddFreeAgent, useCreateClaim } from '@/api/moves-hooks';
 import { useToggleWatch, useWatchedIds } from '@/api/watchlist-hooks';
 import { useLayout } from '@/hooks/useLayout';
 import {
-  CAREER_COLUMNS,
   careerCell,
+  careerColumns,
   careerRows,
   careerTotals,
+  currentSeasonRow,
   DASH,
   type CareerColumn,
+  type CareerSeason,
   type PastSeason,
 } from '@/lib/career';
 import { describeError, moveErrorText } from '@/lib/errors';
@@ -58,6 +60,7 @@ import {
   MISSING,
   detailSections,
   eventChips,
+  logOpponent,
   opponentLabel,
   type EventChip,
   type StatCell,
@@ -283,7 +286,6 @@ export function PlayerCard({ leagueId, playerId, startWithDrop, onDone, onClose 
             />
             <NewsLine player={data.player} />
             <BlockPanel leagueId={leagueId} player={data.player} mine={action === 'mine'} />
-            {myTeamId ? <TagPicker leagueId={leagueId} player={data.player} /> : null}
             <SegmentedControl
               accessibilityLabel="Player sections"
               value={tab}
@@ -335,14 +337,27 @@ function ownershipText(d: Detail): string {
 }
 
 /** Tiny tracked capitals: stat labels and section eyebrows. */
-function Caps({ children, color }: { children: string; color?: string }) {
+function Caps({
+  children,
+  color,
+  compact,
+}: {
+  children: string;
+  color?: string;
+  /** Smaller and tighter, for the narrow game log and career columns. */
+  compact?: boolean;
+}) {
   return (
     <AppText
       variant="eyebrow"
       color={color}
       muted={!color}
       numberOfLines={1}
-      style={{ fontSize: 11, lineHeight: 14, letterSpacing: 0.8 }}
+      style={
+        compact
+          ? { fontSize: 10, lineHeight: 13, letterSpacing: 0.4 }
+          : { fontSize: 11, lineHeight: 14, letterSpacing: 0.8 }
+      }
     >
       {children}
     </AppText>
@@ -780,8 +795,12 @@ function Summary({
         <SeasonStats d={d} />
       </View>
       <View style={{ gap: spacing.sm }}>
-        <Caps>Previous seasons</Caps>
-        <CareerTable seasons={d.previousSeasons ?? []} />
+        <Caps>Seasons</Caps>
+        <CareerTable
+          seasons={d.previousSeasons ?? []}
+          current={currentSeasonRow(d)}
+          position={d.player.position}
+        />
       </View>
     </View>
   );
@@ -988,7 +1007,7 @@ export function firstKickoff(fixtures: readonly { kickoffAt?: string | null }[])
   return times.length ? Math.min(...times) : null;
 }
 
-/** A fixture's date in the game log's DATE column (`27 Oct`), a dash with no time yet. */
+/** A fixture's date under its opponent in the game log (`27 Oct`), a dash with no time yet. */
 const logDate = (f: { kickoffAt?: string | null }) =>
   f.kickoffAt ? formatShortDate(Date.parse(f.kickoffAt)) : MISSING;
 
@@ -1221,14 +1240,14 @@ function StatValue({ cell, align = 'right' }: { cell: StatCell; align?: 'right' 
   );
 }
 
-const GW_W = 40;
-const OPP_W = 56;
-const DATE_W = 48;
+// Sized so a 390pt phone shows the pinned block and eight stat columns.
+const GW_W = 26;
+const MATCH_W = 42;
 const TILE_H = 28;
-const TILE_GAP = 4;
-const GROUP_GAP = 12;
+const TILE_GAP = 2;
+const GROUP_GAP = 6;
 /** Decimals and four-letter labels get a wider tile. */
-const tileWidth = (c: HeatColumn) => (c.format || c.label.length > 3 ? 46 : 38);
+const tileWidth = (c: HeatColumn) => (c.format || c.label.length > 3 ? 35 : 31);
 const groupWidth = (g: HeatGroup) =>
   g.columns.reduce((w, c) => w + tileWidth(c), 0) + TILE_GAP * (g.columns.length - 1);
 
@@ -1239,32 +1258,52 @@ function dateA11y(fixtures: readonly { kickoffAt?: string | null }[]): string {
 }
 
 /**
- * The DATE column of one row: a centred line per fixture, level with that
- * fixture's opponent (two lines in a double gameweek); nothing in a blank one.
+ * The pinned OPP cell of one row: per fixture the opponent (`@FUL`, `vBHA`)
+ * over its date (`24 Aug`), small; two in a double gameweek. Played
+ * opponents are coloured by result; `Blank` in a blank gameweek.
  */
-function DateCell({
+function MatchCell({
   fixtures,
+  color,
   muted,
+  blank,
   testID,
 }: {
-  fixtures: readonly { fixtureId: string; kickoffAt?: string | null }[];
+  fixtures: readonly FutureFixture[];
+  color?: (f: FutureFixture) => string;
   muted?: boolean;
+  blank?: boolean;
   testID: string;
 }) {
+  const { colors } = useTheme();
   return (
-    <View testID={testID} style={{ width: DATE_W, alignItems: 'center' }}>
-      {fixtures.map((f) => (
-        <AppText
-          key={f.fixtureId}
-          variant="meta"
-          numeric
-          numberOfLines={1}
-          muted={muted}
-          subtle={!muted && !f.kickoffAt}
-        >
-          {logDate(f)}
+    <View testID={testID} style={{ width: MATCH_W, gap: 2 }}>
+      {blank ? (
+        <AppText weight="semibold" subtle style={{ fontSize: 11, lineHeight: 14 }}>
+          Blank
         </AppText>
-      ))}
+      ) : (
+        fixtures.map((f) => (
+          <View key={f.fixtureId}>
+            <AppText
+              weight={muted ? 'semibold' : 'bold'}
+              numberOfLines={1}
+              color={muted ? colors.textMuted : color?.(f)}
+              style={{ fontSize: 12, lineHeight: 15 }}
+            >
+              {logOpponent(f)}
+            </AppText>
+            <AppText
+              numeric
+              numberOfLines={1}
+              color={colors.textSubtle}
+              style={{ fontSize: 10, lineHeight: 12 }}
+            >
+              {logDate(f)}
+            </AppText>
+          </View>
+        ))
+      )}
     </View>
   );
 }
@@ -1300,7 +1339,7 @@ function HeatTile({
         weight="semibold"
         numberOfLines={1}
         color={quality === 'neutral' && Number(text) === 0 ? colors.textMuted : fg}
-        style={{ fontSize: 12, lineHeight: 16 }}
+        style={{ fontSize: 11, lineHeight: 14 }}
       >
         {text}
       </AppText>
@@ -1324,8 +1363,10 @@ const SCROLL_DELAY_MS = 60;
 /**
  * The game log as a heat map: one row per gameweek, oldest first, then the
  * next few still to play (dashes on dark tiles); blank gameweeks greyed.
- * GW, opponent and match date (`27 Oct`, in the device's time zone) stay
- * pinned on the left while the stat groups scroll sideways. Rows start collapsed; a tap on a played row opens every stat
+ * GW and one cell of opponent over match date (`@FUL` / `27 Oct`, in the
+ * device's time zone) stay pinned on the left while the stat columns
+ * scroll sideways, compact enough for eight on a phone (heatGroups has the
+ * order per position). Rows start collapsed; a tap on a played row opens every stat
  * (and what scored for the position) beneath it, one row at a time. With
  * a `focus`, the sheet scrolls to that gameweek's row and the row is
  * highlighted for a moment.
@@ -1397,41 +1438,43 @@ export function GameLog({ d, focus }: { d: GameLogData; focus?: LogFocus }) {
           <View style={{ flexDirection: 'row' }} aria-hidden>
             <Animated.View
               testID="log-pinned-head"
-              style={[
-                pinned,
-                { width: GW_W + OPP_W + DATE_W + pad + GROUP_GAP, alignSelf: 'stretch' },
-              ]}
+              style={[pinned, { width: GW_W + MATCH_W + pad + GROUP_GAP, alignSelf: 'stretch' }]}
             />
-            {groups.map((g) => (
-              <View
-                key={g.id}
-                testID={`log-group-${g.id}`}
-                style={{
-                  width: groupWidth(g),
-                  marginLeft: GROUP_GAP,
-                  alignItems: 'center',
-                  paddingBottom: 2,
-                  borderBottomWidth: 1,
-                  borderBottomColor: colors.border,
-                }}
-              >
-                {/* Tracked capitals end in a letter space: pad the start to match, so the label centres. */}
-                <View style={{ paddingLeft: 0.8 }}>
-                  <Caps color={colors.text}>{g.label}</Caps>
+            {groups.map((g) =>
+              g.label ? (
+                <View
+                  key={g.id}
+                  testID={`log-group-${g.id}`}
+                  style={{
+                    width: groupWidth(g),
+                    marginLeft: GROUP_GAP,
+                    alignItems: 'center',
+                    paddingBottom: 2,
+                    borderBottomWidth: 1,
+                    borderBottomColor: colors.border,
+                  }}
+                >
+                  {/* Tracked capitals end in a letter space: pad the start to match, so the label centres. */}
+                  <View style={{ paddingLeft: 0.4 }}>
+                    <Caps color={colors.text} compact>
+                      {g.label}
+                    </Caps>
+                  </View>
                 </View>
-              </View>
-            ))}
+              ) : (
+                <View key={g.id} style={{ width: groupWidth(g), marginLeft: GROUP_GAP }} />
+              ),
+            )}
           </View>
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
             <Animated.View style={pinned}>
-              <HeadCell label="GW" width={GW_W} />
-              <HeadCell label="OPP" title="Opponent" width={OPP_W} />
+              <HeadCell label="GW" title="Gameweek" width={GW_W} compact />
               <HeadCell
-                label="Date"
-                title="Match date"
-                width={DATE_W}
-                center
-                testID="log-date-head"
+                label="OPP"
+                title="Opponent and match date"
+                width={MATCH_W}
+                compact
+                testID="log-match-head"
               />
             </Animated.View>
             {groups.map((g) => (
@@ -1446,6 +1489,7 @@ export function GameLog({ d, focus }: { d: GameLogData; focus?: LogFocus }) {
                     title={c.title}
                     width={tileWidth(c)}
                     center
+                    compact
                     testID={`log-head-${c.key}`}
                   />
                 ))}
@@ -1512,12 +1556,14 @@ function HeadCell({
   title,
   width,
   center,
+  compact,
   testID,
 }: {
   label: string;
   title?: string;
   width: number;
   center?: boolean;
+  compact?: boolean;
   testID?: string;
 }) {
   return (
@@ -1528,7 +1574,7 @@ function HeadCell({
       {...(title ? ({ title } as object) : null)}
       style={{ width, alignItems: center ? 'center' : 'flex-start' }}
     >
-      <Caps>{label}</Caps>
+      <Caps compact={compact}>{label}</Caps>
     </View>
   );
 }
@@ -1580,30 +1626,15 @@ function PlayedRow({
         <Animated.View
           style={[pinned, { alignSelf: 'stretch' }, highlight ? { backgroundColor: lit } : null]}
         >
-          <View
-            style={{ width: GW_W, flexDirection: 'row', alignItems: 'center', gap: spacing.xxs }}
-          >
-            <AppText variant="meta" weight="semibold" numeric>
+          <View style={{ width: GW_W, alignItems: 'flex-start' }}>
+            <AppText weight="semibold" numeric style={{ fontSize: 12, lineHeight: 15 }}>
               {String(g.gameweek)}
             </AppText>
             <View style={{ transform: [{ rotate: open ? '180deg' : '0deg' }] }}>
-              <ChevronDown size={12} color={colors.textMuted} aria-hidden />
+              <ChevronDown size={10} color={colors.textMuted} aria-hidden />
             </View>
           </View>
-          <View style={{ width: OPP_W }}>
-            {g.fixtures.map((f) => (
-              <AppText
-                key={f.fixtureId}
-                variant="meta"
-                weight="bold"
-                numberOfLines={1}
-                color={toneOf(f)}
-              >
-                {fixtureLabel(f)}
-              </AppText>
-            ))}
-          </View>
-          <DateCell fixtures={g.fixtures} testID={`log-date-${g.gameweek}`} />
+          <MatchCell fixtures={g.fixtures} color={toneOf} testID={`log-match-${g.gameweek}`} />
         </Animated.View>
         {groups.map((gr) => (
           <View key={gr.id} style={{ flexDirection: 'row', gap: TILE_GAP, marginLeft: GROUP_GAP }}>
@@ -1723,24 +1754,15 @@ function UnplayedRow({
         style={[pinned, { alignSelf: 'stretch' }, highlight ? { backgroundColor: lit } : null]}
       >
         <View style={{ width: GW_W }}>
-          <AppText variant="meta" numeric color={blank ? colors.textSubtle : colors.textMuted}>
+          <AppText
+            numeric
+            color={blank ? colors.textSubtle : colors.textMuted}
+            style={{ fontSize: 12, lineHeight: 15 }}
+          >
             {String(row.gameweek)}
           </AppText>
         </View>
-        <View style={{ width: OPP_W }}>
-          {blank ? (
-            <AppText variant="meta" weight="semibold" subtle>
-              Blank
-            </AppText>
-          ) : (
-            fixtures.map((f) => (
-              <AppText key={f.fixtureId} variant="meta" weight="semibold" muted numberOfLines={1}>
-                {fixtureLabel(f)}
-              </AppText>
-            ))
-          )}
-        </View>
-        <DateCell fixtures={fixtures} muted testID={`log-date-${row.gameweek}`} />
+        <MatchCell fixtures={fixtures} muted blank={blank} testID={`log-match-${row.gameweek}`} />
       </Animated.View>
       {groups.map((gr) => (
         <View key={gr.id} style={{ flexDirection: 'row', gap: TILE_GAP, marginLeft: GROUP_GAP }}>
@@ -1876,28 +1898,39 @@ export function SeasonStats({
   );
 }
 
-const SEASON_W = 64;
-const CAREER_W = 44;
+const SEASON_W = 56;
+/** Like the game log's tiles: wider for decimals and three-letter labels. */
+const careerWidth = (c: CareerColumn) => (c.decimals > 0 || c.label.length > 2 ? 40 : 32);
 
 /**
- * Previous Premier League seasons (FPL history_past), newest first, then
+ * Seasons in the Premier League: this season so far on top (marked in
+ * progress), then the finished ones (FPL history_past), newest first, then
  * the career row. Like the game log, the season column stays pinned while
  * the stats scroll sideways. "—" is a stat FPL did not track that season;
  * the career row adds only the seasons that tracked it (lib/career.ts).
  */
-export function CareerTable({ seasons }: { seasons: readonly PastSeason[] }) {
+export function CareerTable({
+  seasons,
+  current = null,
+  position = 'MID',
+}: {
+  seasons: readonly PastSeason[];
+  current?: CareerSeason | null;
+  position?: string;
+}) {
   const { colors, spacing, radii } = useTheme();
   const [scrollX] = useState(() => new Animated.Value(0));
   const nested = useNestedScroll();
-  if (seasons.length === 0) {
+  const rows = careerRows(seasons, current);
+  if (rows.length === 0) {
     return (
       <AppText muted testID="career-empty">
-        No previous Premier League seasons.
+        No Premier League seasons yet.
       </AppText>
     );
   }
-  const rows = careerRows(seasons);
-  const totals = careerTotals(seasons);
+  const columns = careerColumns(position);
+  const totals = careerTotals(rows);
   const pad = spacing.sm;
   const pinned = pinnedStyle(colors.surface, colors.border, pad, scrollX);
   const onScroll = Animated.event([{ nativeEvent: { contentOffset: { x: scrollX } } }], {
@@ -1907,7 +1940,7 @@ export function CareerTable({ seasons }: { seasons: readonly PastSeason[] }) {
     testID: string,
     label: string,
     value: (c: CareerColumn) => string,
-    opts: { head?: boolean; total?: boolean } = {},
+    opts: { head?: boolean; total?: boolean; current?: boolean } = {},
   ) => (
     <View
       key={testID}
@@ -1917,45 +1950,64 @@ export function CareerTable({ seasons }: { seasons: readonly PastSeason[] }) {
       accessibilityLabel={
         opts.head
           ? undefined
-          : `${label}: ${CAREER_COLUMNS.map((c) => `${c.title} ${value(c)}`).join(', ')}`
+          : `${label}${opts.current ? ' (in progress)' : ''}: ${columns.map((c) => `${c.title} ${value(c)}`).join(', ')}`
       }
       style={{
         flexDirection: 'row',
         alignItems: 'center',
         paddingVertical: spacing.xs,
         ...(opts.total ? { borderTopWidth: 1, borderTopColor: colors.border } : null),
+        ...(opts.current ? { borderBottomWidth: 1, borderBottomColor: colors.border } : null),
       }}
     >
       <Animated.View style={[pinned, { alignSelf: 'stretch' }]}>
         <View style={{ width: SEASON_W }}>
           {opts.head ? (
-            <Caps>Season</Caps>
+            <Caps compact>Season</Caps>
           ) : (
-            <AppText variant="meta" weight="semibold" numeric>
-              {label}
-            </AppText>
+            <>
+              <AppText
+                weight="semibold"
+                numeric
+                color={opts.current ? colors.accent : undefined}
+                style={{ fontSize: 12, lineHeight: 15 }}
+              >
+                {label}
+              </AppText>
+              {opts.current ? (
+                <AppText
+                  color={colors.accent}
+                  testID="career-current-badge"
+                  style={{ fontSize: 10, lineHeight: 12 }}
+                >
+                  In progress
+                </AppText>
+              ) : null}
+            </>
           )}
         </View>
       </Animated.View>
       <View style={{ flexDirection: 'row', gap: TILE_GAP, marginLeft: GROUP_GAP }}>
-        {CAREER_COLUMNS.map((c) =>
+        {columns.map((c) =>
           opts.head ? (
             <HeadCell
               key={c.key}
               label={c.label}
               title={c.title}
-              width={CAREER_W}
+              width={careerWidth(c)}
               center
+              compact
               testID={`career-head-${c.key}`}
             />
           ) : (
-            <View key={c.key} style={{ width: CAREER_W, alignItems: 'center' }}>
+            <View key={c.key} style={{ width: careerWidth(c), alignItems: 'center' }}>
               <AppText
-                variant="meta"
                 numeric
+                numberOfLines={1}
                 muted={value(c) === DASH}
                 weight={opts.total || c.key === 'points' ? 'semibold' : undefined}
                 testID={`${testID}-${c.key}`}
+                style={{ fontSize: 11, lineHeight: 14 }}
               >
                 {value(c)}
               </AppText>
@@ -1988,7 +2040,9 @@ export function CareerTable({ seasons }: { seasons: readonly PastSeason[] }) {
           <View>
             {line('career-head', '', () => '', { head: true })}
             {rows.map((s) =>
-              line(`career-row-${s.season}`, s.season, (c) => careerCell(s[c.key], c)),
+              line(`career-row-${s.season}`, s.season, (c) => careerCell(s[c.key], c), {
+                current: s.current,
+              }),
             )}
             {line('career-row-total', 'Career', (c) => careerCell(totals[c.key], c), {
               total: true,
@@ -1997,7 +2051,10 @@ export function CareerTable({ seasons }: { seasons: readonly PastSeason[] }) {
         </Animated.ScrollView>
       </View>
       <AppText variant="meta" subtle testID="career-note">
-        A: FPL assists, which FPL awards more often than Opta. —: not tracked that season.
+        A: FPL assists (FPL also credits e.g. winning a penalty or a deflected shot, so more than
+        Opta). ST: starts, recorded by FPL from 2022/23.
+        {position === 'GKP' ? '' : ' DC: matches with full defensive-contribution points.'} —: not
+        recorded that season.
       </AppText>
     </View>
   );

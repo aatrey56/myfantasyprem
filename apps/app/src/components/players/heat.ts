@@ -37,67 +37,73 @@ const c = (key: HeatKey, label: string, title: string, format?: HeatColumn['form
   format,
 });
 
-/** Column groups, left to right. Keeping (saves, pens saved) only for goalkeepers. */
+const POINTS = c('points', 'PTS', 'Points');
+const MP = c('minutes', 'MP', 'Minutes played');
+const GS = c('goalsScored', 'GS', 'Goals scored');
+const A = c('assists', 'A', 'Assists');
+const CS = c('cleanSheets', 'CS', 'Clean sheet');
+const DC = c('defensiveContributionPoints', 'DC', 'Defensive contribution points');
+const BON = c('bonus', 'BON', 'Bonus');
+const SV = c('saves', 'SV', 'Saves');
+const PS = c('penaltiesSaved', 'PS', 'Penalties saved');
+const GC = c('goalsConceded', 'GC', 'Goals conceded');
+const XGC = c('expectedGoalsConceded', 'xGC', 'Expected goals conceded', 'dec2');
+const CBIT = c('cbit', 'CBIT', 'Clearances, blocks, interceptions, tackles');
+const REC = c('recoveries', 'REC', 'Recoveries');
+const TKL = c('tackles', 'TKL', 'Tackles');
+
+const ATTACK: HeatGroup = {
+  id: 'attack',
+  label: 'Attack',
+  columns: [
+    c('expectedGoals', 'xG', 'Expected goals', 'dec2'),
+    c('expectedAssists', 'xA', 'Expected assists', 'dec2'),
+    c('expectedGoalInvolvements', 'xGI', 'Expected goal involvements', 'dec2'),
+  ],
+};
+const CARDS: HeatGroup = {
+  id: 'discipline',
+  label: 'Cards',
+  columns: [c('yellowCards', 'YC', 'Yellow cards'), c('redCards', 'RC', 'Red cards')],
+};
+const ICT: HeatGroup = {
+  id: 'ict',
+  label: 'ICT',
+  columns: [
+    c('influence', 'I', 'Influence', 'dec1'),
+    c('creativity', 'C', 'Creativity', 'dec1'),
+    c('threat', 'T', 'Threat', 'dec1'),
+    c('ictIndex', 'ICT', 'ICT index', 'dec1'),
+    c('bps', 'BPS', 'Bonus points system'),
+  ],
+};
+
+/**
+ * Column groups, left to right; a group with no label has no header over
+ * it. Outfield players lead with what scores (points, minutes, goals,
+ * assists, clean sheet, DC, bonus), then attack, defence, cards and ICT.
+ * Goalkeepers lead with points, minutes, saves, bonus and pens saved, then
+ * cards, goals and assists, attack, defence (clean sheet and DC there) and
+ * ICT. No keeping group for outfield players.
+ */
 export function heatGroups(position: string): HeatGroup[] {
-  const groups: (HeatGroup | null)[] = [
-    {
-      id: 'fantasy',
-      label: 'Fantasy',
-      columns: [
-        c('points', 'PTS', 'Points'),
-        c('minutes', 'MIN', 'Minutes played'),
-        c('bonus', 'BON', 'Bonus'),
-        c('bps', 'BPS', 'Bonus points system'),
-      ],
-    },
-    {
-      id: 'attack',
-      label: 'Attack',
-      columns: [
-        c('goalsScored', 'G', 'Goals'),
-        c('assists', 'A', 'Assists'),
-        c('expectedGoals', 'xG', 'Expected goals', 'dec2'),
-        c('expectedAssists', 'xA', 'Expected assists', 'dec2'),
-        c('expectedGoalInvolvements', 'xGI', 'Expected goal involvements', 'dec2'),
-      ],
-    },
-    {
-      id: 'defence',
-      label: 'Defence',
-      columns: [
-        c('cleanSheets', 'CS', 'Clean sheet'),
-        c('goalsConceded', 'GC', 'Goals conceded'),
-        c('expectedGoalsConceded', 'xGC', 'Expected goals conceded', 'dec2'),
-        c('defensiveContributionPoints', 'DC', 'Defensive contribution points'),
-        c('cbit', 'CBIT', 'Clearances, blocks, interceptions, tackles'),
-        c('recoveries', 'REC', 'Recoveries'),
-        c('tackles', 'TKL', 'Tackles'),
-      ],
-    },
-    position === 'GKP'
-      ? {
-          id: 'keeping',
-          label: 'Keeping',
-          columns: [c('saves', 'SV', 'Saves'), c('penaltiesSaved', 'PS', 'Penalties saved')],
-        }
-      : null,
-    {
-      id: 'discipline',
-      label: 'Cards',
-      columns: [c('yellowCards', 'YC', 'Yellow cards'), c('redCards', 'RC', 'Red cards')],
-    },
-    {
-      id: 'ict',
-      label: 'ICT',
-      columns: [
-        c('influence', 'I', 'Influence', 'dec1'),
-        c('creativity', 'C', 'Creativity', 'dec1'),
-        c('threat', 'T', 'Threat', 'dec1'),
-        c('ictIndex', 'ICT', 'ICT index', 'dec1'),
-      ],
-    },
+  if (position === 'GKP') {
+    return [
+      { id: 'main', label: '', columns: [POINTS, MP, SV, BON, PS] },
+      CARDS,
+      { id: 'returns', label: '', columns: [GS, A] },
+      ATTACK,
+      { id: 'defence', label: 'Defence', columns: [CS, GC, XGC, DC, CBIT, REC, TKL] },
+      ICT,
+    ];
+  }
+  return [
+    { id: 'main', label: '', columns: [POINTS, MP, GS, A, CS, DC, BON] },
+    ATTACK,
+    { id: 'defence', label: 'Defence', columns: [GC, XGC, CBIT, REC, TKL] },
+    CARDS,
+    ICT,
   ];
-  return groups.filter((g): g is HeatGroup => g !== null);
 }
 
 /** Where a clean sheet and goals conceded score (as `eventChips` in lib/gamelog). */

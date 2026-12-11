@@ -76,7 +76,7 @@ for (const vp of VIEWPORTS) {
         page.locator('[data-testid="h2h-starters"]:visible:not([inert] *)'),
       ).toBeVisible();
       // Another matchup from the gameweek list, without the league average:
-      // the header carousel moves to it in place.
+      // the header switches to it in place, with a way back to mine.
       await page
         .locator('[data-testid^="matchup-row-"]:visible:not([inert] *)')
         .filter({ hasNotText: 'League average' })
@@ -84,8 +84,8 @@ for (const vp of VIEWPORTS) {
         .click();
       await expect(page).toHaveURL(/\/matchup$/);
       await expect(
-        page.locator('[data-testid="carousel-dot-0"]:visible:not([inert] *)'),
-      ).not.toHaveAttribute('aria-current', 'true');
+        page.locator('[data-testid="back-to-my-matchup"]:visible:not([inert] *)'),
+      ).toBeVisible();
       await expect(
         page.locator('[data-testid="score-left-points"]:visible:not([inert] *)'),
       ).toHaveText(/^\d+$/);

@@ -2,9 +2,10 @@ import { expect, test, type Page } from './fixtures';
 
 import { LEAGUE, signIn } from './helpers';
 
-// Match tab header: names left-aligned and whole, the season strip with
-// average points against, the points-share bar, and the GW badge as a
-// gameweek picker (past scores, future previews with fixtures).
+// Match tab header: names left-aligned and whole, the points-share bar,
+// the comparison under it (start/sit, average points for and against), and
+// the GW badge as a gameweek picker (past scores, future previews with
+// fixtures).
 
 test.beforeEach(async ({ page }) => signIn(page));
 
@@ -32,15 +33,16 @@ for (const [name, viewport] of [
   test.describe(name, () => {
     test.use({ viewport });
 
-    test('header: whole names, avg pts against, points-share bar', async ({ page }) => {
+    test('header: whole names, points-share bar, the comparison under it', async ({ page }) => {
       await page.goto(`${LEAGUE}/matchup`);
       const header = page.getByTestId('score-header');
       await expect(header).toBeVisible();
       await namesWhole(page);
-      await expect(header.getByTestId('season-start-sit')).toBeVisible();
-      await expect(header.getByTestId('season-avg')).toBeVisible();
-      await expect(header.getByTestId('season-avg-against')).toContainText(/Avg pts against|\d/);
       await expect(header.getByTestId('points-split')).toBeVisible();
+      const comparison = page.getByTestId('h2h-comparison');
+      await expect(comparison.getByTestId('compare-row-startSit')).toContainText(/Start\/sit/i);
+      await expect(comparison.getByTestId('compare-avg-left')).toHaveText(/^\d+\.\d$/);
+      await expect(comparison.getByTestId('compare-row-against')).toContainText(/Avg pts against/i);
     });
 
     test('pick GW 3 shows its scores; a future GW shows a preview', async ({ page }) => {
@@ -54,10 +56,16 @@ for (const [name, viewport] of [
       await pick(page, 20);
       await expect(page.getByTestId('matchup-preview')).toBeVisible();
       await expect(page.getByTestId('preview-fixture').first()).toBeVisible();
+      await expect(page.getByTestId('stale-banner')).toHaveCount(0);
+      await expect(page.locator('body')).not.toContainText('1969');
       await expect(page.getByTestId('score-header').getByTestId('score-left-points')).toHaveText(
         '–',
       );
       await expect(page.getByTestId('score-header').getByTestId('points-split')).toHaveCount(0);
+      // The season comparison still shows before a ball is kicked.
+      await expect(page.getByTestId('h2h-comparison').getByTestId('compare-rank-left')).toHaveText(
+        /^#\d+$/,
+      );
       await namesWhole(page);
     });
   });

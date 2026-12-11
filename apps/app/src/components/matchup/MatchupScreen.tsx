@@ -1,25 +1,26 @@
-import { QueryClientContext } from '@tanstack/react-query';
-import { useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import type { Schemas } from '@myfantasyprem/api-client';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { Pressable, ScrollView, View } from 'react-native';
 
+import { AppText } from '../AppText';
 import { Card } from '../Card';
 import { EmptyState } from '../EmptyState';
-import { Calendar, Swords } from '../icons';
+import { Calendar, ChevronLeft, Swords } from '../icons';
+import { pressFeedback, type PressState } from '../pressable';
 import { QueryStatus } from '../QueryStatus';
 import { Screen } from '../Screen';
 import { SectionHeader } from '../SectionHeader';
 import { Skeleton, SkeletonRows } from '../Skeleton';
 import { MatchupProjection } from '../projections/MatchupProjection';
-import { oddsById } from '../projections/WinChance';
 import { GameweekSwitcher } from '../team/GameweekSwitcher';
-import { MatchupCarousel } from './MatchupCarousel';
-import { MatchupDetailView } from './MatchupDetailView';
 import { GameweekPicker } from './GameweekPicker';
+import { H2HComparison } from './H2HComparison';
+import { MatchupDetailView } from './MatchupDetailView';
 import { MatchupList } from './MatchupList';
 import { MatchupPreviewView } from './MatchupPreviewView';
+import { ScoreHeader } from './ScoreHeader';
 import { useFreshness } from '@/api/freshness';
 import {
-  matchupQuery,
   useLeagueContext,
   useMatchup,
   useMatchupPreview,
@@ -30,8 +31,16 @@ import { usePrefetchAdjacentGameweeks } from '@/api/prefetch';
 import { useLeagueProjections, useStartSit } from '@/api/projections';
 import { useLayout } from '@/hooks/useLayout';
 import { useScrollToTop } from '@/hooks/useScrollToTop';
-import { leagueGameweek, matchupUpcoming, teamRecords } from '@/lib/matchup';
-import { carouselOrder, neighbourPages, pageOf, seasonLines } from '@/lib/matchup-carousel';
+import {
+  findMyMatchup,
+  leagueGameweek,
+  matchupUpcoming,
+  orient,
+  teamRecords,
+  type TeamRecord,
+} from '@/lib/matchup';
+import { matchupOrder } from '@/lib/matchup-labels';
+import { teamSeasons, type TeamSeason } from '@/lib/matchup-compare';
 import { useTheme } from '@/theme';
 
 interface Props {
@@ -45,12 +54,14 @@ interface Props {
 }
 
 /**
- * The Matchup tab, Sleeper's layout: no page title, my matchup (or the one
- * asked for) as the hero right under the league tabs, then the starters
- * head to head with the `‹ GW 7 ›` stepper on the right of their heading,
- * and every matchup in the gameweek. Upcoming gameweeks show the pairings
- * from the schedule. Polls while scores are live, only while this screen
- * has focus (the query hooks).
+ * The Matchup tab: no page title; my matchup (or the one picked from the
+ * list) right under the league tabs as the score header with the gameweek
+ * picker, then the two teams compared side by side (H2HComparison); then
+ * the starters head to head with the `‹ GW 7 ›` stepper on the right of
+ * their heading, and every matchup in the gameweek as compact cards that
+ * pick the one on top. Upcoming gameweeks show the pairings from the
+ * schedule. Polls while scores are live, only while this screen has focus
+ * (the query hooks).
  */
 export function MatchupScreen({ leagueId, gameweek, matchupId, onChangeGameweek }: Props) {
   const { spacing } = useTheme();
@@ -69,19 +80,19 @@ export function MatchupScreen({ leagueId, gameweek, matchupId, onChangeGameweek 
   const myTeamId = h?.viewer.team?.id;
 
   const list = useMatchups(leagueId, inSeason && !upcoming ? gw : undefined);
-  const schedule = useSchedule(leagueId, inSeason && upcoming);
+  // Upcoming pairings, and every gameweek's for the meetings this season.
+  const schedule = useSchedule(leagueId, inSeason);
   const summaries = list.data?.data;
-  // The header carousel: every matchup, mine first. A swipe (or a card in
-  // the list) picks one for this gameweek; another gameweek opens on mine.
+  // Every matchup, mine first. A card in the list picks one for this
+  // gameweek; another gameweek opens on mine.
   const order = useMemo(
-    () => (summaries ? carouselOrder(summaries, myTeamId) : []),
+    () => (summaries ? matchupOrder(summaries, myTeamId) : []),
     [summaries, myTeamId],
   );
   const [picked, setPicked] = useState<{ gw: number; id: string } | null>(null);
   const pickedId =
     picked && picked.gw === gw && order.some((m) => m.id === picked.id) ? picked.id : undefined;
   const chosen = pickedId ?? matchupId ?? order[0]?.id;
-  const page = pageOf(order, chosen);
   // Right after a gameweek step the list still shows the last gameweek's
   // matchups (kept while the new ones load): wait for it, rather than ask
   // for an old matchup id in the new gameweek. The last matchup stays up.
@@ -97,21 +108,13 @@ export function MatchupScreen({ leagueId, gameweek, matchupId, onChangeGameweek 
   const otherMatchup =
     detail.isPlaceholderData && detail.data?.data.gameweek === gw && detail.data.data.id !== chosen;
   usePrefetchAdjacentGameweeks(leagueId, inSeason ? gw : undefined);
-  // The matchups either side of the page, so a swipe shows them at once.
-  const queryClient = useContext(QueryClientContext);
-  const settledGw = listSettled && !list.isPlaceholderData ? gw : undefined;
-  useEffect(() => {
-    if (settledGw === undefined || !queryClient) return;
-    for (const p of neighbourPages(order.length, page))
-      void queryClient.prefetchQuery(matchupQuery(leagueId, settledGw, order[p].id));
-  }, [queryClient, leagueId, settledGw, order, page]);
-  // A future gameweek: the schedule's pairings in the carousel, and the
-  // open one's squads and fixtures (no scores).
+  // A future gameweek: the schedule's pairings on top, and the open one's
+  // squads and fixtures (no scores).
   const week = upcoming ? schedule.data?.data.find((w) => w.gameweek === gw) : undefined;
   const upOrder = useMemo(
     () =>
       week
-        ? carouselOrder(
+        ? matchupOrder(
             week.matchups.map((m) => ({ ...m, state: 'upcoming' as const })),
             myTeamId,
           )
@@ -142,18 +145,24 @@ export function MatchupScreen({ leagueId, gameweek, matchupId, onChangeGameweek 
     if (toTop) scrollToTop(activeReady && active.data?.data.id === id);
   };
   const startSit = useStartSit(leagueId, inSeason);
-  const lines = useMemo(
-    () => seasonLines(h?.standings, startSit.data?.data),
+  const seasons = useMemo(
+    () => teamSeasons(h?.standings, startSit.data?.data),
     [h?.standings, startSit.data?.data],
   );
-  const freshness = useFreshness(chosen ? detail : list);
+  // The meetings need both the schedule and the score history.
+  const meetingsStatus: 'ready' | 'pending' | 'error' =
+    schedule.isError || startSit.isError
+      ? 'error'
+      : schedule.isPending || startSit.isPending
+        ? 'pending'
+        : 'ready';
+  const freshness = useFreshness(upcoming ? preview : chosen ? detail : list);
 
   const records = useMemo(() => teamRecords(h?.standings), [h?.standings]);
   // Expected and win chance before and during the gameweek (ADR 0014).
   const past = gw !== undefined && current !== undefined && gw < current;
   const projections = useLeagueProjections(leagueId, inSeason && !past ? gw : undefined);
   const projected = projections.data?.data;
-  const odds = useMemo(() => oddsById(projected), [projected]);
   const wide = width >= 1240;
 
   const stepper =
@@ -209,20 +218,22 @@ export function MatchupScreen({ leagueId, gameweek, matchupId, onChangeGameweek 
               </>
             );
           }
-          const upPage = pageOf(upOrder, upChosen);
-          const carousel = (
-            <MatchupCarousel
+          const pairing = upOrder.find((m) => m.id === upChosen);
+          const mine = findMyMatchup(upOrder, myTeamId);
+          const hero = pairing ? (
+            <MatchHero
               leagueId={leagueId}
-              order={upOrder as never}
-              page={upPage}
-              onPageChange={(p) => upOrder[p] && select(upOrder[p].id)}
+              matchup={pairing}
               myTeamId={myTeamId}
               records={records}
-              seasonLines={lines}
+              seasons={seasons}
+              schedule={schedule.data?.data}
+              meetingsStatus={meetingsStatus}
               emblem={emblem}
+              onBackToMine={mine && mine.id !== pairing.id ? () => select(mine.id) : undefined}
               preview
             />
-          );
+          ) : null;
           const previewLoading = (
             <Card flush>
               <SkeletonRows count={6} />
@@ -255,23 +266,23 @@ export function MatchupScreen({ leagueId, gameweek, matchupId, onChangeGameweek 
                 myTeamId={myTeamId}
                 selectedId={upChosen}
                 records={records}
-                odds={odds}
                 onSelect={(id) => select(id, true)}
                 testID="matchup-list"
+                compact
               />
             </View>
           );
           return wide ? (
             <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: spacing.lg }}>
               <View style={{ flex: 1, minWidth: 0, gap: spacing.lg }}>
-                {carousel}
+                {hero}
                 {main}
               </View>
               <View style={{ width: 300 }}>{others}</View>
             </View>
           ) : (
             <>
-              {carousel}
+              {hero}
               {main}
               {others}
             </>
@@ -280,18 +291,23 @@ export function MatchupScreen({ leagueId, gameweek, matchupId, onChangeGameweek 
       </QueryStatus>
     );
   } else {
-    const carousel =
-      order.length > 0 && gw !== undefined ? (
-        <MatchupCarousel
+    // The open matchup's detail once it is the one picked (live scores and
+    // lineups), else its summary from the list while it loads.
+    const summary = order.find((m) => m.id === chosen);
+    const source = detail.data && detail.data.data.id === chosen ? detail.data.data : summary;
+    const mine = findMyMatchup(order, myTeamId);
+    const hero =
+      source && gw !== undefined ? (
+        <MatchHero
           leagueId={leagueId}
-          order={order}
-          page={page}
-          onPageChange={(p) => order[p] && select(order[p].id)}
-          detail={detail.data?.data}
+          matchup={source}
           myTeamId={myTeamId}
           records={records}
-          seasonLines={lines}
+          seasons={seasons}
+          schedule={schedule.data?.data}
+          meetingsStatus={meetingsStatus}
           emblem={emblem}
+          onBackToMine={mine && mine.id !== source.id ? () => select(mine.id) : undefined}
         />
       ) : null;
     const loading = (
@@ -314,7 +330,7 @@ export function MatchupScreen({ leagueId, gameweek, matchupId, onChangeGameweek 
             records={records}
             stepper={stepper}
             projections={projected}
-            hideHeader={carousel !== null}
+            hideHeader={hero !== null}
           />
         )}
       </QueryStatus>
@@ -336,9 +352,9 @@ export function MatchupScreen({ leagueId, gameweek, matchupId, onChangeGameweek 
           myTeamId={myTeamId}
           selectedId={chosen}
           records={records}
-          odds={odds}
           onSelect={(id) => select(id, true)}
           testID="matchup-list"
+          compact
         />
       </View>
     ) : !detailShown && stepper ? (
@@ -347,14 +363,14 @@ export function MatchupScreen({ leagueId, gameweek, matchupId, onChangeGameweek 
     content = wide ? (
       <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: spacing.lg }}>
         <View style={{ flex: 1, minWidth: 0, gap: spacing.lg }}>
-          {carousel}
+          {hero}
           {main}
         </View>
         <View style={{ width: 300 }}>{others}</View>
       </View>
     ) : (
       <>
-        {carousel}
+        {hero}
         {main}
         {others}
       </>
@@ -376,5 +392,90 @@ export function MatchupScreen({ leagueId, gameweek, matchupId, onChangeGameweek 
         <QueryStatus query={home}>{() => null}</QueryStatus>
       )}
     </Screen>
+  );
+}
+
+/**
+ * The top of the tab: the open matchup's score header (the GW badge picks
+ * the gameweek) and the two teams compared under it, mine on the left. On
+ * another manager's matchup, a link back to mine.
+ */
+function MatchHero({
+  leagueId,
+  matchup,
+  myTeamId,
+  records,
+  seasons,
+  schedule,
+  meetingsStatus,
+  emblem,
+  onBackToMine,
+  preview = false,
+}: {
+  leagueId: string;
+  matchup: Schemas['MatchupDetail'] | Schemas['MatchupSummary'] | Schemas['ScheduledMatchup'];
+  myTeamId?: string;
+  records: ReadonlyMap<string, TeamRecord>;
+  seasons: ReadonlyMap<string, TeamSeason>;
+  schedule?: readonly Schemas['ScheduleWeek'][];
+  meetingsStatus?: 'ready' | 'pending' | 'error';
+  emblem?: (gameweek: number, live: boolean) => ReactNode;
+  onBackToMine?: () => void;
+  /** A future gameweek: no scores, so no points-share bar. */
+  preview?: boolean;
+}) {
+  const { colors, spacing, radii } = useTheme();
+  const state: Schemas['ScoreState'] = 'state' in matchup ? matchup.state : 'upcoming';
+  // A scheduled pairing has no scores: its sides show a dash in the header.
+  const { left, right } = orient<Schemas['MatchupDetailSide'] | Schemas['MatchupSide']>(
+    matchup as Schemas['MatchupSummary'],
+    myTeamId,
+  );
+  return (
+    <View style={{ gap: spacing.sm }} testID="matchup-hero">
+      {onBackToMine ? (
+        <Pressable
+          testID="back-to-my-matchup"
+          accessibilityRole="button"
+          accessibilityLabel="Back to your matchup"
+          onPress={onBackToMine}
+          style={(s: PressState) => [
+            {
+              flexDirection: 'row',
+              alignItems: 'center',
+              alignSelf: 'flex-start',
+              gap: spacing.xxs,
+              minHeight: 44,
+              paddingRight: spacing.sm,
+              borderRadius: radii.sm,
+            },
+            ...pressFeedback(colors, s),
+          ]}
+        >
+          <ChevronLeft size={16} color={colors.accent} />
+          <AppText variant="meta" weight="semibold" accent>
+            Your matchup
+          </AppText>
+        </Pressable>
+      ) : null}
+      <ScoreHeader
+        leagueId={leagueId}
+        left={left}
+        right={right}
+        state={state}
+        gameweek={matchup.gameweek}
+        records={records}
+        toPlay={false}
+        emblem={emblem?.(matchup.gameweek, state === 'live')}
+        shareBar={!preview}
+      />
+      <H2HComparison
+        left={left}
+        right={right}
+        seasons={seasons}
+        schedule={schedule}
+        meetingsStatus={meetingsStatus}
+      />
+    </View>
   );
 }

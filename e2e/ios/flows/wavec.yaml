@@ -2,7 +2,7 @@
 # gameweek stepper, a box score, a player card from it), projections
 # (a difficulty chip on Team; Expected and the win chance hidden),
 # the trade block (my player put on it, then listed in the block table)
-# and a private tag (set on a card, then the Players filter by it).
+# and a player card from a team's news.
 # Mock world: gameweek 7 is live, 6 finished (apps/app/src/mocks/world.ts).
 # Screenshots: ios-wavec-*.png (docs/screenshots/ios-wave-c).
 appId: ${APP_ID}
@@ -142,9 +142,8 @@ name: Wave C
 - waitForAnimationToEnd
 - takeScreenshot: ios-wavec-matchup
 
-# A tag: the newest player in another team's news (Team → News), tagged 🎯
-# on his card, which shows his news and its time;
-# then the Players filter by 🎯 shows only him, by 🔥 nobody.
+# The newest player in another team's news (Team → News): his card shows his
+# news and its time.
 - openLink: ${APP_SCHEME}://leagues/lg_01k7m2xq8rfv3c9a4t6wbn5hdy/team/tm_01k7m2xq800000000000000004
 - extendedWaitUntil:
     visible:
@@ -167,46 +166,8 @@ name: Wave C
 - assertVisible:
     id: 'card-status'
     text: '.*: .*, (just now|\d+[mh] ago|\w{3} \d+ \w{3})'
-- scrollUntilVisible:
-    element:
-      id: 'card-tag-target'
-    direction: DOWN
-    centerElement: true
-- copyTextFrom:
-    id: 'card-name'
-- tapOn:
-    id: 'card-tag-target'
-- assertVisible:
-    id: 'card-tag-target'
-    # A radio: its accessibility value says whether it is chosen.
-    text: 'radio button, checked'
 - waitForAnimationToEnd
-- takeScreenshot: ios-wavec-card-news-tag
+- takeScreenshot: ios-wavec-card-news
 - tapOn:
     id: 'sheet-close'
 - waitForAnimationToEnd
-# By link: the Players tab keeps its stack, which still holds the block table.
-- openLink: ${APP_SCHEME}://leagues/lg_01k7m2xq8rfv3c9a4t6wbn5hdy/players
-- extendedWaitUntil:
-    visible:
-      id: 'player-list'
-    timeout: 15000
-# He is on another team: tags filter within the availability, so turn Available off.
-- tapOn:
-    id: 'filter-available'
-- waitForAnimationToEnd
-- tapOn:
-    id: 'filter-tag-target'
-- extendedWaitUntil:
-    visible:
-      id: 'player-plr_.*'
-    timeout: 10000
-- assertVisible: '.*${maestro.copiedText}.*'
-- assertNotVisible:
-    id: 'player-plr_.*'
-    index: 1
-- tapOn:
-    id: 'filter-tag-hot'
-- extendedWaitUntil:
-    visible: 'No players tagged Hot'
-    timeout: 10000

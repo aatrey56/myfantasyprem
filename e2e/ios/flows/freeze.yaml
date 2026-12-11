@@ -11,11 +11,11 @@ name: Freeze
       id: 'status-loaded'
     timeout: 15000
 
-# Player card (Players list; Status opens the same sheet) → tag on and off → close (✕, then a pull down), 5×.
+# Player card (Players list; Status opens the same sheet) → close (✕, then a pull down), 5×.
 - repeat:
     times: 5
     commands:
-      - runFlow: ../subflows/card-tag-cycle.yaml
+      - runFlow: ../subflows/card-cycle.yaml
 
 # Team → the swap sheet: open, close, open again (a second tap), close by a
 # tap on the backdrop (a centred dialog), a saved swap (a mutation), the sheet again, and tab switches.
