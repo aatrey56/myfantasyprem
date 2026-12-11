@@ -381,7 +381,8 @@ func TestPicksBeforeTheDeadline(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	c := New(Options{BaseURL: srv.URL + "/api", Logger: quiet(), MinInterval: -1})
+	c := New(Options{BaseURL: srv.URL + "/api", ClassicBaseURL: srv.URL + "/classic/api",
+		Transport: localOnly{t, http.DefaultTransport}, Logger: quiet(), MinInterval: -1})
 	c.lastBoot = &bootstrapIndex{elementCode: map[int64]string{}}
 	if _, err := c.EntryEventPicks(ctx, "1", 7); !errors.Is(err, provider.ErrNotYetAvailable) {
 		t.Errorf("404 No pick history: %v", err)
