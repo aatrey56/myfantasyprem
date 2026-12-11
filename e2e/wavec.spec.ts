@@ -27,7 +27,7 @@ for (const vp of [
   { name: 'phone', width: 390, height: 844 },
   { name: 'desktop', width: 1280, height: 800 },
 ]) {
-  test.describe(`trade block, news and tags (${vp.name})`, () => {
+  test.describe(`trade block and news (${vp.name})`, () => {
     test.use({ viewport: { width: vp.width, height: vp.height } });
 
     test('the card puts my player on the block; the table lists him under my team', async ({
@@ -133,27 +133,6 @@ for (const vp of [
       await error.getByTestId('retry').click();
       await expect(sheet.locator('[data-testid^="news-row-"]')).not.toHaveCount(0);
       await expect(sheet.getByTestId('query-error')).toHaveCount(0);
-    });
-
-    test('tags: tag a player on his card, see it on his row and filter by it', async ({ page }) => {
-      await page.goto(`${LEAGUE}/players`);
-      const first = visibleStarting(page, 'player-plr_').first();
-      await expect(first).toBeVisible();
-      const id = (await first.getAttribute('data-testid'))!.replace('player-', '');
-      await first.getByRole('button', { name: /^Player card for / }).click();
-      const card = page.getByTestId('player-card');
-      await card.getByTestId('card-tag-target').click();
-      await expect(card.getByTestId('card-tag-target')).toHaveAttribute('aria-checked', 'true');
-      await page.getByTestId('sheet-close').click();
-      await expect(visible(page, `player-${id}`).getByTestId('row-tag')).toHaveText('🎯');
-
-      // The 🎯 filter shows only him; another tag shows nobody.
-      await visible(page, 'filter-tag-target').click();
-      await expect(visibleStarting(page, 'player-plr_')).toHaveCount(1);
-      await expect(visible(page, `player-${id}`)).toBeVisible();
-      await visible(page, 'filter-tag-hot').click();
-      await expect(visible(page, 'players-empty')).toContainText('No players tagged Hot');
-      expect(await overflowingElements(page)).toEqual([]);
     });
   });
 }

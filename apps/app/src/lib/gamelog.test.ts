@@ -8,6 +8,7 @@ import {
   detailSections,
   eventChips,
   formatStat,
+  logOpponent,
   opponentLabel,
   groupTotals,
   ordinal,
@@ -314,5 +315,12 @@ describe('opponents', () => {
       'SUN (A) 0-2, CHE (H)',
     );
     expect(opponentLabel([])).toBe('No fixture');
+  });
+});
+
+describe('logOpponent', () => {
+  it('reads @FUL away and vBHA at home, with no space', () => {
+    expect(logOpponent({ isHome: false, opponent: { code: 'ful', name: 'Fulham' } })).toBe('@FUL');
+    expect(logOpponent({ isHome: true, opponent: { code: 'BHA', name: 'Brighton' } })).toBe('vBHA');
   });
 });
