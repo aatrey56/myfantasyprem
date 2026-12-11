@@ -833,14 +833,7 @@ type playerTotals struct {
 	points, minutes int
 	// appearances counts the matches he played in (scoring.FixtureStats.Played).
 	appearances int
-	// form is statuspage.Form; hasForm is false before any gameweek is
-	// completed.
-	form    float64
-	hasForm bool
-	// prevForm is the same mean for the two gameweeks before form's;
-	// hasPrev is false until one of them is completed.
-	prevForm float64
-	hasPrev  bool
+	formPair
 	// The stat strip's season counts, from the scored rows.
 	goals, assists, cleanSheets, saves, dcPoints int
 	// The rest of the sortable counts, from the scored rows.
@@ -883,16 +876,14 @@ func formGameweek(w *league.World) int {
 	return statuspage.FormGameweek(w.Status.Current, w.Completed(w.Status.Current))
 }
 
-// seasonTotals sums every player's season and computes his form
-// (statuspage.Form: the mean points over the two completed gameweeks
-// before formGameweek, a gameweek he did not play counting as 0).
+// seasonTotals sums every player's season and gives his form
+// (playerForms, for the season's form gameweek).
 func seasonTotals(w *league.World) map[string]playerTotals {
 	out := map[string]playerTotals{}
-	matches := map[string][]statuspage.MatchPoints{}
 	for id := range w.Players {
 		out[id] = playerTotals{} // a player without a row still has a form
 	}
-	for gw, players := range w.Rows {
+	for _, players := range w.Rows {
 		for id, rows := range players {
 			t := out[id]
 			for _, r := range rows {
@@ -919,16 +910,90 @@ func seasonTotals(w *league.World) map[string]playerTotals {
 						t.dcPoints += l.Points
 					}
 				}
-				matches[id] = append(matches[id], statuspage.MatchPoints{Gameweek: gw, Points: r.Points})
 			}
 			out[id] = t
 		}
 	}
-	formGW := formGameweek(w)
-	for id, t := range out {
-		t.form, t.hasForm = statuspage.Form(matches[id], formGW)
-		t.prevForm, t.hasPrev = statuspage.Form(matches[id], formGW-statuspage.FormWeeks)
+	for id, f := range playerForms(w, formGameweek(w)) {
+		t := out[id]
+		t.formPair = f
 		out[id] = t
+	}
+	return out
+}
+
+// formPair is a player's form and the base of its change.
+type formPair struct {
+	// form is FPL's form: hasForm is false before any match has finished,
+	// or when his club has no match in the window.
+	form    float64
+	hasForm bool
+	// prevForm is the same mean for the 30 days before form's window;
+	// hasPrev is false when his club has no match in them.
+	prevForm float64
+	hasPrev  bool
+}
+
+// playerForms is every player's form for gameweek formGW: statuspage.Form
+// over his club's finished matches in gameweeks before formGW, plus any
+// he played minutes in for another club (a transfer), each with his
+// points in it, 0 without a row. For the season's form gameweek FPL's own
+// form stands in when the source publishes it (stats.Player.FPLForm), so
+// the value is the official app's; computed, it follows the same rule.
+// Before any match has finished nobody has a form.
+func playerForms(w *league.World, formGW int) map[string]formPair {
+	out := map[string]formPair{}
+	fixtures := make([]statuspage.FormFixture, 0, len(w.Fixtures))
+	for _, f := range w.Fixtures {
+		fixtures = append(fixtures, statuspage.FormFixture{Gameweek: f.Gameweek, Kickoff: f.KickoffAt, Over: f.Over()})
+	}
+	asOf, ok := statuspage.FormAsOf(fixtures, formGW)
+	if !ok {
+		return out
+	}
+	points := map[string]map[string]int{} // fixture -> player -> points
+	played := map[string][]string{}       // fixture -> players with minutes
+	for _, players := range w.Rows {
+		for id, rows := range players {
+			for _, r := range rows {
+				if points[r.FixtureID] == nil {
+					points[r.FixtureID] = map[string]int{}
+				}
+				points[r.FixtureID][id] += r.Points
+				if r.Stats.Minutes > 0 {
+					played[r.FixtureID] = append(played[r.FixtureID], id)
+				}
+			}
+		}
+	}
+	byClub := map[string][]string{}
+	for id, p := range w.Players {
+		byClub[p.ClubID] = append(byClub[p.ClubID], id)
+	}
+	matches := map[string][]statuspage.FormMatch{}
+	for _, f := range w.Fixtures {
+		if !f.Over() || f.KickoffAt == nil || f.Gameweek < 1 || f.Gameweek >= formGW {
+			continue
+		}
+		seen := map[string]bool{}
+		for _, ids := range [][]string{byClub[f.HomeClubID], byClub[f.AwayClubID], played[f.ID]} {
+			for _, id := range ids {
+				if !seen[id] {
+					seen[id] = true
+					matches[id] = append(matches[id], statuspage.FormMatch{Kickoff: *f.KickoffAt, Points: points[f.ID][id]})
+				}
+			}
+		}
+	}
+	current := formGW == formGameweek(w)
+	for id, p := range w.Players {
+		var fp formPair
+		fp.form, fp.hasForm = statuspage.Form(matches[id], asOf)
+		fp.prevForm, fp.hasPrev = statuspage.Form(matches[id], asOf.Add(-statuspage.FormWindow))
+		if current && p.FPLForm != nil {
+			fp.form, fp.hasForm = *p.FPLForm, true
+		}
+		out[id] = fp
 	}
 	return out
 }

@@ -3821,19 +3821,22 @@ type PlayerListItem struct {
 	// DraftRank Pre-draft ranking, 1 = best. Autopick uses it.
 	DraftRank int `json:"draftRank"`
 
-	// Form Mean points over the last two completed gameweeks before the
-	// current one: for gameweek 7 (live or up next), gameweeks 5 and 6.
-	// A gameweek without minutes or without a match counts as 0 and
-	// a double gameweek's points are both matches', so the divisor is
-	// always 2, or the number of completed gameweeks when fewer (in
-	// gameweek 2, gameweek 1's points). Null in gameweek 1, before
-	// any gameweek is completed. One decimal.
+	// Form FPL's form: points per match over the player's club's matches
+	// in the last 30 days, one decimal. The source's own value when it
+	// publishes one (FPL does), so it matches the official app;
+	// otherwise computed by the same rule: the window ends at the
+	// kickoff of the season's latest finished match in a gameweek
+	// before the form gameweek (the current gameweek while it is
+	// played, the next once it has finished) and holds the matches
+	// that kicked off in the 30 days up to it. A match without minutes
+	// counts 0 points but still divides, a double gameweek is two
+	// matches and a blank one none. Null before any match has
+	// finished, or when the club has no match in the window.
 	Form *float32 `json:"form"`
 
-	// FormChange `form` minus the same mean for the two gameweeks before
-	// those (gameweeks 3 and 4 for gameweek 7's form), one decimal:
-	// positive is rising. Null until a gameweek before the form
-	// window is completed.
+	// FormChange `form` minus the same mean over the 30 days before form's
+	// window, one decimal: positive is rising. Null when the player's
+	// club has no match in those 30 days, or form is null.
 	FormChange     *float32 `json:"formChange"`
 	GameweekPoints int      `json:"gameweekPoints"`
 
@@ -3931,7 +3934,7 @@ type PlayerProjection struct {
 	// Fixtures His club's matches in the gameweek; empty in a blank.
 	Fixtures []FixtureProjection `json:"fixtures"`
 
-	// Form As `PlayerListItem.form`; null before any gameweek is completed.
+	// Form As `PlayerListItem.form`; null before any match has finished.
 	Form *float32 `json:"form"`
 
 	// PlayerId Opaque player id. `plr_` and a lowercase ULID. Stable across seasons
@@ -5757,9 +5760,9 @@ type ListLeaguePlayersParams struct {
 	Tag *PlayerTag `form:"tag,omitempty" json:"tag,omitempty"`
 
 	// Sort Open enum. Season totals unless named otherwise:
-	// `gameweek_points` is the current gameweek's; `form` is the mean
-	// points over the last two completed gameweeks (see
-	// `PlayerListItem.form`); `points_per_match` is total points over
+	// `gameweek_points` is the current gameweek's; `form` is points
+	// per match over the last 30 days (see `PlayerListItem.form`);
+	// `points_per_match` is total points over
 	// matches played (`PlayerListItem.seasonStats` counts, one
 	// decimal). `form_rise` and `form_fall` order by
 	// `PlayerListItem.formChange`, biggest rise or biggest fall first.

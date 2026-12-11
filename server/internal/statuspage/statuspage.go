@@ -23,14 +23,16 @@ const UpcomingWeeks = 3
 // TopPerPosition is how many available players each position lists.
 const TopPerPosition = 10
 
-// FormWeeks is how many completed gameweeks form averages.
-const FormWeeks = 2
+// FormWindow is how far back form looks: 30 days, as FPL's own form
+// ("a player's average score per match, calculated from all matches
+// played by his club in the last 30 days", FPL's help on player form).
+const FormWindow = 30 * 24 * time.Hour
 
 // FormGameweek is the gameweek form is for: the season's current gameweek
 // (FPL's, the one whose deadline passed last) while it is being played,
 // the next one once it has finished. Before the season it is gameweek 1;
-// after gameweek 38 has finished, 39. Form averages the gameweeks before
-// it, so with gameweek 7 live or up next it is gameweeks 5 and 6.
+// after gameweek 38 has finished, 39. Form counts the finished matches of
+// the gameweeks before it, so a live gameweek's results do not move it.
 func FormGameweek(current int, currentFinished bool) int {
 	if currentFinished {
 		return current + 1
@@ -38,31 +40,55 @@ func FormGameweek(current int, currentFinished bool) int {
 	return max(current, 1)
 }
 
-// MatchPoints is a player's points in one match of a gameweek.
-type MatchPoints struct {
+// FormFixture is a fixture as FormAsOf reads it. Kickoff is nil while it
+// has no date.
+type FormFixture struct {
 	Gameweek int
-	Points   int
+	Kickoff  *time.Time
+	Over     bool
 }
 
-// Form is the contract's form (PlayerListItem.form): the mean of a
-// player's points over the FormWeeks completed gameweeks before gameweek
-// formGW (FormGameweek), rounded to one decimal (halves up, as
-// JavaScript's Math.round). A gameweek's points are the sum of its matches,
-// so a double gameweek counts both; a gameweek without a match or without
-// minutes counts as 0, and the divisor is always FormWeeks, or fewer only
-// early in the season, when fewer gameweeks have been completed. ok is
-// false when none has (gameweek 1): there is no form yet.
-func Form(matches []MatchPoints, formGW int) (form float64, ok bool) {
-	from := max(formGW-FormWeeks, 1)
-	n := formGW - from
-	if n <= 0 {
-		return 0, false
-	}
-	sum := 0
-	for _, m := range matches {
-		if m.Gameweek >= from && m.Gameweek < formGW {
-			sum += m.Points
+// FormAsOf is the moment form's window ends for gameweek formGW: the
+// kickoff of the season's latest finished match in a gameweek before it.
+// Anchoring on the last match, not the clock, keeps form still through an
+// international break, as FPL's (it is recomputed when matches are
+// played). ok is false when no match has finished: there is no form yet.
+func FormAsOf(fixtures []FormFixture, formGW int) (asOf time.Time, ok bool) {
+	for _, f := range fixtures {
+		if f.Over && f.Kickoff != nil && f.Gameweek >= 1 && f.Gameweek < formGW && (!ok || f.Kickoff.After(asOf)) {
+			asOf, ok = *f.Kickoff, true
 		}
+	}
+	return asOf, ok
+}
+
+// FormMatch is one finished match form counts for a player: one of his
+// club's (the caller adds any he played for a former club) with his
+// points in it, 0 when he did not play.
+type FormMatch struct {
+	Kickoff time.Time
+	Points  int
+}
+
+// Form is FPL's form, computed: the player's points per match over the
+// matches that kicked off in the FormWindow ending at asOf (later than
+// asOf minus 30 days, not later than asOf), rounded to one decimal (halves
+// up, as JavaScript's Math.round). The divisor is his club's matches in
+// the window, so a match without minutes counts as 0 points, a double
+// gameweek counts as two matches and a blank gameweek as none. ok is false
+// when the window holds no match. httpapi prefers FPL's published value
+// when the source gives one (stats.Player.FPLForm); this is the rule
+// without it (demo data, mocks, past gameweeks).
+func Form(matches []FormMatch, asOf time.Time) (form float64, ok bool) {
+	sum, n := 0, 0
+	for _, m := range matches {
+		if !m.Kickoff.After(asOf) && asOf.Sub(m.Kickoff) < FormWindow {
+			sum += m.Points
+			n++
+		}
+	}
+	if n == 0 {
+		return 0, false
 	}
 	return math.Floor(float64(sum)/float64(n)*10+0.5) / 10, true
 }

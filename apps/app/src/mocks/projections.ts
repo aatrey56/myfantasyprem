@@ -11,6 +11,7 @@ import {
   CLUBS,
   CURRENT_GW,
   FORM_GW,
+  formAt,
   fixturesFor,
   gameweekFixtures,
   getPlayerRecord,
@@ -18,7 +19,6 @@ import {
   PLAYERS,
   pointsFor,
 } from './world';
-import { form } from '@/lib/form';
 import {
   accuracy,
   expectedPoints,
@@ -92,14 +92,6 @@ const clubFixtures = (code: string, gw: number) =>
   gameweekFixtures(gw).filter(
     (f) => f.status !== 'postponed' && (f.home.code === code || f.away.code === code),
   );
-
-function formAt(playerId: string, formGw: number): number | null {
-  const matches = Array.from({ length: Math.max(formGw - 1, 0) }, (_, i) => ({
-    gameweek: i + 1,
-    points: pointsFor(playerId, i + 1),
-  }));
-  return form(matches, formGw);
-}
 
 /** GET /v1/leagues/{id}/gameweeks/{gw}/projections. */
 export function leagueProjections(

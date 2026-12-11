@@ -11,7 +11,6 @@ import (
 	"github.com/aatrey56/myfantasyprem/server/internal/league"
 	"github.com/aatrey56/myfantasyprem/server/internal/projection"
 	"github.com/aatrey56/myfantasyprem/server/internal/scoring"
-	"github.com/aatrey56/myfantasyprem/server/internal/statuspage"
 )
 
 // Fixture difficulty, Expected points, win odds and start/sit accuracy
@@ -73,17 +72,6 @@ func (s *Server) GetFixtureDifficulty(ctx context.Context, _ GetFixtureDifficult
 	return GetFixtureDifficulty200JSONResponse{Data: body, Meta: meta}, nil
 }
 
-// formOf is a player's form for gameweek formGW (statuspage.Form).
-func formOf(w *league.World, playerID string, formGW int) (float64, bool) {
-	var matches []statuspage.MatchPoints
-	for gw := max(formGW-statuspage.FormWeeks, 1); gw < formGW; gw++ {
-		for _, r := range w.Rows[gw][playerID] {
-			matches = append(matches, statuspage.MatchPoints{Gameweek: gw, Points: r.Points})
-		}
-	}
-	return statuspage.Form(matches, formGW)
-}
-
 func pf32(x float64) *float32 { v := float32(x); return &v }
 
 func (s *Server) GetLeagueProjections(ctx context.Context, r GetLeagueProjectionsRequestObject) (GetLeagueProjectionsResponseObject, error) {
@@ -113,6 +101,7 @@ func (s *Server) GetLeagueProjections(ctx context.Context, r GetLeagueProjection
 	}
 
 	// Players: every one on a roster this gameweek.
+	forms := playerForms(v.w, formGW)
 	expected := map[string]*float64{}
 	var rostered []string
 	for _, teamID := range league.TeamsWithRosters(v.l, v.g, gw) {
@@ -136,10 +125,10 @@ func (s *Server) GetLeagueProjections(ctx context.Context, r GetLeagueProjection
 			pp.Fixtures = append(pp.Fixtures, fp)
 			ranks = append(ranks, rank)
 		}
-		if form, ok := formOf(v.w, id, formGW); ok {
-			e := projection.Expected(form, ranks)
+		if f := forms[id]; f.hasForm {
+			e := projection.Expected(f.form, ranks)
 			expected[id] = &e
-			pp.Form, pp.Expected = pf32(form), pf32(e)
+			pp.Form, pp.Expected = pf32(f.form), pf32(e)
 		}
 		body.Players = append(body.Players, pp)
 	}

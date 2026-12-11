@@ -14,7 +14,7 @@
 import type { Schemas } from '@myfantasyprem/api-client';
 
 import { toRowFixture } from '@/lib/fixtures';
-import { form, FORM_WEEKS, formGameweek } from '@/lib/form';
+import { form, formAsOf, formGameweek, FORM_WINDOW_MS, type FormMatch } from '@/lib/form';
 import type { PlayerSort } from '@/lib/playerSort';
 
 type ClubRef = Schemas['ClubRef'];
@@ -1046,23 +1046,40 @@ export const draftRankOf = (playerId: string) => DRAFT_RANK.get(playerId) ?? PLA
 /** The gameweek form is for: the current one, live in the mocks (lib/form.ts). */
 export const FORM_GW = formGameweek(CURRENT_GW, gameweek(CURRENT_GW).finished);
 
-/** Mean points over the two completed gameweeks before FORM_GW (lib/form.ts). */
-export function formOf(playerId: string): number | null {
-  const matches = Array.from({ length: CURRENT_GW }, (_, i) => ({
-    gameweek: i + 1,
-    points: pointsFor(playerId, i + 1),
-  }));
-  return form(matches, FORM_GW);
+/** Every club fixture of the season so far, as formAsOf reads them. */
+const FORM_FIXTURES = CLUB_FIXTURES.map((f) => ({
+  gameweek: f.gw,
+  kickoff: f.kickoffAt,
+  over: isOver(f.status),
+}));
+
+/** His club's finished matches in gameweeks before `formGw`, with his points (0 if he did not play). */
+function formMatches(playerId: string, formGw: number): FormMatch[] {
+  const out: FormMatch[] = [];
+  for (let gw = 1; gw < formGw && gw <= CURRENT_GW; gw++) {
+    for (const f of fixturesFor(playerId, gw)) {
+      if (isOver(f.status)) out.push({ kickoff: f.kickoffAt, points: f.points });
+    }
+  }
+  return out;
 }
 
-/** Form minus the same mean for the two gameweeks before; null until there are any. */
+/** FPL's form as it stood for gameweek `formGw` (lib/form.ts); null before any match finished. */
+export function formAt(playerId: string, formGw: number): number | null {
+  const asOf = formAsOf(FORM_FIXTURES, formGw);
+  return asOf === null ? null : form(formMatches(playerId, formGw), asOf);
+}
+
+/** FPL's form now: points per match of his club's in the last 30 days (lib/form.ts). */
+export const formOf = (playerId: string) => formAt(playerId, FORM_GW);
+
+/** Form minus the same mean over the 30 days before its window; null without either. */
 export function formChangeOf(playerId: string): number | null {
-  const matches = Array.from({ length: CURRENT_GW }, (_, i) => ({
-    gameweek: i + 1,
-    points: pointsFor(playerId, i + 1),
-  }));
-  const now = form(matches, FORM_GW);
-  const before = form(matches, FORM_GW - FORM_WEEKS);
+  const asOf = formAsOf(FORM_FIXTURES, FORM_GW);
+  if (asOf === null) return null;
+  const matches = formMatches(playerId, FORM_GW);
+  const now = form(matches, asOf);
+  const before = form(matches, asOf - FORM_WINDOW_MS);
   if (now === null || before === null) return null;
   return Math.round((now - before) * 10) / 10;
 }

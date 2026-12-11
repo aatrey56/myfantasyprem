@@ -72,7 +72,9 @@ describe('mock API through the generated client', () => {
     expect(future.response.status).toBe(404);
   });
 
-  it('sorts players by form, (GW5 + GW6) / 2 while gameweek 7 is live', async () => {
+  // Form is points per match over the 30 days up to gameweek 6's last
+  // kickoff; the weekly mock gameweeks put 2-6 inside it and 1 outside.
+  it('sorts players by form, (GW2 + ... + GW6) / 5 while gameweek 7 is live', async () => {
     const res = unwrap(
       await api.GET('/v1/leagues/{leagueId}/players', {
         params: { path: { leagueId: LEAGUE_ID }, query: { sort: 'form', limit: 100 } },
@@ -82,8 +84,8 @@ describe('mock API through the generated client', () => {
     expect(forms).toHaveLength(100);
     expect(forms).toEqual([...forms].sort((a, b) => b - a));
     for (const p of res.data.slice(0, 10)) {
-      const sum = [5, 6].reduce((a, gw) => a + pointsFor(p.player.id, gw), 0);
-      expect(p.form).toBe(Math.round((sum / 2) * 10) / 10);
+      const sum = [2, 3, 4, 5, 6].reduce((a, gw) => a + pointsFor(p.player.id, gw), 0);
+      expect(p.form).toBe(Math.round((sum / 5) * 10) / 10);
     }
   });
 

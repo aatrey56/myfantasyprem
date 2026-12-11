@@ -212,7 +212,7 @@ for (const vp of [
       await expect(strip).toBeVisible();
       await expect(strip.getByTestId('expected-left')).toHaveText(/^\d+\.\d$/);
       await expect(strip.getByTestId('expected-right')).toHaveText(/^(\d+\.\d|–)$/);
-      await expect(strip).toContainText('2-GW form × fixture');
+      await expect(strip).toContainText('Form × fixture');
       await expect(strip.getByTestId('win-chance-basis')).toContainText('Based on recent scores');
       // The next gameweek's pairing shows them before kickoff too.
       await visible(page, 'gw-next').first().click();
