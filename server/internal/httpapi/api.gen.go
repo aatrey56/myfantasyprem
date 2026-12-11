@@ -3672,6 +3672,12 @@ type PlayerDetail struct {
 	// Examples: 2026-27
 	Season Season `json:"season"`
 
+	// SetPieces The player's place in the club's set-piece orders (FPL's
+	// penalties_order, corners_and_indirect_freekicks_order and
+	// direct_freekicks_order), 1 = first choice. Null when the player is
+	// not on that list or the source has none.
+	SetPieces PlayerSetPieces `json:"setPieces"`
+
 	// Starts Season games started, summed from the source's per-match stats
 	// (as the `starts` sort); null when no match sent it.
 	Starts *int `json:"starts,omitempty"`
@@ -4012,6 +4018,16 @@ type PlayerSeasonTotals struct {
 	// Season FPL's season label, such as `2021/22`.
 	Season string `json:"season"`
 	Starts *int   `json:"starts"`
+}
+
+// PlayerSetPieces The player's place in the club's set-piece orders (FPL's
+// penalties_order, corners_and_indirect_freekicks_order and
+// direct_freekicks_order), 1 = first choice. Null when the player is
+// not on that list or the source has none.
+type PlayerSetPieces struct {
+	CornersAndIndirectFreekicks *int `json:"cornersAndIndirectFreekicks"`
+	DirectFreekicks             *int `json:"directFreekicks"`
+	Penalties                   *int `json:"penalties"`
 }
 
 // PlayerTag Open enum: a personal tag. hot 🔥, cold 🧊, target 🎯, sell 💰,

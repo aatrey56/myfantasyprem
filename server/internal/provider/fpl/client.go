@@ -332,10 +332,31 @@ func (c *Client) forgetURL(url string) {
 	c.mu.Unlock()
 }
 
-// Bootstrap implements provider.StatsSource.
+// Bootstrap implements provider.StatsSource. The players' set-piece
+// orders come from classic FPL's bootstrap (Draft's are always null),
+// joined on code: one more request per bootstrap, answered from a 304 when
+// unchanged. If classic fails, the last good classic bootstrap's orders
+// are used (none before the first), so a classic outage never blocks the
+// Draft sync.
 func (c *Client) Bootstrap(ctx context.Context) (*provider.Bootstrap, error) {
 	b, _, err := c.bootstrap(ctx)
-	return b, err
+	if err != nil {
+		return nil, err
+	}
+	idx, cerr := c.refreshClassic(ctx)
+	if cerr != nil {
+		c.mu.Lock()
+		idx = c.classic
+		c.mu.Unlock()
+		c.opts.Logger.WarnContext(ctx, "fpl: classic bootstrap for set pieces failed; keeping the last good orders",
+			"err", cerr, "have_last", idx != nil)
+	}
+	if idx != nil {
+		for i := range b.Players {
+			b.Players[i].SetPieces = idx.setPieces[b.Players[i].ExternalID]
+		}
+	}
+	return b, nil
 }
 
 func (c *Client) bootstrap(ctx context.Context) (*provider.Bootstrap, *bootstrapIndex, error) {

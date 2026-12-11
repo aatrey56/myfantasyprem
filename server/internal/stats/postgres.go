@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/aatrey56/myfantasyprem/server/internal/provider"
 	"github.com/aatrey56/myfantasyprem/server/internal/scoring"
 	"github.com/aatrey56/myfantasyprem/server/internal/store"
 )
@@ -48,7 +49,8 @@ func (p *Postgres) Clubs(ctx context.Context) ([]Club, error) {
 
 func (p *Postgres) Players(ctx context.Context) ([]Player, error) {
 	rows, err := p.pool.Query(ctx,
-		`SELECT id, first_name, last_name, display_name, position, club_id, availability, news, news_at, chance_next, draft_rank
+		`SELECT id, first_name, last_name, display_name, position, club_id, availability, news, news_at, chance_next, draft_rank,
+		        penalties_order, corners_order, direct_fk_order
 		 FROM players ORDER BY id`)
 	if err != nil {
 		return nil, err
@@ -56,15 +58,14 @@ func (p *Postgres) Players(ctx context.Context) ([]Player, error) {
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Player, error) {
 		var pl Player
 		var pos string
-		var chance *int16
+		var chance, pens, corners, directFKs *int16
 		err := r.Scan(&pl.ID, &pl.FirstName, &pl.LastName, &pl.DisplayName, &pos, &pl.ClubID, &pl.Availability, &pl.News,
-			&pl.NewsAt, &chance, &pl.DraftRank)
+			&pl.NewsAt, &chance, &pl.DraftRank, &pens, &corners, &directFKs)
 		pl.Position = scoring.Position(pos)
 		pl.NewsAt = utc(pl.NewsAt)
-		if chance != nil {
-			c := int(*chance)
-			pl.ChanceNext = &c
-		}
+		pl.ChanceNext = intOf(chance)
+		pl.SetPieces = provider.SetPieces{Penalties: intOf(pens), CornersAndIndirectFreekicks: intOf(corners),
+			DirectFreekicks: intOf(directFKs)}
 		return pl, err
 	})
 }
@@ -329,19 +330,23 @@ func apply(ctx context.Context, tx pgx.Tx, b Batch) error {
 	}
 	for _, pl := range b.Players {
 		batch.Queue(`INSERT INTO players (id, first_name, last_name, display_name, position, club_id, availability, news,
-		               news_at, chance_next, draft_rank)
-		             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+		               news_at, chance_next, draft_rank, penalties_order, corners_order, direct_fk_order)
+		             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 		             ON CONFLICT (id) DO UPDATE SET first_name = EXCLUDED.first_name, last_name = EXCLUDED.last_name,
 		               display_name = EXCLUDED.display_name, position = EXCLUDED.position, club_id = EXCLUDED.club_id,
 		               availability = EXCLUDED.availability, news = EXCLUDED.news, news_at = EXCLUDED.news_at,
-		               chance_next = EXCLUDED.chance_next, draft_rank = EXCLUDED.draft_rank, updated_at = now()
+		               chance_next = EXCLUDED.chance_next, draft_rank = EXCLUDED.draft_rank,
+		               penalties_order = EXCLUDED.penalties_order, corners_order = EXCLUDED.corners_order,
+		               direct_fk_order = EXCLUDED.direct_fk_order, updated_at = now()
 		             WHERE (players.first_name, players.last_name, players.display_name, players.position, players.club_id,
-		                    players.availability, players.news, players.news_at, players.chance_next, players.draft_rank)
+		                    players.availability, players.news, players.news_at, players.chance_next, players.draft_rank,
+		                    players.penalties_order, players.corners_order, players.direct_fk_order)
 		                   IS DISTINCT FROM (EXCLUDED.first_name, EXCLUDED.last_name, EXCLUDED.display_name, EXCLUDED.position,
 		                    EXCLUDED.club_id, EXCLUDED.availability, EXCLUDED.news, EXCLUDED.news_at, EXCLUDED.chance_next,
-		                    EXCLUDED.draft_rank)`,
+		                    EXCLUDED.draft_rank, EXCLUDED.penalties_order, EXCLUDED.corners_order, EXCLUDED.direct_fk_order)`,
 			pl.ID, pl.FirstName, pl.LastName, pl.DisplayName, string(pl.Position), pl.ClubID, pl.Availability, pl.News,
-			pl.NewsAt, pl.ChanceNext, pl.DraftRank)
+			pl.NewsAt, pl.ChanceNext, pl.DraftRank, pl.SetPieces.Penalties, pl.SetPieces.CornersAndIndirectFreekicks,
+			pl.SetPieces.DirectFreekicks)
 	}
 	for _, f := range b.Fixtures {
 		var gw *int
@@ -692,4 +697,13 @@ func breakdownValue(r PlayerFixture) []scoring.Line {
 		return []scoring.Line{}
 	}
 	return r.Breakdown
+}
+
+// intOf reads a nullable smallint column.
+func intOf(n *int16) *int {
+	if n == nil {
+		return nil
+	}
+	v := int(*n)
+	return &v
 }

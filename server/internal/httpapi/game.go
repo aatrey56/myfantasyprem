@@ -1204,6 +1204,8 @@ func (s *Server) GetLeaguePlayer(ctx context.Context, req GetLeaguePlayerRequest
 		TotalPoints: t.points, Form: t.contractForm(), DraftRank: pl.DraftRank, Minutes: t.minutes,
 		Starts: starts, PositionRank: ptr(positionRank(v.w, totals, pl.ID)),
 		Gameweeks: []PlayerGameweek{}, Upcoming: []UpcomingFixture{}, PreviousSeasons: []PlayerSeasonTotals{},
+		SetPieces: PlayerSetPieces{Penalties: pl.SetPieces.Penalties,
+			CornersAndIndirectFreekicks: pl.SetPieces.CornersAndIndirectFreekicks, DirectFreekicks: pl.SetPieces.DirectFreekicks},
 	}
 	for gw := cur; gw >= 1; gw-- {
 		if !v.w.Started(gw) || len(v.w.ClubFixtures(pl.ClubID, gw)) == 0 {

@@ -3,7 +3,8 @@
   {
    "id": 201,
    "code": 1001,
-   "web_name": "Brandt"
+   "web_name": "Brandt",
+   "penalties_order": 0
   },
   {
    "id": 202,
@@ -13,12 +14,18 @@
   {
    "id": 203,
    "code": 1003,
-   "web_name": "Calder"
+   "web_name": "Calder",
+   "penalties_order": 1,
+   "corners_and_indirect_freekicks_order": 2,
+   "direct_freekicks_order": null
   },
   {
    "id": 204,
    "code": 1004,
-   "web_name": "Okafor"
+   "web_name": "Okafor",
+   "penalties_order": 2,
+   "corners_and_indirect_freekicks_order": null,
+   "direct_freekicks_order": 1
   },
   {
    "id": 205,

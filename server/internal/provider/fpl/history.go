@@ -43,23 +43,39 @@ type rawElementSummary struct {
 }
 
 // rawClassicBootstrap is the part of classic FPL's bootstrap-static that
-// maps codes to classic element ids and says which season classic serves.
+// maps codes to classic element ids, says which season classic serves and
+// gives the set-piece orders (Draft's bootstrap has the same fields but
+// leaves them null: every element in testdata/real-gw6).
 type rawClassicBootstrap struct {
 	Events *[]struct {
 		ID           int       `json:"id"`
 		DeadlineTime time.Time `json:"deadline_time"`
 	} `json:"events"`
 	Elements *[]struct {
-		ID   int64 `json:"id"`
-		Code int64 `json:"code"`
+		ID        int64 `json:"id"`
+		Code      int64 `json:"code"`
+		Penalties *int  `json:"penalties_order"`
+		Corners   *int  `json:"corners_and_indirect_freekicks_order"`
+		DirectFKs *int  `json:"direct_freekicks_order"`
 	} `json:"elements"`
 }
 
-// classicIndex is what history needs from classic's bootstrap.
+// classicIndex is what history and the set pieces need from classic's
+// bootstrap.
 type classicIndex struct {
 	ids map[string]int64 // code -> classic element id
 	// first is classic's first gameweek deadline: the season it serves.
 	first time.Time
+	// setPieces holds the codes on at least one set-piece list.
+	setPieces map[string]provider.SetPieces
+}
+
+// setPieceOrder keeps a positive order; anything else is "not on the list".
+func setPieceOrder(n *int) *int {
+	if n == nil || *n < 1 {
+		return nil
+	}
+	return n
 }
 
 // decodeClassicIndex reads classic's bootstrap. A reply without elements
@@ -76,7 +92,7 @@ func decodeClassicIndex(body []byte) (*classicIndex, error) {
 	if raw.Events == nil || len(*raw.Events) == 0 {
 		return nil, errors.New("no events")
 	}
-	idx := &classicIndex{ids: make(map[string]int64, len(*raw.Elements))}
+	idx := &classicIndex{ids: make(map[string]int64, len(*raw.Elements)), setPieces: map[string]provider.SetPieces{}}
 	firstID := 0
 	for _, ev := range *raw.Events {
 		if ev.ID < 1 || ev.DeadlineTime.IsZero() {
@@ -96,6 +112,11 @@ func decodeClassicIndex(body []byte) (*classicIndex, error) {
 		}
 		ids[e.ID] = true
 		idx.ids[code(e.Code)] = e.ID
+		sp := provider.SetPieces{Penalties: setPieceOrder(e.Penalties),
+			CornersAndIndirectFreekicks: setPieceOrder(e.Corners), DirectFreekicks: setPieceOrder(e.DirectFKs)}
+		if sp != (provider.SetPieces{}) {
+			idx.setPieces[code(e.Code)] = sp
+		}
 	}
 	return idx, nil
 }

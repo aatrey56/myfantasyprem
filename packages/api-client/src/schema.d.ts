@@ -3821,6 +3821,18 @@ export interface components {
              *     none are known.
              */
             previousSeasons: components["schemas"]["PlayerSeasonTotals"][];
+            setPieces: components["schemas"]["PlayerSetPieces"];
+        };
+        /**
+         * @description The player's place in the club's set-piece orders (FPL's
+         *     penalties_order, corners_and_indirect_freekicks_order and
+         *     direct_freekicks_order), 1 = first choice. Null when the player is
+         *     not on that list or the source has none.
+         */
+        PlayerSetPieces: {
+            penalties: number | null;
+            cornersAndIndirectFreekicks: number | null;
+            directFreekicks: number | null;
         };
         /**
          * @description A player's totals for one finished Premier League season. Every stat

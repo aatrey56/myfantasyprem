@@ -6939,6 +6939,7 @@ components:
           gameweeks,
           upcoming,
           previousSeasons,
+          setPieces,
         ]
       properties:
         player:
@@ -6998,6 +6999,26 @@ components:
             none are known.
           items:
             $ref: '#/components/schemas/PlayerSeasonTotals'
+        setPieces:
+          $ref: '#/components/schemas/PlayerSetPieces'
+    PlayerSetPieces:
+      description: |
+        The player's place in the club's set-piece orders (FPL's
+        penalties_order, corners_and_indirect_freekicks_order and
+        direct_freekicks_order), 1 = first choice. Null when the player is
+        not on that list or the source has none.
+      type: object
+      required: [penalties, cornersAndIndirectFreekicks, directFreekicks]
+      properties:
+        penalties:
+          type: [integer, 'null']
+          minimum: 1
+        cornersAndIndirectFreekicks:
+          type: [integer, 'null']
+          minimum: 1
+        directFreekicks:
+          type: [integer, 'null']
+          minimum: 1
     PlayerSeasonTotals:
       description: |
         A player's totals for one finished Premier League season. Every stat

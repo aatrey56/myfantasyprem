@@ -131,6 +131,17 @@ type Player struct {
 	ChanceNext *int
 	// DraftRank is the pre-draft ranking, 1 = best; 0 when upstream has none.
 	DraftRank int
+	// SetPieces is the player's place in the club's set-piece orders.
+	SetPieces SetPieces
+}
+
+// SetPieces is a player's place in each of the club's set-piece orders,
+// 1 = first choice. A nil order means not on that list (or upstream
+// has none).
+type SetPieces struct {
+	Penalties                   *int
+	CornersAndIndirectFreekicks *int
+	DirectFreekicks             *int
 }
 
 // Club is a Premier League club.

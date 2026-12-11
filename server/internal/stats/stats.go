@@ -17,6 +17,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/aatrey56/myfantasyprem/server/internal/provider"
 	"github.com/aatrey56/myfantasyprem/server/internal/scoring"
 )
 
@@ -48,6 +49,7 @@ type Player struct {
 	NewsAt       *time.Time // when the news was added; nil if unknown
 	ChanceNext   *int       // upstream's chance of playing next round; nil if none
 	DraftRank    int
+	SetPieces    provider.SetPieces // set-piece orders; nil when not on a list
 }
 
 // Gameweek is one gameweek and its deadlines and processing flags.
