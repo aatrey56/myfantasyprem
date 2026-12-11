@@ -97,9 +97,49 @@ describe('xgSummary', () => {
     expect(x.xaPer90).toBeCloseTo(0.2, 10);
     expect(x.goalsMinusXg).toBeCloseTo(1.1, 10);
   });
-  it('is null when no gameweek sent expected goals', () => {
+  it('is null when no gameweek sent any expected stat', () => {
     expect(xgSummary([gw(1, 90, {})])).toBeNull();
     expect(xgSummary([])).toBeNull();
+  });
+  it('leaves a stat no gameweek sent null, never 0', () => {
+    // xG 0.40 + 0.20 = 0.60 over 180 minutes: 0.30 per 90; 1 goal - 0.60 = 0.40.
+    const x = xgSummary([
+      gw(2, 90, { expectedGoals: 0.2 }),
+      gw(1, 90, { goalsScored: 1, expectedGoals: 0.4 }),
+    ])!;
+    expect(x.xg).toBeCloseTo(0.6, 10);
+    expect(x.xgPer90).toBeCloseTo(0.3, 10);
+    expect(x.goalsMinusXg).toBeCloseTo(0.4, 10);
+    expect(x.xa).toBeNull();
+    expect(x.xaPer90).toBeNull();
+    // No xGI and no xA to add to xG.
+    expect(x.xgi).toBeNull();
+    expect(x.xgc).toBeNull();
+  });
+  it('counts each stat over the gameweeks that sent it', () => {
+    const x = xgSummary([
+      gw(3, 30, { expectedGoals: 0.1, expectedAssists: 0, expectedGoalInvolvements: 0.3 }),
+      gw(2, 60, { goalsScored: 1, expectedAssists: 0.2 }),
+      gw(1, 90, { goalsScored: 1, expectedGoals: 0.5, expectedAssists: 0.1 }),
+    ])!;
+    // xG: gameweeks 1 and 3, 0.60 over 120 minutes = 0.45 per 90, 1 goal.
+    expect(x.xg).toBeCloseTo(0.6, 10);
+    expect(x.minutes).toBe(120);
+    expect(x.goals).toBe(1);
+    expect(x.xgPer90).toBeCloseTo(0.45, 10);
+    expect(x.goalsMinusXg).toBeCloseTo(0.4, 10);
+    // xA: all three, 0.30 over 180 minutes = 0.15 per 90.
+    expect(x.xa).toBeCloseTo(0.3, 10);
+    expect(x.xaPer90).toBeCloseTo(0.15, 10);
+    // xGI: 0.30 sent (gw 3) + 0.50 + 0.10 (gw 1); gw 2 has no xG to add.
+    expect(x.xgi).toBeCloseTo(0.9, 10);
+  });
+  it('keeps a summary with only xGC, without xG', () => {
+    const x = xgSummary([gw(1, 90, { expectedGoalsConceded: 1.2 })])!;
+    expect(x.xgc).toBeCloseTo(1.2, 10);
+    expect(x.xg).toBeNull();
+    expect(x.xgPer90).toBeNull();
+    expect(x.goalsMinusXg).toBeNull();
   });
   it('has no per 90 before any minutes', () => {
     const x = xgSummary([gw(1, 0, { expectedGoals: 0, expectedAssists: 0 })])!;
@@ -152,5 +192,24 @@ describe('SetPiecesXg', () => {
     await render(<SetPiecesXg d={{ player: player('DEF'), gameweeks, setPieces: noPieces }} />);
     expect(screen.queryByTestId('card-setpieces')).toBeNull();
     expect(within(screen.getByTestId('xg-tile-xgc')).getByText('2.10')).toBeTruthy();
+  });
+
+  it('shows a dash, not 0.00, for a stat no gameweek sent', async () => {
+    await render(
+      <SetPiecesXg
+        d={{
+          player: player('DEF'),
+          gameweeks: [gw(1, 90, { goalsScored: 1, expectedGoals: 0.4 })],
+          setPieces: noPieces,
+        }}
+      />,
+    );
+    const label = (key: string) => screen.getByTestId(`xg-tile-${key}`).props.accessibilityLabel;
+    expect(label('xg')).toBe('xG: 0.40');
+    expect(label('xa')).toBe('xA: –');
+    expect(label('xa90')).toBe('xA/90: –');
+    expect(label('xgi')).toBe('xGI: –');
+    expect(label('xgc')).toBe('xGC: –');
+    expect(label('gxg')).toBe('G−xG: +0.60');
   });
 });

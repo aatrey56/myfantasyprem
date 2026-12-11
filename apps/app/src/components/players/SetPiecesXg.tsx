@@ -41,47 +41,74 @@ export function setPieceItems(
   }));
 }
 
+/** Each stat is null when no gameweek sent it (shown as a dash, never 0). */
 export interface XgSummary {
-  xg: number;
-  xa: number;
-  xgi: number;
-  /** Expected goals conceded; null when no gameweek sent it. */
+  xg: number | null;
+  xa: number | null;
+  /** Per gameweek FPL's xGI, else xG + xA when the week sent both. */
+  xgi: number | null;
+  /** Expected goals conceded. */
   xgc: number | null;
+  /** Goals and minutes in the gameweeks that sent xG. */
   goals: number;
   minutes: number;
-  /** Per 90 minutes; null before any minutes. */
+  /** Per 90 minutes of the gameweeks that sent the stat; null before any. */
   xgPer90: number | null;
   xaPer90: number | null;
-  /** Goals scored minus xG: above 0 is finishing above expectation. */
-  goalsMinusXg: number;
+  /** Goals scored minus xG, over the same gameweeks: above 0 is finishing above expectation. */
+  goalsMinusXg: number | null;
 }
+
+type Week = Detail['gameweeks'][number];
+type StatOf = (g: Week) => number | null | undefined;
+
+/** The total of pick over the gameweeks that sent it, and their minutes. */
+function tally(gameweeks: Detail['gameweeks'], pick: StatOf) {
+  let total = 0;
+  let minutes = 0;
+  let goals = 0;
+  let weeks = 0;
+  for (const g of gameweeks) {
+    const v = pick(g);
+    if (v === null || v === undefined) continue;
+    total += v;
+    minutes += g.minutes;
+    goals += g.stats.goalsScored ?? 0;
+    weeks++;
+  }
+  return weeks > 0 ? { total, minutes, goals } : null;
+}
+
+const per90 = (t: { total: number; minutes: number } | null) =>
+  t && t.minutes > 0 ? (t.total / t.minutes) * 90 : null;
+
+const weekXgi: StatOf = (g) => {
+  const { expectedGoalInvolvements: xgi, expectedGoals: xg, expectedAssists: xa } = g.stats;
+  if (xgi !== null && xgi !== undefined) return xgi;
+  return xg !== null && xg !== undefined && xa !== null && xa !== undefined ? xg + xa : null;
+};
 
 /**
  * Season xG from the played gameweeks (FPL's per-match expected stats,
- * from Opta). Null when no gameweek sent expected goals.
+ * from Opta). Each stat counts only the gameweeks that sent it. Null when
+ * no gameweek sent any expected stat.
  */
 export function xgSummary(gameweeks: Detail['gameweeks']): XgSummary | null {
-  const tracked = gameweeks.filter((g) => g.stats.expectedGoals !== null);
-  if (tracked.length === 0) return null;
-  const sum = (pick: (g: Detail['gameweeks'][number]) => number | null | undefined) =>
-    tracked.reduce((s, g) => s + (pick(g) ?? 0), 0);
-  const xg = sum((g) => g.stats.expectedGoals);
-  const xa = sum((g) => g.stats.expectedAssists);
-  const hasXgi = tracked.some((g) => g.stats.expectedGoalInvolvements !== null);
-  const minutes = sum((g) => g.minutes);
-  const goals = sum((g) => g.stats.goalsScored);
+  const xg = tally(gameweeks, (g) => g.stats.expectedGoals);
+  const xa = tally(gameweeks, (g) => g.stats.expectedAssists);
+  const xgi = tally(gameweeks, weekXgi);
+  const xgc = tally(gameweeks, (g) => g.stats.expectedGoalsConceded);
+  if (!xg && !xa && !xgi && !xgc) return null;
   return {
-    xg,
-    xa,
-    xgi: hasXgi ? sum((g) => g.stats.expectedGoalInvolvements) : xg + xa,
-    xgc: tracked.some((g) => g.stats.expectedGoalsConceded !== null)
-      ? sum((g) => g.stats.expectedGoalsConceded)
-      : null,
-    goals,
-    minutes,
-    xgPer90: minutes > 0 ? (xg / minutes) * 90 : null,
-    xaPer90: minutes > 0 ? (xa / minutes) * 90 : null,
-    goalsMinusXg: goals - xg,
+    xg: xg?.total ?? null,
+    xa: xa?.total ?? null,
+    xgi: xgi?.total ?? null,
+    xgc: xgc?.total ?? null,
+    goals: xg?.goals ?? 0,
+    minutes: xg?.minutes ?? 0,
+    xgPer90: per90(xg),
+    xaPer90: per90(xa),
+    goalsMinusXg: xg ? xg.goals - xg.total : null,
   };
 }
 
@@ -107,7 +134,11 @@ export function xgTiles(
     ...(defensive ? [{ key: 'xgc', label: 'xGC', value: two(x.xgc) }] : []),
     { key: 'xg90', label: 'xG/90', value: two(x.xgPer90) },
     { key: 'xa90', label: 'xA/90', value: two(x.xaPer90) },
-    { key: 'gxg', label: 'G−xG', value: signedTwo(x.goalsMinusXg) },
+    {
+      key: 'gxg',
+      label: 'G−xG',
+      value: x.goalsMinusXg === null ? MISSING : signedTwo(x.goalsMinusXg),
+    },
   ];
 }
 
