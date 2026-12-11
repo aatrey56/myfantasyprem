@@ -7020,6 +7020,14 @@ components:
         - expectedGoalInvolvements
         - ictIndex
         - defensiveContribution
+        - goalsConceded
+        - ownGoals
+        - penaltiesSaved
+        - yellowCards
+        - redCards
+        - saves
+        - bps
+        - expectedGoalsConceded
       properties:
         season:
           type: string
@@ -7052,6 +7060,23 @@ components:
         defensiveContribution:
           type: [integer, 'null']
           description: FPL's defensive contribution count (CBI, tackles, recoveries).
+        goalsConceded:
+          type: [integer, 'null']
+        ownGoals:
+          type: [integer, 'null']
+        penaltiesSaved:
+          type: [integer, 'null']
+        yellowCards:
+          type: [integer, 'null']
+        redCards:
+          type: [integer, 'null']
+        saves:
+          type: [integer, 'null']
+        bps:
+          type: [integer, 'null']
+          description: Bonus points system score, summed over the season.
+        expectedGoalsConceded:
+          type: [number, 'null']
     PlayerDetailResponse:
       type: object
       required: [data, meta]

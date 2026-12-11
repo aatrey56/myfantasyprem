@@ -42,5 +42,8 @@ func pastSeason(h history.Season) PlayerSeasonTotals {
 		ExpectedGoals: f32(h.ExpectedGoals), ExpectedAssists: f32(h.ExpectedAssists),
 		ExpectedGoalInvolvements: f32(h.ExpectedGoalInvolvements), IctIndex: f32(h.ICTIndex),
 		DefensiveContribution: h.DefensiveContribution,
+		GoalsConceded:         h.GoalsConceded, OwnGoals: h.OwnGoals, PenaltiesSaved: h.PenaltiesSaved,
+		YellowCards: h.YellowCards, RedCards: h.RedCards, Saves: h.Saves, Bps: h.BPS,
+		ExpectedGoalsConceded: f32(h.ExpectedGoalsConceded),
 	}
 }

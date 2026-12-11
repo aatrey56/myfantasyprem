@@ -3847,6 +3847,15 @@ export interface components {
             ictIndex: number | null;
             /** @description FPL's defensive contribution count (CBI, tackles, recoveries). */
             defensiveContribution: number | null;
+            goalsConceded: number | null;
+            ownGoals: number | null;
+            penaltiesSaved: number | null;
+            yellowCards: number | null;
+            redCards: number | null;
+            saves: number | null;
+            /** @description Bonus points system score, summed over the season. */
+            bps: number | null;
+            expectedGoalsConceded: number | null;
         };
         PlayerDetailResponse: {
             data: components["schemas"]["PlayerDetail"];
