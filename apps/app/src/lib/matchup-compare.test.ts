@@ -136,6 +136,19 @@ describe('compareSeasons', () => {
     expect(rows.startSit.bars).toEqual({ left: 1, right: 1 });
   });
 
+  it('compares start/sit at the whole percentages shown', () => {
+    const s = teamSeasons(
+      [standing('x', 1, 1, 0, 0, 50, 40, ['W']), standing('y', 2, 1, 0, 0, 50, 40, ['W'])],
+      [sit('x', 0.947, [[1, 50]]), sit('y', 0.951, [[1, 50]])],
+    );
+    // 95% and 95%: a tie, though 0.951 > 0.947.
+    expect(byKey(compareSeasons(s.get('x'), s.get('y'))).startSit).toMatchObject({
+      left: '95%',
+      right: '95%',
+      better: null,
+    });
+  });
+
   it('mirrors when the sides swap', () => {
     const rows = byKey(compareSeasons(seasons.get('b'), seasons.get('a')));
     expect(rows.rank.better).toBe('left');

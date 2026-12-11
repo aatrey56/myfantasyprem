@@ -105,6 +105,9 @@ export function barsOf(
   return top > 0 ? { left: l / top, right: r / top } : null;
 }
 
+const percent = (accuracy: number | null | undefined) =>
+  accuracy === null || accuracy === undefined ? null : Math.round(accuracy * 100);
+
 const perGame = (total: number, played: number) =>
   played > 0 ? Math.round((total / played) * 10) / 10 : null;
 
@@ -199,7 +202,8 @@ export function compareSeasons(l: TeamSeason | undefined, r: TeamSeason | undefi
       label: 'Start/sit',
       left: accuracyLabel(l?.accuracy),
       right: accuracyLabel(r?.accuracy),
-      better: betterOf(l?.accuracy, r?.accuracy),
+      // At the whole percentages shown: 95% against 95% is a tie.
+      better: betterOf(percent(l?.accuracy), percent(r?.accuracy)),
       bars: barsOf(l?.accuracy, r?.accuracy) ?? undefined,
     },
   ];
