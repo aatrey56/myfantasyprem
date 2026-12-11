@@ -12,7 +12,6 @@ import { Screen } from '../Screen';
 import { SectionHeader } from '../SectionHeader';
 import { Skeleton, SkeletonRows } from '../Skeleton';
 import { MatchupProjection } from '../projections/MatchupProjection';
-import { oddsById } from '../projections/WinChance';
 import { GameweekSwitcher } from '../team/GameweekSwitcher';
 import { GameweekPicker } from './GameweekPicker';
 import { H2HComparison } from './H2HComparison';
@@ -157,7 +156,6 @@ export function MatchupScreen({ leagueId, gameweek, matchupId, onChangeGameweek 
   const past = gw !== undefined && current !== undefined && gw < current;
   const projections = useLeagueProjections(leagueId, inSeason && !past ? gw : undefined);
   const projected = projections.data?.data;
-  const odds = useMemo(() => oddsById(projected), [projected]);
   const wide = width >= 1240;
 
   const stepper =
@@ -260,7 +258,6 @@ export function MatchupScreen({ leagueId, gameweek, matchupId, onChangeGameweek 
                 myTeamId={myTeamId}
                 selectedId={upChosen}
                 records={records}
-                odds={odds}
                 onSelect={(id) => select(id, true)}
                 testID="matchup-list"
                 compact
@@ -346,7 +343,6 @@ export function MatchupScreen({ leagueId, gameweek, matchupId, onChangeGameweek 
           myTeamId={myTeamId}
           selectedId={chosen}
           records={records}
-          odds={odds}
           onSelect={(id) => select(id, true)}
           testID="matchup-list"
           compact

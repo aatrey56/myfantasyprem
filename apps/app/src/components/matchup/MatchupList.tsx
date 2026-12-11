@@ -133,6 +133,7 @@ export function MatchupList({
               onPressIn={() => prefetch.matchup(leagueId, m.gameweek, m.id)}
               accessibilityLabel={label}
               accessibilityState={{ selected: selectedId === m.id }}
+              aria-current={selectedId === m.id ? 'true' : undefined}
               style={(s: PressState) => [
                 {
                   flexDirection: 'row',
@@ -389,7 +390,7 @@ function CompactBody({
           numberOfLines={1}
           color={live ? colors.accentBright : undefined}
           muted={!live}
-          testID={`matchup-row-${id}-state`}
+          testID={`matchup-state-${id}`}
           style={{ fontSize: 10 }}
         >
           {state === 'upcoming' ? 'vs' : st.label}
@@ -444,7 +445,7 @@ function TeamLine({
         numeric
         muted={leadOf(pts, other) === 'trail'}
         style={{ minWidth: 28, textAlign: 'right' }}
-        testID={`matchup-row-${id}-${align}-points`}
+        testID={`matchup-points-${id}-${align}`}
       >
         {pts === null ? '' : String(pts)}
       </AppText>

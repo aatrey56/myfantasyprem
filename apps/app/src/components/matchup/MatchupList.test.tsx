@@ -80,11 +80,11 @@ describe('compact MatchupList (the Match tab)', () => {
     expect(within(c).getAllByTestId('matchup-rank-left')[0]).toHaveTextContent('#6');
     expect(within(c).getByTestId('matchup-name-left')).toHaveTextContent('Sunday League Heroes');
     expect(within(c).getByTestId('matchup-record-left')).toHaveTextContent('3-0-3 ▼2L');
-    expect(within(c).getByTestId('matchup-row-mu_1-left-points')).toHaveTextContent('12');
+    expect(within(c).getByTestId('matchup-points-mu_1-left')).toHaveTextContent('12');
     expect(within(c).getByTestId('matchup-rank-right')).toHaveTextContent('#7');
     expect(within(c).getByTestId('matchup-record-right')).toHaveTextContent('2-1-3 ▲1W');
-    expect(within(c).getByTestId('matchup-row-mu_1-right-points')).toHaveTextContent('23');
-    expect(within(c).getByTestId('matchup-row-mu_1-state')).toHaveTextContent('Live');
+    expect(within(c).getByTestId('matchup-points-mu_1-right')).toHaveTextContent('23');
+    expect(within(c).getByTestId('matchup-state-mu_1')).toHaveTextContent('Live');
     // No hero bars, emblem or avatars.
     expect(within(c).queryByText('VS')).toBeNull();
     expect(within(c).queryByTestId('avatar-left')).toBeNull();
@@ -111,25 +111,27 @@ describe('compact MatchupList (the Match tab)', () => {
     expect(card('mu_2')).toHaveStyle({ borderColor: accent, borderLeftWidth: 1 });
     expect(card('mu_2').props.accessibilityState).toMatchObject({ selected: true });
     expect(card('mu_1').props.accessibilityState).toMatchObject({ selected: false });
+    expect(card('mu_2').props['aria-current']).toBe('true');
+    expect(card('mu_1').props['aria-current']).toBeUndefined();
   });
 
   it('final against the league average; an unknown state and run render neutrally', async () => {
     await render(<MatchupList leagueId="lg_1" matchups={[final, odd]} records={records} compact />);
     const f = card('mu_2');
-    expect(within(f).getByTestId('matchup-row-mu_2-state')).toHaveTextContent('Final');
+    expect(within(f).getByTestId('matchup-state-mu_2')).toHaveTextContent('Final');
     expect(within(f).getByTestId('matchup-record-left')).toHaveTextContent('4-0-2');
     expect(within(f).getByTestId('matchup-name-right')).toHaveTextContent('League average');
-    expect(within(f).getByTestId('matchup-row-mu_2-right-points')).toHaveTextContent('41');
+    expect(within(f).getByTestId('matchup-points-mu_2-right')).toHaveTextContent('41');
     const o = card('mu_3');
-    expect(within(o).getByTestId('matchup-row-mu_3-state')).toHaveTextContent('Scores');
+    expect(within(o).getByTestId('matchup-state-mu_3')).toHaveTextContent('Scores');
     expect(within(o).getByTestId('matchup-record-left')).toHaveTextContent('0-0-0 1X');
   });
 
   it('a scheduled pairing shows vs and no scores', async () => {
     await render(<MatchupList leagueId="lg_1" matchups={[upcoming]} records={records} compact />);
     const c = card('mu_4');
-    expect(within(c).getByTestId('matchup-row-mu_4-state')).toHaveTextContent('vs');
-    expect(within(c).getByTestId('matchup-row-mu_4-left-points')).toHaveTextContent('');
+    expect(within(c).getByTestId('matchup-state-mu_4')).toHaveTextContent('vs');
+    expect(within(c).getByTestId('matchup-points-mu_4-left')).toHaveTextContent('');
     expect(within(c).getByTestId('matchup-record-right')).toHaveTextContent('4-0-2');
   });
 });
