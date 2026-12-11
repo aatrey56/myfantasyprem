@@ -67,7 +67,7 @@ func (s *Server) GetLeagueStatus(ctx context.Context, r GetLeagueStatusRequestOb
 			continue
 		}
 		t := totals[id]
-		available = append(available, statuspage.Available{ID: id, Position: string(pl.Position), Form: t.form, TotalPoints: t.points})
+		available = append(available, statuspage.Available{ID: id, Position: string(pl.Position), Form: t.display, TotalPoints: t.points})
 	}
 	weeks := statuspage.Upcoming(next)
 	for _, a := range statuspage.TopAvailable(available) {

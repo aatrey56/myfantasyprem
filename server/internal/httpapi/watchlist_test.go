@@ -80,8 +80,9 @@ func TestWatchlist(t *testing.T) {
 	})
 }
 
-// Risers and fallers order by formChange, which is form minus the two
-// gameweeks before; season stats add up from the scored rows.
+// Risers and fallers order by formChange, which is form minus the same
+// mean over the 30 days before form's window; season stats add up from the
+// scored rows.
 func TestPlayersFormChangeAndSeasonStats(t *testing.T) {
 	f := newDemoFixture(t)
 	base := "/v1/leagues/" + f.league + "/players?status=all&limit=100"
@@ -103,16 +104,15 @@ func TestPlayersFormChangeAndSeasonStats(t *testing.T) {
 			}
 		}
 	}
-	// formChange is form minus the mean of gameweeks 3-4 (form is 5-6).
+	// formChange is form minus the mean over the 30 days before form's
+	// window (status_test.go: demoForm).
 	var top PlayerListResponse
 	f.get(t, f.token, base+"&sort=total_points", &top)
 	it := top.Data[0]
 	var detail PlayerDetailResponse
 	f.get(t, f.token, "/v1/leagues/"+f.league+"/players/"+it.Player.Id, &detail)
-	pts := map[int]int{}
 	goals, assists := 0, 0
 	for _, g := range detail.Data.Gameweeks {
-		pts[g.Gameweek] = g.Points
 		if g.Stats.GoalsScored != nil {
 			goals += *g.Stats.GoalsScored
 		}
@@ -120,10 +120,10 @@ func TestPlayersFormChangeAndSeasonStats(t *testing.T) {
 			assists += *g.Stats.Assists
 		}
 	}
-	prev := float64(pts[3]+pts[4]) / 2
-	want := float32(roundTo(float64(*it.Form)-roundTo(prev, 1), 1))
+	prev := demoForm(f.srv.mustWorld(t), detail.Data, demoPrevFrom, demoFormFrom)
+	want := float32(roundTo(float64(*it.Form)-prev, 1))
 	if *it.FormChange != want {
-		t.Errorf("formChange = %v, want %v (form %v, gameweeks 3-4 %v)", *it.FormChange, want, *it.Form, pts)
+		t.Errorf("formChange = %v, want %v (form %v, before %v)", *it.FormChange, want, *it.Form, prev)
 	}
 	if it.SeasonStats.Goals != goals || it.SeasonStats.Assists != assists {
 		t.Errorf("season goals/assists = %d/%d, game log %d/%d", it.SeasonStats.Goals, it.SeasonStats.Assists, goals, assists)

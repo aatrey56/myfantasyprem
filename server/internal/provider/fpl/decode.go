@@ -35,6 +35,9 @@ type rawElement struct {
 	ChanceNext *int       `json:"chance_of_playing_next_round"`
 	DraftRank  int        `json:"draft_rank"`
 	BirthDate  *string    `json:"birth_date"`
+	// Form is FPL's own form, a decimal string ("6.0"); absent from older
+	// feeds.
+	Form *decimal `json:"form"`
 }
 
 type rawElementType struct {
@@ -357,6 +360,7 @@ func decodeBootstrap(body []byte) (*provider.Bootstrap, *bootstrapIndex, error) 
 			NewsAt:          e.NewsAdded,
 			ChanceNext:      e.ChanceNext,
 			DraftRank:       e.DraftRank,
+			Form:            e.Form.value(),
 		}
 		if e.BirthDate != nil {
 			if d, err := time.Parse("2006-01-02", *e.BirthDate); err == nil {

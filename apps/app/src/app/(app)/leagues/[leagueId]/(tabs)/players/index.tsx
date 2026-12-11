@@ -88,7 +88,7 @@ function useDebounced<T>(value: T, ms: number): T {
  * Players tab (SLEEPER-OBSERVED): the nav card under the top tabs, then one
  * of four views. Available (and Search) list every player with filter
  * chips, a sort and an action per row: + adds a free agent, the W badge
- * claims on waivers, ⇄ opens a trade with the owner. Trend lists 2-GW form
+ * claims on waivers, ⇄ opens a trade with the owner. Trend lists form
  * risers or fallers; Leaders the top scorers for the season or gameweek.
  */
 export default function PlayersScreen() {

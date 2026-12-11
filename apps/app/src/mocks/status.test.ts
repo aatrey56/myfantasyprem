@@ -81,11 +81,14 @@ describe('mock league status', () => {
     }
     const forms = s.topAvailable.map((p) => p.form!);
     expect(forms).toEqual([...forms].sort((a, b) => b - a));
-    // Form is (GW5 + GW6) / 2 while gameweek 7 is live, a gameweek
-    // without minutes counting as 0.
+    // Form is points per match over the 30 days up to gameweek 6's last
+    // kickoff while gameweek 7 is live. The mock clubs play once a week:
+    // gameweek 2's matches kicked off 28 days to 29 days 3 hours before
+    // it and gameweek 1's at least 35 days, so form is
+    // (GW2 + ... + GW6) / 5, a match without minutes counting as 0.
     for (const p of s.topAvailable) {
-      const sum = [5, 6].reduce((a, gw) => a + pointsFor(p.player.id, gw), 0);
-      expect(p.form).toBe(Math.round((sum / 2) * 10) / 10);
+      const sum = [2, 3, 4, 5, 6].reduce((a, gw) => a + pointsFor(p.player.id, gw), 0);
+      expect(p.form).toBe(Math.round((sum / 5) * 10) / 10);
     }
     expect(s.topAvailable[0]!.upcoming.map((u) => u.gameweek)).toEqual([
       CURRENT_GW + 1,

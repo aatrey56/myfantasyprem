@@ -108,6 +108,19 @@ func TestSeasonIngest(t *testing.T) {
 			t.Errorf("postponed = %d", postponed)
 		}
 
+		// FPL's own form is kept on the player; none when the feed has none.
+		ids := playerIDs(t, repo)
+		form := map[string]*float64{}
+		for _, p := range players {
+			form[p.ID] = p.FPLForm
+		}
+		if f := form[ids["1002"]]; f == nil || *f != 6 {
+			t.Errorf("player 1002 FPL form = %v, want 6", f)
+		}
+		if f := form[ids["1004"]]; f != nil {
+			t.Errorf("player 1004 FPL form = %v, want none", *f)
+		}
+
 		// Ids are stable: a second ingest maps every upstream id to the same one.
 		before := playerIDs(t, repo)
 		b, _ := src.Bootstrap(ctx)

@@ -54,6 +54,16 @@ func TestRealBootstrapDecodes(t *testing.T) {
 		s.Scoring.DefensiveContribution != 2 {
 		t.Errorf("settings = %+v", s)
 	}
+	// FPL Draft publishes its own form on every element: Caicedo's is "1.0"
+	// in this snapshot, and every player has one.
+	for _, p := range b.Players {
+		if p.Form == nil {
+			t.Fatalf("%s has no form", p.DisplayName)
+		}
+		if p.ExternalID == "486672" && *p.Form != 1 {
+			t.Errorf("Caicedo's form = %v, want 1.0", *p.Form)
+		}
+	}
 }
 
 // FPL Draft names its settings differently from classic FPL: squad
