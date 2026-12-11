@@ -329,6 +329,12 @@ func apply(ctx context.Context, tx pgx.Tx, b Batch) error {
 			c.ID, Season, c.Code, c.Name)
 	}
 	for _, pl := range b.Players {
+		// Unknown set pieces ($15 false): a stored player keeps its orders,
+		// a new one gets none.
+		sp := pl.SetPieces
+		if !b.SetPiecesKnown {
+			sp = provider.SetPieces{}
+		}
 		batch.Queue(`INSERT INTO players (id, first_name, last_name, display_name, position, club_id, availability, news,
 		               news_at, chance_next, draft_rank, penalties_order, corners_order, direct_fk_order)
 		             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
@@ -336,17 +342,20 @@ func apply(ctx context.Context, tx pgx.Tx, b Batch) error {
 		               display_name = EXCLUDED.display_name, position = EXCLUDED.position, club_id = EXCLUDED.club_id,
 		               availability = EXCLUDED.availability, news = EXCLUDED.news, news_at = EXCLUDED.news_at,
 		               chance_next = EXCLUDED.chance_next, draft_rank = EXCLUDED.draft_rank,
-		               penalties_order = EXCLUDED.penalties_order, corners_order = EXCLUDED.corners_order,
-		               direct_fk_order = EXCLUDED.direct_fk_order, updated_at = now()
+		               penalties_order = CASE WHEN $15::boolean THEN EXCLUDED.penalties_order ELSE players.penalties_order END,
+		               corners_order = CASE WHEN $15::boolean THEN EXCLUDED.corners_order ELSE players.corners_order END,
+		               direct_fk_order = CASE WHEN $15::boolean THEN EXCLUDED.direct_fk_order ELSE players.direct_fk_order END,
+		               updated_at = now()
 		             WHERE (players.first_name, players.last_name, players.display_name, players.position, players.club_id,
-		                    players.availability, players.news, players.news_at, players.chance_next, players.draft_rank,
-		                    players.penalties_order, players.corners_order, players.direct_fk_order)
+		                    players.availability, players.news, players.news_at, players.chance_next, players.draft_rank)
 		                   IS DISTINCT FROM (EXCLUDED.first_name, EXCLUDED.last_name, EXCLUDED.display_name, EXCLUDED.position,
 		                    EXCLUDED.club_id, EXCLUDED.availability, EXCLUDED.news, EXCLUDED.news_at, EXCLUDED.chance_next,
-		                    EXCLUDED.draft_rank, EXCLUDED.penalties_order, EXCLUDED.corners_order, EXCLUDED.direct_fk_order)`,
+		                    EXCLUDED.draft_rank)
+		                OR ($15::boolean AND (players.penalties_order, players.corners_order, players.direct_fk_order)
+		                   IS DISTINCT FROM (EXCLUDED.penalties_order, EXCLUDED.corners_order, EXCLUDED.direct_fk_order))`,
 			pl.ID, pl.FirstName, pl.LastName, pl.DisplayName, string(pl.Position), pl.ClubID, pl.Availability, pl.News,
-			pl.NewsAt, pl.ChanceNext, pl.DraftRank, pl.SetPieces.Penalties, pl.SetPieces.CornersAndIndirectFreekicks,
-			pl.SetPieces.DirectFreekicks)
+			pl.NewsAt, pl.ChanceNext, pl.DraftRank, sp.Penalties, sp.CornersAndIndirectFreekicks, sp.DirectFreekicks,
+			b.SetPiecesKnown)
 	}
 	for _, f := range b.Fixtures {
 		var gw *int

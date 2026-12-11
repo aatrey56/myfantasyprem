@@ -66,3 +66,31 @@ func TestBootstrapKeepsLastSetPiecesWhenClassicFails(t *testing.T) {
 		t.Errorf("classic invalid: last good orders lost: %+v", sp)
 	}
 }
+
+// SetPiecesKnown says whether the orders are a real read: false only when
+// classic fails before any good read (e.g. after a restart).
+func TestBootstrapSetPiecesKnown(t *testing.T) {
+	fsys := testFS(t, nil)
+	good := fsys["classic/bootstrap-static.json"]
+	delete(fsys, "classic/bootstrap-static.json")
+	c := New(Options{Transport: DirTransport{FS: fsys}, Logger: quiet(), MinInterval: -1, MaxAttempts: 1})
+	known := func() bool {
+		t.Helper()
+		b, err := c.Bootstrap(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b.SetPiecesKnown
+	}
+	if known() {
+		t.Error("classic failed with no last good read: known")
+	}
+	fsys["classic/bootstrap-static.json"] = good
+	if !known() {
+		t.Error("classic read: not known")
+	}
+	delete(fsys, "classic/bootstrap-static.json")
+	if !known() {
+		t.Error("classic failed after a good read: last good orders not known")
+	}
+}

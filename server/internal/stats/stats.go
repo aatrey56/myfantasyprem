@@ -243,15 +243,19 @@ type Snapshot struct {
 // Batch is one ingest, applied atomically. Nil or empty parts are left
 // alone; Live replaces every row of its gameweek.
 type Batch struct {
-	Provider  string
-	Mappings  []Mapping
-	Clubs     []Club
-	Players   []Player
-	Gameweeks []Gameweek
-	Fixtures  []Fixture
-	Status    *Status
-	Live      *LiveRows
-	Snapshots []Snapshot
+	Provider string
+	Mappings []Mapping
+	Clubs    []Club
+	Players  []Player
+	// SetPiecesKnown: Players' SetPieces are a real read, and a nil order
+	// clears the stored one. False: each player keeps its stored orders
+	// (a new one gets none).
+	SetPiecesKnown bool
+	Gameweeks      []Gameweek
+	Fixtures       []Fixture
+	Status         *Status
+	Live           *LiveRows
+	Snapshots      []Snapshot
 	// Rescore marks gameweeks whose league scores must be recomputed
 	// (see Repo.RescorePending), atomically with the rest of the batch.
 	Rescore []int

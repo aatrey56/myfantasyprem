@@ -336,8 +336,8 @@ func (c *Client) forgetURL(url string) {
 // orders come from classic FPL's bootstrap (Draft's are always null),
 // joined on code: one more request per bootstrap, answered from a 304 when
 // unchanged. If classic fails, the last good classic bootstrap's orders
-// are used (none before the first), so a classic outage never blocks the
-// Draft sync.
+// are used, so a classic outage never blocks the Draft sync. Before the
+// first good read there are none, and SetPiecesKnown is false.
 func (c *Client) Bootstrap(ctx context.Context) (*provider.Bootstrap, error) {
 	b, _, err := c.bootstrap(ctx)
 	if err != nil {
@@ -352,6 +352,7 @@ func (c *Client) Bootstrap(ctx context.Context) (*provider.Bootstrap, error) {
 			"err", cerr, "have_last", idx != nil)
 	}
 	if idx != nil {
+		b.SetPiecesKnown = true
 		for i := range b.Players {
 			b.Players[i].SetPieces = idx.setPieces[b.Players[i].ExternalID]
 		}

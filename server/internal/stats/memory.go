@@ -275,6 +275,9 @@ func (m *Memory) Apply(_ context.Context, b Batch) error {
 		m.clubs[c.ID] = c
 	}
 	for _, p := range b.Players {
+		if !b.SetPiecesKnown {
+			p.SetPieces = m.players[p.ID].SetPieces
+		}
 		m.players[p.ID] = p
 	}
 	for _, g := range b.Gameweeks {

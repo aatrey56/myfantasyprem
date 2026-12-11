@@ -97,6 +97,10 @@ type Bootstrap struct {
 	Clubs     []Club
 	Gameweeks []Gameweek
 	Settings  GameSettings
+	// SetPiecesKnown: the players' SetPieces are a real read (fresh or the
+	// last good one). False when no orders could be had (e.g. classic FPL
+	// down since a restart): stores then keep the orders they have.
+	SetPiecesKnown bool
 	// Payload is the upstream response as received, for the audit log
 	// (stat_snapshots). Never parse it outside the provider.
 	Payload []byte
