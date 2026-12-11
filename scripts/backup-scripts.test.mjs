@@ -10,6 +10,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -91,12 +92,20 @@ test('local-only: dumps, verifies, writes the checksum, never uploads, pings the
   assert.match(sb.calls(), /wget .* http:\/\/hc\/x$/m);
 });
 
-test('local-only also when only the bucket or only the key id is empty', () => {
+test('local-only when no R2 variables are set beyond the example bucket', () => {
+  const sb = sandbox();
+  const r = sb.run('backup.sh', [], { BACKUP_S3_BUCKET: 'b', BACKUP_S3_ENDPOINT: 'http://minio' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.doesNotMatch(sb.calls(), /rclone/);
+});
+
+test('half an R2 configuration fails instead of quietly staying local', () => {
   for (const missing of ['BACKUP_S3_BUCKET', 'BACKUP_S3_ACCESS_KEY_ID']) {
     const sb = sandbox();
     const r = sb.run('backup.sh', [], { ...S3, [missing]: '' });
-    assert.equal(r.status, 0, r.stderr);
-    assert.doesNotMatch(sb.calls(), /rclone/, missing);
+    assert.notEqual(r.status, 0, missing);
+    assert.match(r.stderr, /half configured/, missing);
+    assert.equal(sb.dumps().length, 0, missing);
   }
 });
 
@@ -118,13 +127,61 @@ test('keeps the newest 7 dumps by default, the one just written included', () =>
   assert.ok(existsSync(join(sb.local, `${kept[6]}.sha256`)));
 });
 
-test('BACKUP_LOCAL_KEEP overrides the count, tagged dumps count, the new dump survives at 1', () => {
+test('BACKUP_LOCAL_KEEP overrides the count, the new dump survives at 1', () => {
   const sb = sandbox();
   sb.seed(3);
-  writeFileSync(join(sb.local, 'db-20260110T000000Z-predeploy.dump'), 'old');
   const r = sb.run('backup.sh', [], { BACKUP_LOCAL_KEEP: '1' });
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(sb.dumps(), [r.stdout.trim()]);
+});
+
+test('tagged dumps are kept separately: a deploy burst cannot push out nightly dumps', () => {
+  const sb = sandbox();
+  sb.seed(2); // Jan 1-2 nightly
+  for (let i = 10; i <= 14; i++)
+    writeFileSync(join(sb.local, `db-202601${i}T120000Z-predeploy.dump`), 'old');
+  const r = sb.run('backup.sh', [], { BACKUP_LOCAL_KEEP: '2', BACKUP_TAG: 'predeploy' });
+  assert.equal(r.status, 0, r.stderr);
+  // nightly: both kept (2 of 2); tagged: the new one and Jan 14
+  assert.deepEqual(sb.dumps(), [
+    'db-20260101T031500Z.dump',
+    'db-20260102T031500Z.dump',
+    'db-20260114T120000Z-predeploy.dump',
+    r.stdout.trim(),
+  ]);
+});
+
+test('a zero-padded BACKUP_LOCAL_KEEP is decimal, not octal', () => {
+  for (const [value, kept] of [
+    ['010', 10],
+    ['08', 8],
+  ]) {
+    const sb = sandbox();
+    sb.seed(12);
+    const r = sb.run('backup.sh', [], { BACKUP_LOCAL_KEEP: value });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(sb.dumps().length, kept, value);
+  }
+});
+
+test('a failed dump leaves no partial file; old partials and orphan checksums are swept', () => {
+  const sb = sandbox();
+  const failing = sandbox();
+  writeFileSync(join(failing.root, 'bin', 'pg_restore'), '#!/bin/sh\nexit 1\n');
+  const r1 = failing.run('backup.sh');
+  assert.notEqual(r1.status, 0);
+  assert.deepEqual(readdirSync(failing.local), []);
+
+  const old = join(sb.local, 'db-20260101T031500Z.dump.partial');
+  writeFileSync(old, 'partial');
+  const past = new Date(Date.now() - 3 * 86400_000);
+  utimesSync(old, past, past);
+  writeFileSync(join(sb.local, 'db-20260102T031500Z.dump.sha256'), 'orphan');
+  const r2 = sb.run('backup.sh');
+  assert.equal(r2.status, 0, r2.stderr);
+  assert.ok(!existsSync(old));
+  assert.ok(!existsSync(join(sb.local, 'db-20260102T031500Z.dump.sha256')));
+  assert.ok(existsSync(join(sb.local, `${r2.stdout.trim()}.sha256`)));
 });
 
 test('an invalid BACKUP_LOCAL_KEEP falls back to 7', () => {

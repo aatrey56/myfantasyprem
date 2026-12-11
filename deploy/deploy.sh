@@ -42,6 +42,10 @@ envget() { grep -E "^$1=" "$ENV_FILE" | tail -n 1 | cut -d= -f2- | sed -e 's/^"/
 current_tag() { cat "$RELEASE" 2>/dev/null || echo latest; }
 api_image() { local i; i="$(envget API_IMAGE)"; echo "${i:-ghcr.io/OWNER/myfantasyprem-api}"; }
 dc() { API_TAG="${API_TAG:-$(current_tag)}" docker compose -f "$DIR/compose.prod.yml" --env-file "$ENV_FILE" "$@"; }
+# The backup image is built from deploy/backup: rebuild it (cached, quick) so a
+# pull that changed the scripts takes effect. SKIP_BACKUP=1 skips the
+# pre-deploy backup if this build cannot run (no network for apk, say).
+backup_run() { dc build -q backup && dc run --rm backup "$@"; }
 
 # web_root: the directory Caddy serves (WEB_ROOT, relative to deploy/).
 web_root() {
@@ -180,7 +184,7 @@ deploy)
 	dc up -d postgres
 	if [ "${SKIP_BACKUP:-}" != 1 ]; then
 		say "pre-deploy backup"
-		BACKUP_TAG=predeploy dc run --rm backup backup.sh
+		BACKUP_TAG=predeploy backup_run backup.sh
 	else
 		say "skipping pre-deploy backup (SKIP_BACKUP=1)"
 	fi
@@ -310,7 +314,7 @@ migrate-from-dump)
 		[ "$replace" = yes ] || die "the database already has $tables tables; --replace drops them all (take deploy.sh backup first)"
 		if [ "${SKIP_BACKUP:-}" != 1 ]; then
 			say "backup before replacing"
-			BACKUP_TAG=predump dc run --rm backup backup.sh
+			BACKUP_TAG=predump backup_run backup.sh
 		fi
 		say "stopping api; dropping schema public"
 		dc stop api || true
@@ -331,12 +335,12 @@ migrate-from-dump)
 	say "loaded $file. Start the API again with deploy.sh up (it was stopped if --replace was used)"
 	;;
 seed) die "seed loads the fictional demo world; never on the production database" ;;
-backup) dc run --rm backup backup.sh ;;
+backup) backup_run backup.sh ;;
 restore)
 	if [[ " $* " == *" --replace "* ]]; then
 		say "stopping api for the restore"
 		dc stop api
-		RESTORE_CONFIRM=yes dc run --rm backup restore.sh "$@" || {
+		RESTORE_CONFIRM=yes backup_run restore.sh "$@" || {
 			# Report what is there rather than assume. restore.sh swaps in one
 			# transaction, but a kill mid-swap can leave $db closed to sessions.
 			db="$(envget POSTGRES_DB)"
@@ -353,7 +357,7 @@ restore)
 		dc start api
 		wait_healthy 120 && say "api healthy on the restored database"
 	else
-		dc run --rm backup restore.sh "$@"
+		backup_run restore.sh "$@"
 	fi
 	;;
 psql) dc exec postgres psql -U "$(envget POSTGRES_USER)" -d "$(envget POSTGRES_DB)" ;;

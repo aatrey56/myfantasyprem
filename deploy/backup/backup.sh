@@ -22,6 +22,7 @@
 
 fail() {
 	log "backup FAILED: $*"
+	[ -n "${file:-}" ] && rm -f "$file.partial"
 	[ -n "${BACKUP_HEARTBEAT_URL:-}" ] && wget -q -T 10 -O /dev/null "${BACKUP_HEARTBEAT_URL%/}/fail" || true
 	exit 1
 }
@@ -61,19 +62,31 @@ else
 	log "off-site upload skipped: R2 not configured (set BACKUP_S3_* in deploy/.env); the dump stays in $LOCAL_DIR"
 fi
 
-# Keep the newest N dumps (names start with the database, then a UTC stamp, so
-# a reverse sort is newest first). The dump just written is never removed.
-keep="${BACKUP_LOCAL_KEEP:-7}"
+# Keep the newest N nightly dumps and, separately, the newest N tagged ones
+# (predeploy, predump, ...), so a burst of deploys cannot push out the last
+# good nightly dump. Names start with the database, then a UTC stamp, so a
+# reverse sort is newest first. The dump just written is never removed.
+keep=$(printf '%s' "${BACKUP_LOCAL_KEEP:-7}" | sed 's/^0*//')
 case "$keep" in
-'' | *[!0-9]* | 0)
-	log "warning: BACKUP_LOCAL_KEEP=$keep is not a positive number, using 7"
+'' | *[!0-9]*)
+	log "warning: BACKUP_LOCAL_KEEP=${BACKUP_LOCAL_KEEP:-} is not a positive number, using 7"
 	keep=7
 	;;
 esac
-ls -1 "$LOCAL_DIR" | grep '\.dump$' | sort -r | tail -n +$((keep + 1)) | while read -r old; do
-	[ "$old" = "$name" ] && continue
-	log "pruning local dump $old"
-	rm -f "$LOCAL_DIR/$old" "$LOCAL_DIR/$old.sha256"
+prune() {
+	sort -r | tail -n +$((keep + 1)) | while read -r old; do
+		[ "$old" = "$name" ] && continue
+		log "pruning local dump $old"
+		rm -f "$LOCAL_DIR/$old" "$LOCAL_DIR/$old.sha256"
+	done
+}
+nightly="^${PGDATABASE}-[0-9]{8}T[0-9]{6}Z\\.dump\$"
+ls -1 "$LOCAL_DIR" | grep '\.dump$' | grep -E "$nightly" | prune
+ls -1 "$LOCAL_DIR" | grep '\.dump$' | grep -Ev "$nightly" | prune
+# Leftovers from failed runs: partial dumps, and checksums whose dump is gone.
+find "$LOCAL_DIR" -maxdepth 1 -name '*.dump.partial' -mtime +0 -exec rm -f {} + || true
+for sum in "$LOCAL_DIR"/*.dump.sha256; do
+	if [ -e "$sum" ] && [ ! -e "${sum%.sha256}" ]; then rm -f "$sum"; fi
 done
 
 if [ -n "${BACKUP_HEARTBEAT_URL:-}" ]; then

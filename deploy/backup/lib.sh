@@ -21,6 +21,15 @@ set -eu
 : "${PGUSER:?PGUSER is not set}"
 : "${PGDATABASE:?PGDATABASE is not set}"
 # Off-site storage is on only when both the key id and the bucket are set.
+# Half a configuration (a secret without its key id, or a key id without a
+# bucket) is a mistake, not a choice: fail rather than quietly stay local.
+half=false
+if [ -n "${BACKUP_S3_SECRET_ACCESS_KEY:-}" ] && [ -z "${BACKUP_S3_ACCESS_KEY_ID:-}" ]; then half=true; fi
+if [ -n "${BACKUP_S3_ACCESS_KEY_ID:-}" ] && [ -z "${BACKUP_S3_BUCKET:-}" ]; then half=true; fi
+if [ "$half" = true ]; then
+	printf '%s\n' "R2 is half configured: set BACKUP_S3_ACCESS_KEY_ID, BACKUP_S3_SECRET_ACCESS_KEY and BACKUP_S3_BUCKET, or none of them" >&2
+	exit 1
+fi
 if [ -n "${BACKUP_S3_ACCESS_KEY_ID:-}" ] && [ -n "${BACKUP_S3_BUCKET:-}" ]; then
 	REMOTE_ENABLED=true
 	: "${BACKUP_S3_ENDPOINT:?BACKUP_S3_ENDPOINT is not set}"
