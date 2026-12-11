@@ -192,7 +192,11 @@ describe('H2HComparison', () => {
     expect(
       screen.getByTestId('compare-played-left', { includeHiddenElements: true }),
     ).toHaveTextContent('1/3');
-    marked('compare-played-right');
+    // More starters played is not better: neither side is marked.
+    plain('compare-played-left');
+    plain('compare-played-right');
+    expect(label('played')).not.toContain('Better');
+    expect(screen.getByTestId('compare-row-played').props.accessible).toBe(true);
     expect(screen.getByTestId('yet-to-play-left')).toHaveTextContent('yet to play (2)');
     expect(screen.getByTestId('yet-to-play-right')).toHaveTextContent('yet to play (1)');
     // No schedule yet: the meetings heading waits without a verdict.
@@ -209,5 +213,49 @@ describe('H2HComparison', () => {
     );
     expect(screen.queryByTestId('compare-row-played')).toBeNull();
     expect(screen.queryByTestId('yet-to-play-left')).toBeNull();
+  });
+
+  it('rows and meetings are accessible elements, so the values are read', async () => {
+    await render(
+      <H2HComparison
+        left={side('tm_me', 'Mine FC')}
+        right={side('tm_them', 'Theirs FC')}
+        seasons={seasons}
+        schedule={schedule}
+      />,
+    );
+    expect(screen.getByTestId('compare-row-rank').props.accessible).toBe(true);
+    expect(screen.getByTestId('h2h-meeting-1').props.accessible).toBe(true);
+    expect(screen.getByTestId('h2h-meetings').children.length).toBeGreaterThan(0);
+  });
+
+  it('meetings wait while the schedule or score history is pending: no verdict', async () => {
+    await render(
+      <H2HComparison
+        left={side('tm_me', 'Mine FC')}
+        right={side('tm_them', 'Theirs FC')}
+        seasons={seasons}
+        schedule={schedule}
+        meetingsStatus="pending"
+      />,
+    );
+    expect(screen.getByTestId('h2h-meetings')).toBeTruthy();
+    expect(screen.queryByTestId('h2h-meetings-none')).toBeNull();
+    expect(screen.queryByTestId('h2h-meetings-error')).toBeNull();
+    expect(screen.queryByTestId('h2h-meeting-1')).toBeNull();
+  });
+
+  it('meetings that failed to load say unavailable, never "no meetings yet"', async () => {
+    await render(
+      <H2HComparison
+        left={side('tm_me', 'Mine FC')}
+        right={side('tm_them', 'Theirs FC')}
+        seasons={seasons}
+        meetingsStatus="error"
+      />,
+    );
+    expect(screen.getByTestId('h2h-meetings-error')).toHaveTextContent('Meetings unavailable');
+    expect(screen.queryByTestId('h2h-meetings-none')).toBeNull();
+    expect(screen.queryByTestId('h2h-meetings-record')).toBeNull();
   });
 });

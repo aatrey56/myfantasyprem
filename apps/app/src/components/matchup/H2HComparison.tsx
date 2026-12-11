@@ -28,6 +28,11 @@ interface Props {
   seasons: ReadonlyMap<string, TeamSeason>;
   /** The league's schedule, for the meetings this season; omitted while it loads. */
   schedule?: readonly Schemas['ScheduleWeek'][];
+  /**
+   * Whether the meetings' inputs (the schedule and the score history) are
+   * still loading or failed; defaults to pending until a schedule is given.
+   */
+  meetingsStatus?: 'ready' | 'pending' | 'error';
 }
 
 const startersOf = (side: Side) => ('starters' in side ? side.starters : null);
@@ -39,7 +44,7 @@ const startersOf = (side: Side) => ('starters' in side ? side.starters : null);
  * the longer of a pair of bars); once lineups lock, starters played and who
  * is yet to play; then their meetings this season.
  */
-export function H2HComparison({ left, right, seasons, schedule }: Props) {
+export function H2HComparison({ left, right, seasons, schedule, meetingsStatus }: Props) {
   const { colors, spacing } = useTheme();
   const lt = teamOf(left);
   const rt = teamOf(right);
@@ -49,6 +54,7 @@ export function H2HComparison({ left, right, seasons, schedule }: Props) {
   );
   const played = playedRow(startersOf(left), startersOf(right));
   const meetings = lt && rt ? meetingsOf(schedule, lt.id, rt.id, seasons) : null;
+  const status = meetingsStatus ?? (schedule ? 'ready' : 'pending');
   const names = { left: sideName(left), right: sideName(right) };
   return (
     <Card testID="h2h-comparison" style={{ gap: spacing.sm, paddingVertical: spacing.md }}>
@@ -74,7 +80,7 @@ export function H2HComparison({ left, right, seasons, schedule }: Props) {
           />
         </View>
       ) : null}
-      {meetings ? <Meetings meetings={meetings} loading={!schedule} name={names.left} /> : null}
+      {meetings ? <Meetings meetings={meetings} status={status} name={names.left} /> : null}
     </Card>
   );
 }
@@ -90,6 +96,7 @@ function Row({ row, names }: { row: CompareRow; names: { left: string; right: st
   return (
     <View
       testID={`compare-row-${row.key}`}
+      accessible
       accessibilityLabel={rowLabel(row, names)}
       style={{ gap: spacing.xs }}
     >
@@ -193,15 +200,16 @@ function Bars({
 
 function Meetings({
   meetings,
-  loading,
+  status,
   name,
 }: {
   meetings: ReturnType<typeof meetingsOf>;
-  loading: boolean;
+  status: 'ready' | 'pending' | 'error';
   name: string;
 }) {
   const { colors, spacing } = useTheme();
   const record = meetingsRecord(meetings);
+  const ready = status === 'ready';
   return (
     <View
       testID="h2h-meetings"
@@ -214,20 +222,25 @@ function Meetings({
     >
       <View
         style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
+        accessible={ready && meetings.length > 0}
         accessibilityLabel={
-          meetings.length > 0 ? `Meetings this season: ${name} ${record}` : undefined
+          ready && meetings.length > 0 ? `Meetings this season: ${name} ${record}` : undefined
         }
       >
         <AppText variant="eyebrow" muted>
           Meetings this season
         </AppText>
-        {meetings.length > 0 ? (
+        {ready && meetings.length > 0 ? (
           <AppText variant="meta" weight="bold" numeric testID="h2h-meetings-record">
             {record}
           </AppText>
         ) : null}
       </View>
-      {loading ? null : meetings.length === 0 ? (
+      {status === 'pending' ? null : status === 'error' ? (
+        <AppText variant="meta" subtle testID="h2h-meetings-error">
+          Meetings unavailable
+        </AppText>
+      ) : meetings.length === 0 ? (
         <AppText variant="meta" subtle testID="h2h-meetings-none">
           No meetings yet this season
         </AppText>
@@ -236,6 +249,7 @@ function Meetings({
           <View
             key={m.gameweek}
             testID={`h2h-meeting-${m.gameweek}`}
+            accessible
             accessibilityLabel={`Gameweek ${m.gameweek}: ${name} ${m.mine}, opponent ${m.theirs}, ${
               m.result === 'W' ? 'won' : m.result === 'L' ? 'lost' : 'drew'
             }`}

@@ -8,7 +8,6 @@ import {
   meetingsOf,
   meetingsRecord,
   playedRow,
-  streakScore,
   teamSeasons,
   type CompareRow,
 } from './matchup-compare';
@@ -104,12 +103,6 @@ describe('form and streak scores', () => {
     expect(formPoints(['W', 'D', 'L', 'W', 'W'])).toBe(10);
     expect(formPoints([])).toBeNull();
   });
-  it('counts a winning run up and a losing run down', () => {
-    expect(streakScore(['L', 'W', 'W'])).toBe(2);
-    expect(streakScore(['W', 'L', 'L', 'L'])).toBe(-3);
-    expect(streakScore(['W', 'D'])).toBe(0);
-    expect(streakScore([])).toBeNull();
-  });
 });
 
 describe('compareSeasons', () => {
@@ -197,7 +190,7 @@ describe('playedRow', () => {
       label: 'Starters played',
       left: '2/3',
       right: '1/3',
-      better: 'left',
+      better: null,
       bars: { left: 1, right: 0.5 },
     });
   });

@@ -36,13 +36,9 @@ interface Props {
   emblem?: ReactNode;
   /** False hides the thin points-share bar (a future gameweek's preview). */
   shareBar?: boolean;
-  /** Under the scores, inside the card (the carousel's season strip). */
-  footer?: ReactNode;
-  /** False leaves out the yet-to-play row under the card (the carousel draws it once). */
+  /** False leaves out the yet-to-play row under the card (the comparison draws it). */
   toPlay?: boolean;
   testID?: string;
-  /** A carousel page off to the side: its test ids get a `peek-` prefix so they stay unique. */
-  peek?: boolean;
 }
 
 /**
@@ -63,12 +59,9 @@ export function ScoreHeader({
   records,
   emblem,
   shareBar = true,
-  footer,
   toPlay = true,
   testID = 'score-header',
-  peek = false,
 }: Props) {
-  const tid = (id: string) => (peek ? `peek-${id}` : id);
   const { colors, spacing } = useTheme();
   const st = scoreStateLabel(state);
   const lp = sidePoints(left);
@@ -99,10 +92,10 @@ export function ScoreHeader({
               size="lg"
               records={records}
               leftInner={
-                <ResultChip result={resultFor(lp, rp, state)} testID={tid('score-left-result')} />
+                <ResultChip result={resultFor(lp, rp, state)} testID={'score-left-result'} />
               }
               rightInner={
-                <ResultChip result={resultFor(rp, lp, state)} testID={tid('score-right-result')} />
+                <ResultChip result={resultFor(rp, lp, state)} testID={'score-right-result'} />
               }
               emblem={
                 emblem ?? (
@@ -118,23 +111,11 @@ export function ScoreHeader({
               }
             />
             <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
-              <Identity
-                leagueId={leagueId}
-                side={left}
-                records={records}
-                align="left"
-                prefix={peek ? 'peek-' : ''}
-              />
+              <Identity leagueId={leagueId} side={left} records={records} align="left" />
               <View style={{ width: heroCentreWidth('lg') }} />
-              <Identity
-                leagueId={leagueId}
-                side={right}
-                records={records}
-                align="right"
-                prefix={peek ? 'peek-' : ''}
-              />
+              <Identity leagueId={leagueId} side={right} records={records} align="right" />
             </View>
-            {shareBar ? <PointsSplit left={lp} right={rp} testID={tid('points-split')} /> : null}
+            {shareBar ? <PointsSplit left={lp} right={rp} testID={'points-split'} /> : null}
           </View>
           {/* The state pill straddles the divider. */}
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
@@ -148,7 +129,7 @@ export function ScoreHeader({
                 padding: 2,
               }}
             >
-              <Pill label={st.label} tone={st.tone} dot={st.dot} testID={tid('score-state')} />
+              <Pill label={st.label} tone={st.tone} dot={st.dot} testID={'score-state'} />
             </View>
             <View style={{ flex: 1, height: 1, backgroundColor: colors.border }} />
           </View>
@@ -162,12 +143,11 @@ export function ScoreHeader({
               gap: spacing.md,
             }}
           >
-            <Score points={lp} testID={tid('score-left-points')} align="right" />
+            <Score points={lp} testID={'score-left-points'} align="right" />
             <View style={{ width: 1, alignSelf: 'stretch', backgroundColor: colors.border }} />
-            <Score points={rp} testID={tid('score-right-points')} align="left" />
+            <Score points={rp} testID={'score-right-points'} align="left" />
           </View>
         </View>
-        {footer}
       </Card>
       {toPlay ? <ToPlayRow left={left} right={right} /> : null}
     </View>
@@ -365,17 +345,15 @@ function Identity({
   side,
   records,
   align,
-  prefix = '',
 }: {
   leagueId: string;
   side: Side;
   records?: ReadonlyMap<string, TeamRecord>;
   align: 'left' | 'right';
-  prefix?: string;
 }) {
   const { colors, spacing, radii } = useTheme();
   const team = teamOf(side);
-  const testID = `${prefix}${align === 'left' ? 'score-left' : 'score-right'}`;
+  const testID = align === 'left' ? 'score-left' : 'score-right';
   // Both sides read left to right, so a long name wraps (never cut short) on
   // either side; the column fills its half so the text has its full width.
   const items = 'stretch';

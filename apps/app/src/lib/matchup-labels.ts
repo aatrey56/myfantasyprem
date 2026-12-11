@@ -4,7 +4,7 @@ import { findMyMatchup, type AnySide } from './matchup';
  * The Match tab's order: every matchup in the gameweek, mine first (it
  * opens on top), the rest in the order the server lists them.
  */
-export function carouselOrder<M extends { id: string; home: AnySide; away: AnySide }>(
+export function matchupOrder<M extends { id: string; home: AnySide; away: AnySide }>(
   matchups: readonly M[],
   myTeamId: string | undefined,
 ): M[] {

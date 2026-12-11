@@ -39,7 +39,7 @@ import {
   teamRecords,
   type TeamRecord,
 } from '@/lib/matchup';
-import { carouselOrder } from '@/lib/matchup-carousel';
+import { matchupOrder } from '@/lib/matchup-labels';
 import { teamSeasons, type TeamSeason } from '@/lib/matchup-compare';
 import { useTheme } from '@/theme';
 
@@ -86,7 +86,7 @@ export function MatchupScreen({ leagueId, gameweek, matchupId, onChangeGameweek 
   // Every matchup, mine first. A card in the list picks one for this
   // gameweek; another gameweek opens on mine.
   const order = useMemo(
-    () => (summaries ? carouselOrder(summaries, myTeamId) : []),
+    () => (summaries ? matchupOrder(summaries, myTeamId) : []),
     [summaries, myTeamId],
   );
   const [picked, setPicked] = useState<{ gw: number; id: string } | null>(null);
@@ -114,7 +114,7 @@ export function MatchupScreen({ leagueId, gameweek, matchupId, onChangeGameweek 
   const upOrder = useMemo(
     () =>
       week
-        ? carouselOrder(
+        ? matchupOrder(
             week.matchups.map((m) => ({ ...m, state: 'upcoming' as const })),
             myTeamId,
           )
@@ -149,6 +149,13 @@ export function MatchupScreen({ leagueId, gameweek, matchupId, onChangeGameweek 
     () => teamSeasons(h?.standings, startSit.data?.data),
     [h?.standings, startSit.data?.data],
   );
+  // The meetings need both the schedule and the score history.
+  const meetingsStatus: 'ready' | 'pending' | 'error' =
+    schedule.isError || startSit.isError
+      ? 'error'
+      : schedule.isPending || startSit.isPending
+        ? 'pending'
+        : 'ready';
   const freshness = useFreshness(chosen ? detail : list);
 
   const records = useMemo(() => teamRecords(h?.standings), [h?.standings]);
@@ -221,6 +228,7 @@ export function MatchupScreen({ leagueId, gameweek, matchupId, onChangeGameweek 
               records={records}
               seasons={seasons}
               schedule={schedule.data?.data}
+              meetingsStatus={meetingsStatus}
               emblem={emblem}
               onBackToMine={mine && mine.id !== pairing.id ? () => select(mine.id) : undefined}
               preview
@@ -297,6 +305,7 @@ export function MatchupScreen({ leagueId, gameweek, matchupId, onChangeGameweek 
           records={records}
           seasons={seasons}
           schedule={schedule.data?.data}
+          meetingsStatus={meetingsStatus}
           emblem={emblem}
           onBackToMine={mine && mine.id !== source.id ? () => select(mine.id) : undefined}
         />
@@ -398,6 +407,7 @@ function MatchHero({
   records,
   seasons,
   schedule,
+  meetingsStatus,
   emblem,
   onBackToMine,
   preview = false,
@@ -408,6 +418,7 @@ function MatchHero({
   records: ReadonlyMap<string, TeamRecord>;
   seasons: ReadonlyMap<string, TeamSeason>;
   schedule?: readonly Schemas['ScheduleWeek'][];
+  meetingsStatus?: 'ready' | 'pending' | 'error';
   emblem?: (gameweek: number, live: boolean) => ReactNode;
   onBackToMine?: () => void;
   /** A future gameweek: no scores, so no points-share bar. */
@@ -458,7 +469,13 @@ function MatchHero({
         emblem={emblem?.(matchup.gameweek, state === 'live')}
         shareBar={!preview}
       />
-      <H2HComparison left={left} right={right} seasons={seasons} schedule={schedule} />
+      <H2HComparison
+        left={left}
+        right={right}
+        seasons={seasons}
+        schedule={schedule}
+        meetingsStatus={meetingsStatus}
+      />
     </View>
   );
 }

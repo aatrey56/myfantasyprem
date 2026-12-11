@@ -1,8 +1,8 @@
 import type { Schemas } from '@myfantasyprem/api-client';
 
 import { streakLabel, yetToPlay } from './matchup';
-import { accuracyLabel, averageLabel } from './matchup-carousel';
-import { streakOf } from './standings';
+import { accuracyLabel, averageLabel } from './matchup-labels';
+import { streakOf, streakScore } from './standings';
 
 /**
  * The Match tab's head to head: the two teams' season side by side, the
@@ -117,12 +117,8 @@ export function formPoints(form: readonly string[]): number | null {
   return form.reduce((n, r) => n + (r === 'W' ? 3 : r === 'D' ? 1 : 0), 0);
 }
 
-/** The current run as a number: a winning run counts up, a losing one down, draws 0. */
-export function streakScore(form: readonly string[]): number | null {
-  const s = streakOf(form);
-  if (!s) return null;
-  return s.result === 'W' ? s.count : s.result === 'L' ? -s.count : 0;
-}
+/** The current run as a score (see streakScore); null before any result. */
+const runScore = (form: readonly string[]) => (form.length > 0 ? streakScore(form) : null);
 
 /** The best gameweek score so far; null before any. */
 export function highestScore(season: TeamSeason | undefined): number | null {
@@ -163,7 +159,7 @@ export function compareSeasons(l: TeamSeason | undefined, r: TeamSeason | undefi
       label: 'Streak',
       left: streak(l),
       right: streak(r),
-      better: betterOf(l && streakScore(l.form), r && streakScore(r.form)),
+      better: betterOf(l && runScore(l.form), r && runScore(r.form)),
     },
     {
       key: 'form',
@@ -212,8 +208,9 @@ export function compareSeasons(l: TeamSeason | undefined, r: TeamSeason | undefi
 type Starters = readonly Pick<Schemas['LineupSlot'], 'fixtures' | 'player'>[];
 
 /**
- * Starters played this gameweek (`7/11`) once lineups are in; the side with
- * more done is marked. Null when neither side has a lineup.
+ * Starters played this gameweek (`7/11`) once lineups are in; neither side
+ * is marked better (more played is not an advantage). Null when neither side
+ * has a lineup.
  */
 export function playedRow(left: Starters | null, right: Starters | null): CompareRow | null {
   if (!left && !right) return null;
@@ -224,7 +221,7 @@ export function playedRow(left: Starters | null, right: Starters | null): Compar
     label: 'Starters played',
     left: label(left),
     right: label(right),
-    better: betterOf(done(left), done(right)),
+    better: null,
     bars: barsOf(done(left), done(right)) ?? undefined,
   };
 }
