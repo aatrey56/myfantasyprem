@@ -31,8 +31,10 @@ const FormWindow = 30 * 24 * time.Hour
 // FormGameweek is the gameweek form is for: the season's current gameweek
 // (FPL's, the one whose deadline passed last) while it is being played,
 // the next one once it has finished. Before the season it is gameweek 1;
-// after gameweek 38 has finished, 39. Form counts the finished matches of
-// the gameweeks before it, so a live gameweek's results do not move it.
+// after gameweek 38 has finished, 39. The computed form counts the
+// finished matches of the gameweeks before it, so a live gameweek's results
+// do not move it (FPL's published form, which httpapi displays, does count
+// them).
 func FormGameweek(current int, currentFinished bool) int {
 	if currentFinished {
 		return current + 1
@@ -76,9 +78,11 @@ type FormMatch struct {
 // up, as JavaScript's Math.round). The divisor is his club's matches in
 // the window, so a match without minutes counts as 0 points, a double
 // gameweek counts as two matches and a blank gameweek as none. ok is false
-// when the window holds no match. httpapi prefers FPL's published value
-// when the source gives one (stats.Player.FPLForm); this is the rule
-// without it (demo data, mocks, past gameweeks).
+// when the window holds no match. httpapi displays FPL's published value
+// when the source gives one (stats.Player.FPLForm) and a match has
+// finished, mid-gameweek too; this is the rule without it (demo data,
+// mocks) and the only one derived numbers use (Expected points,
+// formChange), so their windows meet and a live gameweek moves neither.
 func Form(matches []FormMatch, asOf time.Time) (form float64, ok bool) {
 	sum, n := 0, 0
 	for _, m := range matches {

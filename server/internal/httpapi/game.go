@@ -833,19 +833,26 @@ type playerTotals struct {
 	points, minutes int
 	// appearances counts the matches he played in (scoring.FixtureStats.Played).
 	appearances int
-	formPair
+	// display is the form the player is shown with (displayForm).
+	display    float64
+	hasDisplay bool
+	// computed is the 30-day form and its base, for formChange.
+	computed computedForm
 	// The stat strip's season counts, from the scored rows.
 	goals, assists, cleanSheets, saves, dcPoints int
 	// The rest of the sortable counts, from the scored rows.
 	goalsConceded, ownGoals, pensSaved, pensMissed, yellows, reds, bonus int
 }
 
-// contractFormChange is form minus prevForm, one decimal, or null.
+// contractFormChange is the computed form minus prevForm, one decimal, or
+// null. Both ends are computed, never FPL's published form: that one counts
+// a live gameweek's finished matches, so the two windows would not meet.
 func (t playerTotals) contractFormChange() *float32 {
-	if !t.hasForm || !t.hasPrev {
+	c := t.computed
+	if !c.hasForm || !c.hasPrev {
 		return nil
 	}
-	return ptr(float32(math.Round((t.form-t.prevForm)*10) / 10))
+	return ptr(float32(math.Round((c.form-c.prevForm)*10) / 10))
 }
 
 // seasonStats is the list row's PlayerSeasonStats; xgi is the player's
@@ -861,12 +868,13 @@ func (t playerTotals) seasonStats(xgi *float64) PlayerSeasonStats {
 	return out
 }
 
-// contractForm is form as the contract has it: null when there is none.
+// contractForm is the display form as the contract has it: null when
+// there is none.
 func (t playerTotals) contractForm() *float32 {
-	if !t.hasForm {
+	if !t.hasDisplay {
 		return nil
 	}
-	return ptr(float32(t.form))
+	return ptr(float32(t.display))
 }
 
 // formGameweek is the gameweek form is for (statuspage.FormGameweek): the
@@ -876,8 +884,9 @@ func formGameweek(w *league.World) int {
 	return statuspage.FormGameweek(w.Status.Current, w.Completed(w.Status.Current))
 }
 
-// seasonTotals sums every player's season and gives his form
-// (playerForms, for the season's form gameweek).
+// seasonTotals sums every player's season and gives his display form
+// (displayForm) and computed form (computedForms, for the season's form
+// gameweek).
 func seasonTotals(w *league.World) map[string]playerTotals {
 	out := map[string]playerTotals{}
 	for id := range w.Players {
@@ -914,18 +923,40 @@ func seasonTotals(w *league.World) map[string]playerTotals {
 			out[id] = t
 		}
 	}
-	for id, f := range playerForms(w, formGameweek(w)) {
-		t := out[id]
-		t.formPair = f
+	computed := computedForms(w, formGameweek(w))
+	anyOver := slices.ContainsFunc(w.Fixtures, func(f stats.Fixture) bool { return f.Over() })
+	for id, t := range out {
+		t.computed = computed[id]
+		t.display, t.hasDisplay = displayForm(w.Players[id], t.computed, anyOver)
 		out[id] = t
 	}
 	return out
 }
 
-// formPair is a player's form and the base of its change.
-type formPair struct {
-	// form is FPL's form: hasForm is false before any match has finished,
-	// or when his club has no match in the window.
+// displayForm is the form a player is shown with (player card, the
+// Players list and its form sort, the Status page): FPL's published value
+// (stats.Player.FPLForm) when the source has one, so it matches the
+// official app even mid-gameweek, where it already counts the live
+// gameweek's finished matches; else the computed form. Nobody has a form
+// until at least one match has finished (anyOver), even if FPL sends one.
+func displayForm(p stats.Player, c computedForm, anyOver bool) (float64, bool) {
+	if !anyOver {
+		return 0, false
+	}
+	if p.FPLForm != nil {
+		return *p.FPLForm, true
+	}
+	return c.form, c.hasForm
+}
+
+// computedForm is a player's 30-day form computed from the scored rows and
+// the base of its change. Derived numbers (Expected points, formChange)
+// use only this, never FPL's published form, so a live gameweek moves
+// neither and both windows meet.
+type computedForm struct {
+	// form is FPL's rule, computed: hasForm is false before any match of a
+	// gameweek before formGW has finished, or when his club has no match
+	// in the window.
 	form    float64
 	hasForm bool
 	// prevForm is the same mean for the 30 days before form's window;
@@ -934,15 +965,13 @@ type formPair struct {
 	hasPrev  bool
 }
 
-// playerForms is every player's form for gameweek formGW: statuspage.Form
-// over his club's finished matches in gameweeks before formGW, plus any
-// he played minutes in for another club (a transfer), each with his
-// points in it, 0 without a row. For the season's form gameweek FPL's own
-// form stands in when the source publishes it (stats.Player.FPLForm), so
-// the value is the official app's; computed, it follows the same rule.
-// Before any match has finished nobody has a form.
-func playerForms(w *league.World, formGW int) map[string]formPair {
-	out := map[string]formPair{}
+// computedForms is every player's computed form for gameweek formGW:
+// statuspage.Form over his club's finished matches in gameweeks before
+// formGW, plus any he played minutes in for another club (a transfer),
+// each with his points in it, 0 without a row. Before any such match has
+// finished nobody has one.
+func computedForms(w *league.World, formGW int) map[string]computedForm {
+	out := map[string]computedForm{}
 	fixtures := make([]statuspage.FormFixture, 0, len(w.Fixtures))
 	for _, f := range w.Fixtures {
 		fixtures = append(fixtures, statuspage.FormFixture{Gameweek: f.Gameweek, Kickoff: f.KickoffAt, Over: f.Over()})
@@ -985,15 +1014,11 @@ func playerForms(w *league.World, formGW int) map[string]formPair {
 			}
 		}
 	}
-	current := formGW == formGameweek(w)
-	for id, p := range w.Players {
-		var fp formPair
-		fp.form, fp.hasForm = statuspage.Form(matches[id], asOf)
-		fp.prevForm, fp.hasPrev = statuspage.Form(matches[id], asOf.Add(-statuspage.FormWindow))
-		if current && p.FPLForm != nil {
-			fp.form, fp.hasForm = *p.FPLForm, true
-		}
-		out[id] = fp
+	for id := range w.Players {
+		var c computedForm
+		c.form, c.hasForm = statuspage.Form(matches[id], asOf)
+		c.prevForm, c.hasPrev = statuspage.Form(matches[id], asOf.Add(-statuspage.FormWindow))
+		out[id] = c
 	}
 	return out
 }

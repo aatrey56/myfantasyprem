@@ -3823,8 +3823,10 @@ type PlayerListItem struct {
 
 	// Form FPL's form: points per match over the player's club's matches
 	// in the last 30 days, one decimal. The source's own value when it
-	// publishes one (FPL does), so it matches the official app;
-	// otherwise computed by the same rule: the window ends at the
+	// publishes one (FPL does) and a match has finished, so it matches
+	// the official app, mid-gameweek too (where FPL already counts the
+	// live gameweek's finished matches); otherwise computed by the
+	// same rule: the window ends at the
 	// kickoff of the season's latest finished match in a gameweek
 	// before the form gameweek (the current gameweek while it is
 	// played, the next once it has finished) and holds the matches
@@ -3834,9 +3836,11 @@ type PlayerListItem struct {
 	// finished, or when the club has no match in the window.
 	Form *float32 `json:"form"`
 
-	// FormChange `form` minus the same mean over the 30 days before form's
-	// window, one decimal: positive is rising. Null when the player's
-	// club has no match in those 30 days, or form is null.
+	// FormChange The computed form (the rule `form` describes, never the
+	// source's published value, which already counts a live
+	// gameweek's finished matches) minus the same mean over the 30
+	// days before its window, one decimal: positive is rising. Null
+	// when the player's club has no match in either window.
 	FormChange     *float32 `json:"formChange"`
 	GameweekPoints int      `json:"gameweekPoints"`
 
@@ -3934,7 +3938,10 @@ type PlayerProjection struct {
 	// Fixtures His club's matches in the gameweek; empty in a blank.
 	Fixtures []FixtureProjection `json:"fixtures"`
 
-	// Form As `PlayerListItem.form`; null before any match has finished.
+	// Form The computed form for `formGameweek` (the rule
+	// `PlayerListItem.form` describes, never the source's published
+	// value), so a live gameweek does not move it. Null when there is
+	// none.
 	Form *float32 `json:"form"`
 
 	// PlayerId Opaque player id. `plr_` and a lowercase ULID. Stable across seasons

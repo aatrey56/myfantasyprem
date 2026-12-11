@@ -101,7 +101,7 @@ func (s *Server) GetLeagueProjections(ctx context.Context, r GetLeagueProjection
 	}
 
 	// Players: every one on a roster this gameweek.
-	forms := playerForms(v.w, formGW)
+	forms := computedForms(v.w, formGW) // never FPL's published form (computedForm)
 	expected := map[string]*float64{}
 	var rostered []string
 	for _, teamID := range league.TeamsWithRosters(v.l, v.g, gw) {

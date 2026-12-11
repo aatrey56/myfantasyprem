@@ -3446,9 +3446,11 @@ export interface components {
             /** @description Null unless `rosterStatus` is rostered. */
             owner: components["schemas"]["TeamRef"] | null;
             /**
-             * @description `form` minus the same mean over the 30 days before form's
-             *     window, one decimal: positive is rising. Null when the player's
-             *     club has no match in those 30 days, or form is null.
+             * @description The computed form (the rule `form` describes, never the
+             *     source's published value, which already counts a live
+             *     gameweek's finished matches) minus the same mean over the 30
+             *     days before its window, one decimal: positive is rising. Null
+             *     when the player's club has no match in either window.
              */
             formChange: number | null;
             seasonStats: components["schemas"]["PlayerSeasonStats"];
@@ -3466,8 +3468,10 @@ export interface components {
             /**
              * @description FPL's form: points per match over the player's club's matches
              *     in the last 30 days, one decimal. The source's own value when it
-             *     publishes one (FPL does), so it matches the official app;
-             *     otherwise computed by the same rule: the window ends at the
+             *     publishes one (FPL does) and a match has finished, so it matches
+             *     the official app, mid-gameweek too (where FPL already counts the
+             *     live gameweek's finished matches); otherwise computed by the
+             *     same rule: the window ends at the
              *     kickoff of the season's latest finished match in a gameweek
              *     before the form gameweek (the current gameweek while it is
              *     played, the next once it has finished) and holds the matches
@@ -4626,7 +4630,12 @@ export interface components {
         };
         PlayerProjection: {
             playerId: components["schemas"]["PlayerId"];
-            /** @description As `PlayerListItem.form`; null before any match has finished. */
+            /**
+             * @description The computed form for `formGameweek` (the rule
+             *     `PlayerListItem.form` describes, never the source's published
+             *     value), so a live gameweek does not move it. Null when there is
+             *     none.
+             */
             form: number | null;
             /** @description Form × the sum of `fixtures[].factor`, one decimal. Null when form is. */
             expected: number | null;
