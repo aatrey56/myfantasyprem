@@ -11,6 +11,10 @@ The endpoint and `server/internal/projection` stay. Fixture difficulty and
 start/sit accuracy are not projections and still show. Form, which Expected
 uses, is now the mean of the last two completed gameweeks.
 
+Amended 2026-12-11: form is now FPL's (points per match over the club's
+matches in the last 30 days; FPL's own value when the source has one), as
+docs/ARCHITECTURE.md describes. The label reads "Form × fixture".
+
 ## Context
 
 Sleeper shows a projection next to every player, a win probability on

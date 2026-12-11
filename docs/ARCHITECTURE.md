@@ -192,7 +192,8 @@ ULID) unless noted. `→` is a foreign key. River's own tables (`river_job`,
 seasons            (id '2026-27' PK, current_gameweek, next_gameweek, waivers_processed)
 clubs              (id clb_ PK internal, season → seasons, code, name)  UNIQUE(season, code)
 players            (id plr_ PK, display_name, position, club_id → clubs, availability, news, draft_rank,
-                    news_at NULL, chance_next NULL 0-100)  -- FPL news_added, chance_of_playing_next_round
+                    news_at NULL, chance_next NULL 0-100,  -- FPL news_added, chance_of_playing_next_round
+                    fpl_form NULL)                         -- FPL's own form (elements[].form)
 player_external_id (player_id → players, provider, external_id, season NULL, match_method, confidence, verified_at)
                    UNIQUE NULLS NOT DISTINCT (provider, external_id, season)            -- ADR 0006
 external_ref       (entity club|fixture, provider, external_id, season NULL, internal_id)
@@ -562,15 +563,25 @@ the Week in `scoring/awards.go` (the app's `lib/awards.ts`; both test
 suites run `scoring/testdata/awards_cases.json`, so the two cannot drift),
 the rest in `statuspage`; `httpapi` gathers the inputs.
 
-- **Form** (every `form` in the contract, and the `form` sorts) is the
-  mean of a player's points over the last two completed gameweeks before
-  the form gameweek: the season's current gameweek (FPL's, the one whose
-  deadline passed last) while it is played, the next once it has
-  finished. So with gameweek 7 live or up next, form is (GW5 + GW6) / 2. A gameweek without minutes or without a match counts as 0 and
-  a double gameweek's points are both matches', so the divisor is always
-  2; early in the season it is the number of completed gameweeks (in GW2,
-  GW1's points), and in GW1 form is null (shown as "–"). One decimal,
-  halves up. The rule is `statuspage.FormGameweek` and `statuspage.Form`
+- **Form** (every `form` in the contract, and the `form` sorts) is FPL's:
+  a player's points per match over his club's matches in the last 30 days
+  ("a player's average score per match, calculated from all matches
+  played by his club in the last 30 days", FPL's help). FPL publishes it
+  (bootstrap `elements[].form`); every season sync stores it
+  (`players.fpl_form`, `stats.Player.FPLForm`) and the API sends that
+  value, so it matches the official app. Without one (demo data, mocks,
+  a past gameweek's projections) the server computes the same rule: the
+  window ends at the kickoff of the season's latest finished match in a
+  gameweek before the form gameweek (the current gameweek while it is
+  played, the next once it has finished; anchored on a match, not the
+  clock, so form holds still through a break) and holds the matches that
+  kicked off in the 30 days up to it. The divisor is the club's matches
+  there: a match without minutes counts 0 points, a double gameweek is
+  two matches, a blank none; a match he played for a former club counts
+  too. No finished match yet, or none in the window: null (shown as
+  "–"). One decimal, halves up. `formChange` is form minus the same mean
+  over the 30 days before the window. The rule is
+  `statuspage.FormGameweek`, `statuspage.FormAsOf` and `statuspage.Form`
   (the app's `lib/form.ts`, which the mocks use); both test suites run
   `statuspage/testdata/form_cases.json`.
 - **Awards** rank every player in the game, owned or not. Points, bonus
