@@ -54,6 +54,8 @@ for (const [name, viewport] of [
       await pick(page, 20);
       await expect(page.getByTestId('matchup-preview')).toBeVisible();
       await expect(page.getByTestId('preview-fixture').first()).toBeVisible();
+      await expect(page.getByTestId('stale-banner')).toHaveCount(0);
+      await expect(page.locator('body')).not.toContainText('1969');
       await expect(page.getByTestId('score-header').getByTestId('score-left-points')).toHaveText(
         '–',
       );

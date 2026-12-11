@@ -200,6 +200,8 @@ export function formatAgo(ms: number, now = Date.now(), timeZone?: string): stri
  * as a time just after midnight too), otherwise `Mon 12 Oct, 14:05`.
  */
 export function formatAsOf(ms: number, now = Date.now(), timeZone?: string): string {
+  // Never render the epoch: a 0 timestamp means "no data yet".
+  if (!(ms > 0)) return '';
   if (Math.abs(now - ms) < 12 * HOUR) return clock(fields(ms, timeZone));
   return formatDateTime(ms, now, timeZone);
 }

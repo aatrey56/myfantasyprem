@@ -34,6 +34,9 @@ export function StaleBanner({ freshness }: { freshness: Freshness }) {
   const insets = useSafeAreaInsets();
   const hasTopBar = useHasTopBar();
   if (freshness.kind === 'fresh') return null;
+  // No epoch-0 dates: a banner without a real timestamp has nothing to say.
+  if (freshness.kind === 'upstreamStale' && !(freshness.since > 0)) return null;
+  if (freshness.kind === 'serverUnreachable' && !(freshness.lastUpdatedAt > 0)) return null;
   return (
     <View
       accessibilityLiveRegion="polite"
