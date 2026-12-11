@@ -98,7 +98,9 @@ test.describe('phone', () => {
       const card = all.nth(i);
       expect((await card.boundingBox())!.height).toBeLessThanOrEqual(96);
       await expect(card.locator('[data-testid^="matchup-state-"]')).toHaveText('Live');
-      await expect(card.locator('[data-testid^="matchup-points-"][data-testid$="-left"]')).toHaveText(/^\d+$/);
+      await expect(
+        card.locator('[data-testid^="matchup-points-"][data-testid$="-left"]'),
+      ).toHaveText(/^\d+$/);
     }
     const mine = all.first();
     await expect(mine).toContainText('Sunday League Heroes');
