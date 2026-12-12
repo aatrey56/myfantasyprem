@@ -13,7 +13,7 @@ import (
 // app (apps/app/src/app/(app)/leagues/[leagueId]/...; the app's
 // notification-links test checks the same shapes resolve to route files).
 // The old "/league/..." form was not a route: a tap opened "Page not found".
-var appRoute = regexp.MustCompile(`^/leagues/[^/]+/(matchup|draft|team|players|players/trades|players/waivers|players/[^/]+)$`)
+var appRoute = regexp.MustCompile(`^/leagues/[^/]+/(matchup|draft|team|settings|players|players/trades|players/waivers|players/[^/]+)$`)
 
 func TestEveryNotificationLinksToAnAppRoute(t *testing.T) {
 	l := fourTeams()
@@ -50,6 +50,8 @@ func TestEveryNotificationLinksToAnAppRoute(t *testing.T) {
 	all = append(all, NewsEvents(l, g, 8, []stats.Player{{ID: plr, DisplayName: "Saka", Availability: "doubtful", News: "Knock"}})...)
 	all = append(all, LiveEvents(PlayerMatch{PlayerID: plr, FixtureID: fx, Name: "Saka", Position: "MID", Minutes: 90,
 		Goals: 1, Assists: 1, OwnGoals: 1, RedCards: 1, DCPoints: 2}, aud)...)
+
+	all = append(all, SeatClaimedEvent(&league.League{ID: league1, Name: "Office", CommissionerID: "usrC", Teams: l.Teams}, "tmA", "usrA", "Jo")...)
 
 	seen := map[Type]bool{}
 	for _, n := range all {

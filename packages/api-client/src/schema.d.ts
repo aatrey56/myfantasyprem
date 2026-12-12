@@ -3546,13 +3546,15 @@ export interface components {
          *     opponent_defensive_contribution, opponent_clean_sheet,
          *     opponent_news. Extras: lineup_invalid (1 hour before lock with an
          *     empty or invalid XI), draft_starting, draft_your_pick. Commissioner
-         *     of an imported league only, with no switch: fpl_check_mismatch (a
-         *     shadow check found finalized data that differs from FPL).
+         *     (group `commissioner`): seat_claimed (a manager took a seat with a
+         *     claim link or an invite). Commissioner of an imported league only,
+         *     with no switch: fpl_check_mismatch (a shadow check found finalized
+         *     data that differs from FPL).
          * @example player_goal
          */
         NotificationType: string;
         /**
-         * @description Open enum: personal, league.
+         * @description Open enum: personal, league, commissioner.
          * @example personal
          */
         NotificationGroup: string;

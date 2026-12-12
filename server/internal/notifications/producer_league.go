@@ -32,6 +32,21 @@ func teamName(l *league.League, teamID string) string {
 	return "A team"
 }
 
+// SeatClaimedEvent tells the commissioner that who (a display name) took
+// teamID, by claim link or invite. Nothing when the commissioner took it.
+func SeatClaimedEvent(l *league.League, teamID, userID, who string) []Notification {
+	if l.CommissionerID == "" || l.CommissionerID == userID {
+		return nil
+	}
+	return []Notification{{
+		UserID: l.CommissionerID, LeagueID: l.ID, Type: SeatClaimed,
+		Title: "Seat claimed",
+		Body:  fmt.Sprintf("%s is now the manager of %s in %s.", who, teamName(l, teamID), l.Name),
+		URL:   "/leagues/" + l.ID + "/settings",
+		Key:   fmt.Sprintf("seatclaim:%s:%s:%s", l.ID, teamID, userID),
+	}}
+}
+
 // Names looks up a player's display name.
 type Names func(playerID string) string
 

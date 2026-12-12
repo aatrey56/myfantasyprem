@@ -49,6 +49,7 @@ func (s *Server) ClaimSeatSignIn(ctx context.Context, req ClaimSeatSignInRequest
 		return nil, err
 	}
 	s.leagueChanged(ctx, l.ID)
+	s.seatClaimed(ctx, l, t, u.ID, u.DisplayName)
 	return ClaimSeatSignIn200JSONResponse{Data: ClaimSignIn{
 		Session:    sessionBody(tokens, u, true),
 		Membership: Membership{League: leagueSummary(l), Team: teamRef(t, n), Role: roleOf(l, u.ID)},

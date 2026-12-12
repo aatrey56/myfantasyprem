@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/aatrey56/myfantasyprem/server/internal/league"
+	"github.com/aatrey56/myfantasyprem/server/internal/notifications"
 	"github.com/aatrey56/myfantasyprem/server/internal/store/storetest"
 )
 
@@ -97,6 +98,12 @@ func TestClaimSignIn(t *testing.T) {
 			}
 			if m.League.Id != l.ID || m.Team.Id != seat.ID || m.Team.Name != seat.Name || m.Role != LeagueRoleMember {
 				t.Errorf("membership = %+v", m)
+			}
+			// The commissioner hears about it.
+			inbox, _, err := srv.notifs.List(ctx, commish, 10, false)
+			if err != nil || len(inbox) != 1 || inbox[0].Type != notifications.SeatClaimed || inbox[0].LeagueID != l.ID ||
+				!strings.Contains(inbox[0].Body, "Jordan K. is now the manager of "+seat.Name) {
+				t.Errorf("commissioner inbox = %+v %v", inbox, err)
 			}
 			// The session works: the account, the league with the seat as
 			// its team, and a refresh.
@@ -186,6 +193,10 @@ func TestClaimSignIn(t *testing.T) {
 			friend := signIn(srv, "Alex", "alex@example.com")
 			if rec := doAs(h, friend, http.MethodPost, "/v1/invites/"+fresh+"/accept", `{}`); rec.Code != http.StatusCreated {
 				t.Errorf("signed-in claim = %d %s", rec.Code, rec.Body)
+			}
+			if inbox, _, _ := srv.notifs.List(ctx, commish, 10, false); len(inbox) != 2 || inbox[0].Type != notifications.SeatClaimed ||
+				!strings.HasPrefix(inbox[0].Body, "Alex is now the manager of "+other.Name) {
+				t.Errorf("commissioner inbox after the signed-in claim = %+v", inbox)
 			}
 		})
 	}

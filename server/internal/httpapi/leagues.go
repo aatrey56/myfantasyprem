@@ -8,6 +8,7 @@ import (
 
 	"github.com/aatrey56/myfantasyprem/server/internal/auth"
 	"github.com/aatrey56/myfantasyprem/server/internal/league"
+	"github.com/aatrey56/myfantasyprem/server/internal/notifications"
 	"github.com/aatrey56/myfantasyprem/server/internal/realtime"
 	"github.com/aatrey56/myfantasyprem/server/internal/scoring"
 )
@@ -72,6 +73,17 @@ func leagueProblem(ctx context.Context, err error) (Problem, error) {
 // leagueChanged reports league.updated (settings, members or names).
 func (s *Server) leagueChanged(ctx context.Context, leagueID string) {
 	s.notifier().Notify(ctx, league.Change{LeagueID: leagueID, Kind: league.ChangeLeague})
+}
+
+// seatClaimed tells the commissioner (inbox, and push unless switched off)
+// that userID, called who, took team t. Best effort: the claim stands.
+func (s *Server) seatClaimed(ctx context.Context, l *league.League, t league.Team, userID, who string) {
+	if s.notifs == nil {
+		return
+	}
+	if _, err := notifications.NewNotifier(s.notifs).Send(ctx, notifications.SeatClaimedEvent(l, t.ID, userID, who)...); err != nil {
+		s.log.ErrorContext(ctx, "seat claimed notification", "league", l.ID, "err", err)
+	}
 }
 
 // errorsIs503 reports an error that answers 503 (no season data yet).
@@ -616,6 +628,7 @@ func (s *Server) AcceptInvite(ctx context.Context, req AcceptInviteRequestObject
 		return nil, err
 	}
 	s.leagueChanged(ctx, l.ID)
+	s.seatClaimed(ctx, l, t, uid, n[uid])
 	return AcceptInvite201JSONResponse{
 		Body: MembershipResponse{Data: Membership{
 			League: leagueSummary(l), Team: teamRef(t, n), Role: roleOf(l, uid),
