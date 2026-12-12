@@ -1,6 +1,6 @@
 import type { Schemas } from '@myfantasyprem/api-client';
 
-import { mergeLeagueFeeds } from './feed';
+import { mergeLeagueFeeds, namesLeagues } from './feed';
 
 const txn = (id: string, at: string) =>
   ({ id, occurredAt: at }) as unknown as Schemas['Transaction'];
@@ -38,5 +38,21 @@ describe('mergeLeagueFeeds', () => {
 
   it('is empty with no leagues', () => {
     expect(mergeLeagueFeeds([])).toEqual([]);
+  });
+});
+
+describe('namesLeagues', () => {
+  it('names leagues only when the items come from more than one', () => {
+    const one = mergeLeagueFeeds([
+      { league: A, txns: [txn('t1', '2026-10-10T10:00:00Z'), txn('t2', '2026-10-09T10:00:00Z')] },
+      { league: B, txns: [] },
+    ]);
+    expect(namesLeagues(one)).toBe(false);
+    const two = mergeLeagueFeeds([
+      { league: A, txns: [txn('t1', '2026-10-10T10:00:00Z')] },
+      { league: B, txns: [txn('t3', '2026-10-09T10:00:00Z')] },
+    ]);
+    expect(namesLeagues(two)).toBe(true);
+    expect(namesLeagues([])).toBe(false);
   });
 });
