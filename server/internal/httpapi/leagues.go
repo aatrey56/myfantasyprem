@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/aatrey56/myfantasyprem/server/internal/auth"
+	"github.com/aatrey56/myfantasyprem/server/internal/ids"
 	"github.com/aatrey56/myfantasyprem/server/internal/league"
 	"github.com/aatrey56/myfantasyprem/server/internal/notifications"
 	"github.com/aatrey56/myfantasyprem/server/internal/realtime"
@@ -81,7 +82,7 @@ func (s *Server) seatClaimed(ctx context.Context, l *league.League, t league.Tea
 	if s.notifs == nil {
 		return
 	}
-	if _, err := notifications.NewNotifier(s.notifs).Send(ctx, notifications.SeatClaimedEvent(l, t.ID, userID, who)...); err != nil {
+	if _, err := notifications.NewNotifier(s.notifs).Send(ctx, notifications.SeatClaimedEvent(l, t.ID, userID, who, ids.New("clm"))...); err != nil {
 		s.log.ErrorContext(ctx, "seat claimed notification", "league", l.ID, "err", err)
 	}
 }

@@ -34,7 +34,9 @@ func teamName(l *league.League, teamID string) string {
 
 // SeatClaimedEvent tells the commissioner that who (a display name) took
 // teamID, by claim link or invite. Nothing when the commissioner took it.
-func SeatClaimedEvent(l *league.League, teamID, userID, who string) []Notification {
+// claimID names this one claim: the same user can claim the same seat again
+// after leaving or being removed, and that is news again.
+func SeatClaimedEvent(l *league.League, teamID, userID, who, claimID string) []Notification {
 	if l.CommissionerID == "" || l.CommissionerID == userID {
 		return nil
 	}
@@ -43,7 +45,7 @@ func SeatClaimedEvent(l *league.League, teamID, userID, who string) []Notificati
 		Title: "Seat claimed",
 		Body:  fmt.Sprintf("%s is now the manager of %s in %s.", who, teamName(l, teamID), l.Name),
 		URL:   "/leagues/" + l.ID + "/settings",
-		Key:   fmt.Sprintf("seatclaim:%s:%s:%s", l.ID, teamID, userID),
+		Key:   fmt.Sprintf("seatclaim:%s:%s:%s:%s", l.ID, teamID, userID, claimID),
 	}}
 }
 

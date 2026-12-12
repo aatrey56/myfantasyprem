@@ -59,6 +59,13 @@ func TestCleanName(t *testing.T) {
 		" - ":             "",
 		"Zoë_":            "Zoë",
 		"Smith / Jones /": "Smith / Jones",
+		// The same cases are in apps/app/src/lib/names.test.ts.
+		"-\u0085":            "",
+		"Jordan-":            "Jordan",
+		"\u00a0Jordan\u00a0": "Jordan",
+		"Jordan\u3000":       "Jordan",
+		"\ufeffJordan\ufeff": "Jordan",
+		"Jordan-\u0085":      "Jordan",
 	} {
 		if got := CleanName(in); got != want {
 			t.Errorf("CleanName(%q) = %q, want %q", in, got, want)
