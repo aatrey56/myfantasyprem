@@ -246,6 +246,32 @@ differs between the build and this checkout. Rebuild from this checkout
 `APP_RUNTIME_VERSION=<name>` in `.env.local` for both the build and every
 publish (then change it yourself on every native change).
 
+### Releases to production
+
+`deploy/release.sh` ([DEPLOY.md](DEPLOY.md#14-one-command-release))
+publishes an update with every release when `deploy/release.env` sets
+`APP_UPDATES_URL` (the VM's `https://<host>/updates/manifest`). It builds
+in a fresh worktree, so the default fingerprint would follow whatever
+changed in that commit; instead the runtime version is **pinned** with
+`APP_RUNTIME_VERSION`, and the phone build and every later publish must
+agree on it:
+
+1. In `release.env`, set `APP_UPDATES_URL`, `APP_BUNDLE_ID`,
+   `APPLE_SIGN_IN` and `APP_RUNTIME_VERSION` (any `APP_*` the build needs,
+   such as `APP_HTTP_HOSTS`, too, and `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID`
+   when the phone build has Google sign-in). The script writes them to the worktree's
+   `apps/app/.env.local` with `EXPO_PUBLIC_API_BASE_URL` and
+   `EXPO_PUBLIC_BRANDED_ASSETS`, after the web build so the web never sees
+   them.
+2. Build the next phone app with **the same** values: copy them into
+   `apps/app/.env.local`, `npx expo prebuild --platform ios --clean`, then
+   build in Xcode (Release) as above. Its runtime version is then
+   `APP_RUNTIME_VERSION`; Account → App version shows its first eight
+   characters.
+3. Every release then reaches that phone. On a native change (see below)
+   change `APP_RUNTIME_VERSION` in `release.env`, rebuild the phone app with
+   it, then release: updates for the old value do not reach the new binary.
+
 ### What still needs a reinstall
 
 - **Native changes:** a new or upgraded package with native code, an Expo
