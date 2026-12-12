@@ -3,7 +3,7 @@
 # checkout, except `push`, which runs on a laptop.
 #
 #   deploy.sh up                    start everything (postgres, api, caddy, duckdns)
-#   deploy.sh deploy TAG            backup (SKIP_BACKUP=1 skips), pull, migrate, roll the API to TAG; auto-rollback if unhealthy
+#   deploy.sh deploy TAG            backup (SKIP_BACKUP=1 skips), pull (NO_PULL=1: use the local image), migrate, roll the API to TAG; auto-rollback if unhealthy
 #   deploy.sh rollback              roll the API back to the previous TAG (no migrations)
 #   deploy.sh status                containers, release, health, migrations, poller state
 #   deploy.sh logs [SERVICE]        follow logs (default api)
@@ -16,7 +16,7 @@
 #   deploy.sh backup                dump now: kept on the VM (newest 7), uploaded to R2 when BACKUP_S3_* is set
 #   deploy.sh restore [ARGS]        restore.sh (drill by default; --replace swaps it live)
 #   deploy.sh psql                  psql on the live database
-#   deploy.sh build [TAG]           build the API image on this machine (no registry needed)
+#   deploy.sh build [TAG]           build the API image on this machine (no registry needed; BUILD_SRC=DIR builds DIR/server)
 #   deploy.sh push TAG              build arm64+amd64 and push to API_IMAGE (laptop; docker login ghcr.io first)
 #   deploy.sh install-timer         nightly backup at 03:15 UTC via systemd (sudo); works before R2 is set
 #   deploy.sh down                  stop everything (data stays in the volumes)
@@ -152,10 +152,13 @@ roll_to() {
 	}
 }
 
+# pull_or_check TAG: pull a registry image; a local one (or any with
+# NO_PULL=1, as deploy/release.sh does after building it) must exist here,
+# so a pull never replaces the image just built.
 pull_or_check() {
 	local tag="$1" image
 	image="$(api_image)"
-	if [[ "$image" == */* ]]; then
+	if [[ "$image" == */* ]] && [ "${NO_PULL:-}" != 1 ]; then
 		say "pulling $image:$tag"
 		API_TAG="$tag" dc pull api
 	else
@@ -381,8 +384,10 @@ restore)
 psql) dc exec postgres psql -U "$(envget POSTGRES_USER)" -d "$(envget POSTGRES_DB)" ;;
 build)
 	tag="${1:-$(git -C "$REPO" describe --tags --always --dirty)}"
-	say "building $(api_image):$tag"
-	docker build --build-arg VERSION="$tag" -t "$(api_image):$tag" "$REPO/server"
+	src="${BUILD_SRC:-$REPO}"
+	[ -d "$src/server" ] || die "$src/server is missing (BUILD_SRC)"
+	say "building $(api_image):$tag from $src/server"
+	docker build --build-arg VERSION="$tag" -t "$(api_image):$tag" "$src/server"
 	echo "$tag"
 	;;
 push)

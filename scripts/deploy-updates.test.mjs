@@ -1,10 +1,12 @@
-// Runs deploy/updates-sync.sh on temp folders, and `deploy.sh updates` with
-// a stub docker that runs that script on the host in place of busybox. Run
-// with `npm run test:scripts`.
+// Runs deploy/updates-sync.sh on temp folders, and deploy.sh (a copy, so its
+// .release files stay in the sandbox) with a stub docker: `deploy.sh updates`
+// runs the sync script on the host in place of busybox; `deploy`/`build`
+// check NO_PULL and BUILD_SRC. Run with `npm run test:scripts`.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
   chmodSync,
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -88,8 +90,10 @@ test('updates-sync keeps 5 by default and refuses KEEP 0', () => {
 
 /**
  * deploy.sh with a stub docker: `compose ps -q api` answers a container
- * (unless NO_API), `inspect` its updates volume, and `run` executes the
- * mounted sync script on the host, with the volume as a folder.
+ * (unless NO_API), `inspect` its health (healthy), image (RUNNING_IMAGE) or
+ * updates volume, `image inspect` finds the images listed in IMAGES, and
+ * `run` executes the mounted sync script on the host, with the volume as a
+ * folder.
  */
 function deploySandbox(env = '') {
   const root = mkdtempSync(join(tmpdir(), 'deploy-updates-'));
@@ -97,7 +101,12 @@ function deploySandbox(env = '') {
   const volume = join(root, 'volume');
   mkdirSync(bin);
   mkdirSync(volume);
-  writeFileSync(join(root, '.env'), env);
+  mkdirSync(join(root, 'deploy/caddy'), { recursive: true });
+  writeFileSync(join(root, 'deploy/caddy/Caddyfile'), '');
+  for (const f of ['deploy.sh', 'updates-sync.sh']) {
+    copyFileSync(resolve('deploy', f), join(root, 'deploy', f));
+  }
+  writeFileSync(join(root, '.env'), `WEB_ROOT=${join(root, 'web')}\n${env}`);
   writeFileSync(
     join(bin, 'docker'),
     `#!/usr/bin/env node
@@ -108,7 +117,12 @@ appendFileSync(process.env.LOG, 'docker ' + args.join(' ') + '\\n');
 if (args[0] === 'compose') {
   if (args.includes('ps') && !process.env.NO_API) console.log('cid123');
 } else if (args[0] === 'inspect') {
-  console.log('deploy_updates');
+  const f = args[2] ?? '';
+  if (f.includes('Health')) console.log('healthy');
+  else if (f.includes('Config.Image')) console.log(process.env.RUNNING_IMAGE);
+  else console.log('deploy_updates');
+} else if (args[0] === 'image' && args[1] === 'inspect') {
+  if (!(process.env.IMAGES ?? '').split(' ').includes(args[2])) process.exit(1);
 } else if (args[0] === 'run') {
   const mounts = {};
   for (let i = 0; i < args.length; i++) {
@@ -125,7 +139,7 @@ if (args[0] === 'compose') {
   );
   chmodSync(join(bin, 'docker'), 0o755);
   const run = (args, extra = {}) =>
-    spawnSync(resolve('deploy/deploy.sh'), args, {
+    spawnSync(join(root, 'deploy/deploy.sh'), args, {
       encoding: 'utf8',
       env: {
         PATH: `${bin}:${process.env.PATH}`,
@@ -175,4 +189,45 @@ test('deploy.sh updates warns when the API does not serve updates, and checks it
   const noApi = sb.run(['updates', src], { NO_API: '1' });
   assert.notEqual(noApi.status, 0);
   assert.match(noApi.stderr, /the api is not running/);
+});
+
+test('deploy.sh deploy with NO_PULL=1 uses the local registry-named image and never pulls', () => {
+  const sb = deploySandbox('API_IMAGE=ghcr.io/o/mfp-api\n');
+  const image = 'ghcr.io/o/mfp-api:v9';
+  const ok = sb.run(['deploy', 'v9'], {
+    NO_PULL: '1',
+    SKIP_BACKUP: '1',
+    IMAGES: image,
+    RUNNING_IMAGE: image,
+  });
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.doesNotMatch(sb.calls(), / pull/);
+  assert.match(sb.calls(), /^docker image inspect ghcr\.io\/o\/mfp-api:v9$/m);
+  assert.equal(readFileSync(join(sb.root, 'deploy/.release'), 'utf8'), 'v9\n');
+
+  const missing = deploySandbox('API_IMAGE=ghcr.io/o/mfp-api\n');
+  const r = missing.run(['deploy', 'v9'], { NO_PULL: '1', SKIP_BACKUP: '1' });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /local image ghcr\.io\/o\/mfp-api:v9 not found/);
+  assert.doesNotMatch(missing.calls(), /pull|migrate|up -d/);
+
+  // Without NO_PULL a registry image is pulled, as before.
+  const pulled = deploySandbox('API_IMAGE=ghcr.io/o/mfp-api\n');
+  pulled.run(['deploy', 'v9'], { SKIP_BACKUP: '1', RUNNING_IMAGE: image });
+  assert.match(pulled.calls(), /^docker compose .* pull api$/m);
+});
+
+test('deploy.sh build builds BUILD_SRC/server when set', () => {
+  const sb = deploySandbox('API_IMAGE=mfp-api\n');
+  const src = join(sb.root, 'export');
+  mkdirSync(join(src, 'server'), { recursive: true });
+  const r = sb.run(['build', 'v9'], { BUILD_SRC: src });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(
+    sb.calls(),
+    new RegExp(`^docker build --build-arg VERSION=v9 -t mfp-api:v9 ${src}/server$`, 'm'),
+  );
+  const bad = sb.run(['build', 'v9'], { BUILD_SRC: join(sb.root, 'nope') });
+  assert.notEqual(bad.status, 0);
+  assert.match(bad.stderr, /nope\/server is missing/);
 });
