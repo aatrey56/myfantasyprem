@@ -5,3 +5,4 @@
 .release.previous
 web/
 .caddyfile.sha
+release.env
