@@ -29,6 +29,17 @@ describe('focusStep', () => {
     });
   });
 
+  it('stops when a page fails to load (no endless retries)', () => {
+    expect(focusStep(ids, 'plr_z', { hasNextPage: true, pages: 1, failed: true })).toEqual({
+      kind: 'missing',
+    });
+    // Already found: the failure does not matter.
+    expect(focusStep(ids, 'plr_a', { hasNextPage: true, pages: 1, failed: true })).toEqual({
+      kind: 'found',
+      index: 0,
+    });
+  });
+
   it('highlights for about two seconds', () => {
     expect(FOCUS_HIGHLIGHT_MS).toBe(2000);
   });

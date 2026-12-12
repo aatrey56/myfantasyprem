@@ -9,17 +9,18 @@ export const FOCUS_MAX_PAGES = 20;
 
 /**
  * The next step finding `target` in the rows loaded so far: scroll to his
- * row, load another page, or stop (the list ran out, or the page cap).
+ * row, load another page, or stop (the list ran out, the page cap, or a
+ * page failed to load: the list's own retry stays, the search does not).
  */
 export type FocusStep = { kind: 'found'; index: number } | { kind: 'more' } | { kind: 'missing' };
 
 export function focusStep(
   ids: readonly string[],
   target: string,
-  { hasNextPage, pages }: { hasNextPage: boolean; pages: number },
+  { hasNextPage, pages, failed = false }: { hasNextPage: boolean; pages: number; failed?: boolean },
   maxPages = FOCUS_MAX_PAGES,
 ): FocusStep {
   const index = ids.indexOf(target);
   if (index >= 0) return { kind: 'found', index };
-  return hasNextPage && pages < maxPages ? { kind: 'more' } : { kind: 'missing' };
+  return hasNextPage && pages < maxPages && !failed ? { kind: 'more' } : { kind: 'missing' };
 }
