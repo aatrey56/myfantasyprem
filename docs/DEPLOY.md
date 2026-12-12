@@ -284,6 +284,48 @@ differs from the last run; by hand:
 (from `~/myfantasyprem`). Keep the `caddy_data` volume: it holds
 the certificates, and Let's Encrypt rate-limits re-issuing.
 
+### 14. One-command release
+
+From the Mac, at the repo root, once `deploy/release.env` exists (copy
+`deploy/release.env.example`; git-ignored: it holds the VM's address):
+
+```bash
+deploy/release.sh v8              # deploys origin/main
+deploy/release.sh v8 <commit>     # a specific commit (it must be on origin)
+deploy/release.sh v8 --force      # v8 again, though it is the running release
+```
+
+It stops at the first error and prints `==>` lines as it goes:
+
+1. Fetches origin, resolves the commit and reads `deploy/.release` on the
+   VM: a tag that is already running is refused unless `--force`.
+2. In a temporary git worktree of the commit (removed at the end, failed or
+   not): `npm ci`, `npm run build:web` with `EXPO_PUBLIC_API_BASE_URL` and
+   `EXPO_PUBLIC_BRANDED_ASSETS` from `release.env` (no `.env.local`, no
+   `APP_*` variables), `npm run verify:prod-bundle`.
+3. With `APP_UPDATES_URL` set: writes `apps/app/.env.local` in the worktree
+   and runs `npm run updates:publish` into a temporary folder
+   ([IOS.md](IOS.md#releases-to-production)). It fails if the update's
+   runtime version is not `APP_RUNTIME_VERSION`.
+4. The VM is touched only now: `git checkout --detach <commit>`,
+   `deploy.sh build <tag>`, `deploy.sh deploy <tag>` (backup, migrate, auto
+   rollback).
+5. rsyncs the web build to `~/web-upload/` and runs `deploy.sh web`.
+6. rsyncs the update to `~/updates-upload/` and runs `deploy.sh updates`:
+   it copies the update into the api's `updates` volume through a
+   throwaway busybox container (the API image has no shell), readable by
+   the api's nonroot user, and keeps the newest 5 per runtime version.
+   The API serves them only with `UPDATES_DIR=/var/lib/mfp/updates` in
+   `deploy/.env`.
+7. Puts the VM checkout back on `main` (`git pull --ff-only`), checks that
+   `https://<host>/healthz` answers 200 and that the served `index.html`
+   loads the new entry bundle, and prints the tag, commit, web release and
+   update id.
+
+If a step after 4 fails the checkout goes back to `main` and the API
+stays as `deploy.sh deploy` left it (the new tag, or rolled back);
+`deploy.sh rollback` and `web-rollback` undo the rest by hand.
+
 ---
 
 The rest of this guide is the older setup (Hetzner VPS, Cloudflare Tunnel
