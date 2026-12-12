@@ -191,29 +191,7 @@ describe('TradeCard direction', () => {
   });
 });
 
-describe('TradeCard in a league that follows FPL Draft (ADR 0018)', () => {
-  it('shows the trade with no actions, no vote count and FPL Draft reviewing it', async () => {
-    const trade = inReview();
-    expect(trade.viewerActions.length).toBeGreaterThan(0);
-    await render(
-      inApp(<TradeCard trade={trade} now={Date.now()} onAction={jest.fn()} following />),
-    );
-    expect(screen.getByTestId('trade-title')).toBeOnTheScreen();
-    expect(screen.getByTestId('trade-review-fpl')).toHaveTextContent(
-      "FPL Draft reviews this league's trades.",
-    );
-    for (const id of [
-      'trade-review',
-      'trade-veto-tally',
-      'trade-actions',
-      'commissioner-actions',
-      'trade-vote-veto',
-    ])
-      expect(screen.queryByTestId(id)).toBeNull();
-  });
-});
-
-describe('TradeCard in a league that tries trades in the app (ADR 0019)', () => {
+describe('TradeCard in a league that follows FPL Draft (ADR 0019)', () => {
   it('says what became of a trade executed here', async () => {
     const trade = { ...inReview(), status: 'processed' as const, viewerActions: [] };
     const { rerender } = await render(
@@ -239,17 +217,5 @@ describe('TradeCard in a league that tries trades in the app (ADR 0019)', () => 
       expect(screen.getByTestId('trade-follow-label')).toHaveTextContent(label, { exact: true });
       expect(screen.getByTestId('trade-follow-state')).toHaveTextContent(text);
     }
-  });
-
-  it('draws the actions the server sends unless trades are made in FPL Draft', async () => {
-    const trade = inReview();
-    const { rerender } = await render(
-      inApp(<TradeCard trade={trade} now={Date.now()} onAction={jest.fn()} />),
-    );
-    expect(screen.getByTestId('trade-vote-veto')).toBeTruthy();
-    await rerender(
-      inApp(<TradeCard trade={trade} now={Date.now()} onAction={jest.fn()} following />),
-    );
-    expect(screen.queryByTestId('trade-vote-veto')).toBeNull();
   });
 });

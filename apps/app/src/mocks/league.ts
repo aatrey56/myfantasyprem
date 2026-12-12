@@ -117,7 +117,6 @@ export function leagueSettings(opts: {
     // A league created here never follows FPL Draft; an imported one sets it (imported.ts).
     followFpl: false,
     // The in-app trades trial (ADR 0019): imported leagues only (imported.ts).
-    tradesInApp: false,
   };
 }
 

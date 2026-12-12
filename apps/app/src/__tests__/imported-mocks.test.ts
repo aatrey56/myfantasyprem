@@ -326,7 +326,7 @@ describe('imported leagues', () => {
     expect(slug(check.error)).toBe('not-commissioner');
   });
 
-  it('follows FPL Draft (ADR 0018): moves refused, trades without actions, syncs scheduled', async () => {
+  it('follows FPL Draft (ADR 0018): moves refused (trades are made here, ADR 0019), syncs scheduled', async () => {
     const league = path(data.FOLLOW_LEAGUE_ID);
     const l = imported(data.FOLLOW_LEAGUE_ID);
     const home = unwrap(await api.GET('/v1/leagues/{leagueId}', league)).data;
@@ -371,23 +371,11 @@ describe('imported leagues', () => {
     });
     expect(slug(saved.error)).toBe('league-follows-fpl');
 
-    const other = l.members().find((m) => m.team!.id !== me.id)!.team!;
-    const offer = await api.POST('/v1/leagues/{leagueId}/trades', {
-      ...league,
-      body: {
-        receivingTeamId: other.id,
-        offeredPlayerIds: [roster[0]!.id],
-        requestedPlayerIds: [l.teamDetail(other.id)!.roster[0]!.player.id],
-      },
-    });
-    expect(slug(offer.error)).toBe('league-follows-fpl');
     const rename = await api.PATCH('/v1/leagues/{leagueId}/teams/{teamId}', {
       params: { path: { leagueId: data.FOLLOW_LEAGUE_ID, teamId: me.id } },
       body: { name: 'Renamed' },
     });
     expect(slug(rename.error)).toBe('league-follows-fpl');
-    const trades = unwrap(await api.GET('/v1/leagues/{leagueId}/trades', league)).data;
-    expect(trades.every((t) => t.viewerActions.length === 0)).toBe(true);
 
     // League settings FPL Draft decides: refused when changed, fine when sent unchanged.
     const named = await api.PATCH('/v1/leagues/{leagueId}', { ...league, body: { name: 'New' } });
@@ -408,7 +396,7 @@ describe('imported leagues', () => {
     expect(same.response.status).toBe(200);
   });
 
-  it('makes trades here while a following league tries trades in the app (ADR 0019)', async () => {
+  it('makes trades here in a following league (ADR 0019)', async () => {
     const league = path(data.FOLLOW_LEAGUE_ID);
     const l = imported(data.FOLLOW_LEAGUE_ID);
     const me = l.viewer().team!;
@@ -427,21 +415,7 @@ describe('imported leagues', () => {
       });
 
     const home = unwrap(await api.GET('/v1/leagues/{leagueId}', league)).data;
-    expect(home.settings.tradesInApp).toBe(false);
-    expect(slug((await propose()).error)).toBe('league-follows-fpl');
-
-    const on = unwrap(
-      await api.PATCH('/v1/leagues/{leagueId}', {
-        ...league,
-        body: { settings: { tradesInApp: true } },
-      }),
-    ).data;
-    expect(on.settings.tradesInApp).toBe(true);
-    expect(on.settings.followFpl).toBe(true);
-    const moves = unwrap(await api.GET('/v1/leagues/{leagueId}/commissioner-moves', league)).data;
-    expect(moves[0]!.summary).toBe(
-      'Changed the league to allow trades in the app (trial; FPL Draft stays the source of truth).',
-    );
+    expect(home.settings.followFpl).toBe(true);
 
     const offer = await propose();
     expect(offer.response.status).toBe(201);
@@ -461,20 +435,6 @@ describe('imported leagues', () => {
       body: { addPlayerId: free.id, dropPlayerId: roster[0]!.id },
     });
     expect(slug(signed.error)).toBe('league-follows-fpl');
-
-    // Imported leagues only.
-    const native = await api.PATCH('/v1/leagues/{leagueId}', {
-      ...path(data.OFFICE_LEAGUE_ID),
-      body: { settings: { tradesInApp: true } },
-    });
-    expect(slug(native.error)).toBe('not-imported');
-
-    // Off again: refused again.
-    await api.PATCH('/v1/leagues/{leagueId}', {
-      ...league,
-      body: { settings: { tradesInApp: false } },
-    });
-    expect(slug((await propose()).error)).toBe('league-follows-fpl');
   });
 
   it('lets the commissioner stop and restart following, logged as commissioner moves', async () => {

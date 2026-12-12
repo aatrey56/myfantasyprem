@@ -1,7 +1,8 @@
 /**
  * A league that follows FPL Draft (ADR 0018), on the mocks: every screen
- * where a move would be made says it is made in FPL Draft and has no move
- * controls; Status says when it last synced; the commissioner turns
+ * where a lineup, waiver or free agent move would be made says it is made
+ * in FPL Draft and has no move controls, while trades are made here (ADR
+ * 0019); Status says when it last synced; the commissioner turns
  * following off in settings, and the controls come back. A league played
  * here shows none of it.
  */
@@ -61,22 +62,23 @@ const LONG = { timeout: 20_000 };
 jest.setTimeout(90_000);
 
 describe('a league that follows FPL Draft', () => {
-  it('Players: the note, every player listed, no sign, claim or trade buttons', async () => {
+  it('Players: the note, every player listed, no sign or claim buttons', async () => {
     await renderRouter('./src/app', { initialUrl: `${FOLLOW}/players` });
     expect(await screen.findByTestId('follow-fpl-note', {}, LONG)).toHaveTextContent(NOTE);
     expect((await screen.findAllByTestId(/^player-plr_/, {}, LONG)).length).toBeGreaterThan(5);
-    expect(screen.queryAllByTestId(/^(move|trade-for)-plr_/)).toHaveLength(0);
+    expect(screen.queryAllByTestId(/^move-plr_/)).toHaveLength(0);
   });
 
-  it('Trades: no Trade button, and the trade builder explains instead of opening', async () => {
+  it('Trades: made here (ADR 0019), with the Trade button and the builder', async () => {
     await renderRouter('./src/app', { initialUrl: `${FOLLOW}/players/trades` });
-    expect(await screen.findByTestId('follow-fpl-note', {}, LONG)).toBeOnTheScreen();
-    expect(screen.queryByTestId('new-trade')).toBeNull();
-    await renderRouter('./src/app', { initialUrl: `${FOLLOW}/players/trades/new` });
-    expect(await screen.findByTestId('trade-follows-fpl', {}, LONG)).toHaveTextContent(
-      /^Trades are made in FPL Draft/,
+    expect(await screen.findByTestId('trades-in-app-note', {}, LONG)).toHaveTextContent(
+      /^Trades made here change rosters in this app only/,
     );
-    expect(screen.queryByTestId('trade-teams')).toBeNull();
+    expect(screen.queryByTestId('follow-fpl-note')).toBeNull();
+    expect(screen.getByTestId('new-trade')).toBeOnTheScreen();
+    await renderRouter('./src/app', { initialUrl: `${FOLLOW}/players/trades/new` });
+    expect(await screen.findByTestId('trade-teams', {}, LONG)).toBeOnTheScreen();
+    expect(screen.queryByTestId('trade-follows-fpl')).toBeNull();
   });
 
   it('Team: the note over a lineup that cannot be edited', async () => {
@@ -97,9 +99,8 @@ describe('a league that follows FPL Draft', () => {
     await renderRouter('./src/app', { initialUrl: `${FOLLOW}/settings` });
     const toggle = await screen.findByTestId('follow-fpl-switch', {}, LONG);
     expect(toggle.props.value).toBe(true);
-    expect(screen.getByTestId('trade-review-fpl')).toHaveTextContent(
-      "FPL Draft reviews this league's trades.",
-    );
+    expect(screen.getByTestId('trade-review-fpl')).toHaveTextContent('Set in FPL Draft');
+    expect(screen.queryByTestId('trades-in-app-setting')).toBeNull();
     expect(screen.getByTestId('settings-name-fpl')).toHaveTextContent('Set in FPL Draft');
     expect(screen.getByTestId('waiver-order-fpl')).toHaveTextContent('Set in FPL Draft');
     expect(screen.queryByTestId('trade-review')).toBeNull();

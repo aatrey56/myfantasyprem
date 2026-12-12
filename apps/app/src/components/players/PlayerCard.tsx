@@ -51,7 +51,7 @@ import {
   type PastSeason,
 } from '@/lib/career';
 import { describeError, moveErrorText } from '@/lib/errors';
-import { followsFpl, tradesInApp } from '@/lib/follow-fpl';
+import { followsFpl } from '@/lib/follow-fpl';
 import { FixtureRank, useDifficultyRank } from '../projections/Difficulty';
 import { fixtureA11y, fixtureLabel } from '@/lib/fixtures';
 import { difficultyA11y } from '@/lib/projections';
@@ -204,9 +204,9 @@ export function PlayerCard({ leagueId, playerId, startWithDrop, onDone, onClose 
   const query = useLeaguePlayer(leagueId, playerId);
   const home = useLeagueContext(leagueId);
   const myTeamId = home.data?.data.viewer.team?.id;
-  // Signing, dropping and trading are made in FPL Draft (ADR 0018): no steps for them here.
+  // Signing and dropping are made in FPL Draft (ADR 0018): no steps for them here. Trading
+  // is made here (ADR 0019).
   const following = followsFpl(home.data?.data);
-  const inAppTrades = tradesInApp(home.data?.data);
   const [tab, setTab] = useState<Tab>('overview');
   const [dropping, setDropping] = useState(Boolean(startWithDrop));
   const [replacing, setReplacing] = useState(false);
@@ -277,7 +277,7 @@ export function PlayerCard({ leagueId, playerId, startWithDrop, onDone, onClose 
                     leagueId={leagueId}
                     d={data}
                     action={action}
-                    following={following && !(inAppTrades && action === 'trade')}
+                    following={following && action !== 'trade'}
                     onDrop={() => setDropping(true)}
                     onReplace={() => setReplacing(true)}
                     onDone={onDone}

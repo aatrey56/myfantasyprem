@@ -60,8 +60,6 @@ export interface ImportedConfig extends Omit<InSeasonConfig, 'review' | 'draftJi
   /** Automatic re-syncs that failed in a row, with `lastError` saying why. */
   autoSyncFailures?: number;
   lastError?: string;
-  /** The in-app trades trial (ADR 0019). */
-  tradesInApp?: boolean;
 }
 
 /** The next automatic re-sync while a league follows FPL Draft. */
@@ -71,13 +69,11 @@ const CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTVWXYZ';
 
 export function createImportedLeague(cfg: ImportedConfig) {
   let following = cfg.followFpl ?? false;
-  let tradesHere = cfg.tradesInApp ?? false;
   let nextSyncAt: number | null = following ? NOW + NEXT_SYNC_MS : null;
   /** FPL's state of the league: what every re-sync resets it to (the follow switch stays). */
   const fromFpl = () => {
     const l = createInSeasonLeague({ ...cfg, review: 'commissioner', draftJitter: 0.2 });
     l.settings.followFpl = following;
-    l.settings.tradesInApp = tradesHere;
     return l;
   };
   let base = fromFpl();
@@ -329,12 +325,6 @@ export function createImportedLeague(cfg: ImportedConfig) {
     nextSyncAt = on ? Date.now() + NEXT_SYNC_MS : null;
   }
 
-  /** The commissioner's in-app trades trial (ADR 0019). */
-  function setTradesInApp(on: boolean) {
-    tradesHere = on;
-    base.settings.tradesInApp = on;
-  }
-
   function check(): Schemas['LeagueSync'] {
     return queue('check');
   }
@@ -524,7 +514,6 @@ export function createImportedLeague(cfg: ImportedConfig) {
     resync,
     check,
     setFollowFpl,
-    setTradesInApp,
     explain,
     seatList,
     resendInvite,

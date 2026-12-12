@@ -4,9 +4,10 @@ import { signIn } from './helpers';
 
 // An imported league that follows FPL Draft (ADR 0018), on the mocks
 // (apps/app/src/mocks/data.ts, FOLLOW_LEAGUE_ID): everyone plays on FPL
-// Draft and the league here is a live mirror. Where a move would be made the
-// app says it is made in FPL Draft and offers no move; Status says when the
-// league last synced. The commissioner turns following off in settings and
+// Draft and the league here is a live mirror. Where a lineup, waiver or free
+// agent move would be made the app says it is made in FPL Draft and offers
+// no move (trades are made here, ADR 0019: e2e/trades-in-app.spec.ts);
+// Status says when the league last synced. The commissioner turns following off in settings and
 // the moves come back.
 const FOLLOW = '/leagues/lg_01k7m2xq8rfv3c9a4t6wbn5hda';
 const NOTE = 'Moves are made in FPL Draft. This league updates from it automatically.';
@@ -21,30 +22,17 @@ const leagueNav = (page: Page) => page.getByRole('navigation', { name: 'League s
 test.describe('a league that follows FPL Draft', () => {
   test.beforeEach(async ({ page }) => signIn(page));
 
-  test('Players: the note, the list and the card, with no sign, claim or trade', async ({
-    page,
-  }) => {
+  test('Players: the note, the list and the card, with no sign or claim', async ({ page }) => {
     await page.goto(`${FOLLOW}/players`);
     await expect(visible(page, 'follow-fpl-note')).toHaveText(NOTE);
     const rows = visibleStarting(page, 'player-plr_');
     await expect(rows.first()).toBeVisible();
     await expect(visibleStarting(page, 'move-')).toHaveCount(0);
-    await expect(visibleStarting(page, 'trade-for-')).toHaveCount(0);
     await rows.first().click();
     const card = visible(page, 'player-card');
-    await expect(card.getByTestId('card-follows-fpl')).toHaveText('Moves are made in FPL Draft.');
-    for (const id of ['card-add', 'card-claim', 'card-trade', 'card-drop'])
+    await expect(card).toBeVisible();
+    for (const id of ['card-add', 'card-claim', 'card-drop'])
       await expect(card.getByTestId(id)).toHaveCount(0);
-  });
-
-  test('Trades: no Trade button, and the trade builder explains instead', async ({ page }) => {
-    await page.goto(`${FOLLOW}/players/trades`);
-    await expect(visible(page, 'follow-fpl-note')).toHaveText(NOTE);
-    await expect(visible(page, 'trades-title')).toBeVisible();
-    await expect(visible(page, 'new-trade')).toHaveCount(0);
-    await page.goto(`${FOLLOW}/players/trades/new`);
-    await expect(visible(page, 'trade-follows-fpl')).toContainText('Trades are made in FPL Draft');
-    await expect(visible(page, 'trade-teams')).toHaveCount(0);
   });
 
   test('Team: the lineup shows, with no way to swap', async ({ page }) => {
@@ -80,9 +68,7 @@ test.describe('a league that follows FPL Draft', () => {
     await expect(visible(page, 'follow-fpl-mode')).toHaveText(
       'Moves are made in FPL Draft and sync here automatically.',
     );
-    await expect(visible(page, 'trade-review-fpl')).toHaveText(
-      "FPL Draft reviews this league's trades.",
-    );
+    await expect(visible(page, 'trade-review-fpl')).toHaveText('Set in FPL Draft');
     await expect(visible(page, 'settings-name-fpl')).toHaveText('Set in FPL Draft');
     await expect(visible(page, 'waiver-order-fpl')).toHaveText('Set in FPL Draft');
     await expect(visible(page, 'trade-review')).toHaveCount(0);

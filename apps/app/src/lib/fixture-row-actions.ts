@@ -2,7 +2,6 @@ import type { Schemas } from '@myfantasyprem/api-client';
 import type { Href } from 'expo-router';
 
 import { cardLeagueFor } from './fixture-detail';
-import { tradesFollowFpl } from './follow-fpl';
 import { findMyMatchup } from './matchup';
 import { tradeDeadlinePassed } from './trade';
 
@@ -43,16 +42,14 @@ export interface RowAction {
 
 /**
  * Whether trade offers can be made in the league now: in season, before
- * the trade deadline, and not trading in FPL Draft (a league that follows
- * it trades there, ADR 0018, unless the trial of ADR 0019 allows trades
- * here). The one place the app decides it.
+ * the trade deadline. A league that follows FPL Draft makes its trades
+ * here too (ADR 0019). The one place the app decides it.
  */
 export function leagueAllowsTrades(
   home: Pick<Schemas['LeagueHome'], 'league' | 'settings' | 'currentGameweek'>,
 ): boolean {
   return (
     home.league.status === 'in_season' &&
-    !tradesFollowFpl(home) &&
     !tradeDeadlinePassed(home.settings.trades.deadlineGameweek, home.currentGameweek.number)
   );
 }

@@ -8,7 +8,7 @@ import {
 } from '@tanstack/react-query';
 
 import { api, timeoutFetchFor } from './client';
-import { followsFpl, tradesFollowFpl } from '@/lib/follow-fpl';
+import { followsFpl } from '@/lib/follow-fpl';
 import type { PlayerSort } from '@/lib/playerSort';
 import { refetchIntervalFor, shouldRetry } from './query-client';
 import { useScreenFocus } from './screen-focus';
@@ -151,22 +151,6 @@ export function useFollowsFpl(leagueId: string): boolean {
   const q = useQuery({
     ...leagueHomeQuery(leagueId),
     select: (envelope) => followsFpl(envelope.data),
-    staleTime: Infinity,
-    refetchInterval: false,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-  });
-  return q.data ?? false;
-}
-
-/**
- * True while the league's trades are made in FPL Draft: it follows FPL
- * Draft without the in-app trades trial (ADR 0019). Like {@link useFollowsFpl}.
- */
-export function useTradesFollowFpl(leagueId: string): boolean {
-  const q = useQuery({
-    ...leagueHomeQuery(leagueId),
-    select: (envelope) => tradesFollowFpl(envelope.data),
     staleTime: Infinity,
     refetchInterval: false,
     refetchOnWindowFocus: false,

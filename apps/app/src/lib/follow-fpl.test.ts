@@ -2,11 +2,8 @@ import {
   followConfirm,
   followSyncLines,
   followsFpl,
-  TRADES_IN_APP_LABEL,
   TRADES_IN_APP_NOTE,
   tradeFollowStatus,
-  tradesFollowFpl,
-  tradesInApp,
   tradeUndoneText,
 } from './follow-fpl';
 import { describeTransaction } from './activity';
@@ -86,27 +83,7 @@ describe('followConfirm', () => {
 });
 
 describe('trades in the app (ADR 0019)', () => {
-  const home = (source: string, followFpl: boolean, trial?: boolean) => ({
-    league: { source: source as 'fpl_import' },
-    settings: { followFpl, ...(trial === undefined ? {} : { tradesInApp: trial }) },
-  });
-
-  it('makes trades here only in a following league with the trial on', () => {
-    expect(tradesInApp(home('fpl_import', true, true))).toBe(true);
-    expect(tradesFollowFpl(home('fpl_import', true, true))).toBe(false);
-    // Off, missing (an older server) or not following: trades are FPL Draft's
-    // while following, and the league's own otherwise.
-    expect(tradesInApp(home('fpl_import', true, false))).toBe(false);
-    expect(tradesFollowFpl(home('fpl_import', true, false))).toBe(true);
-    expect(tradesFollowFpl(home('fpl_import', true))).toBe(true);
-    expect(tradesInApp(home('fpl_import', false, true))).toBe(false);
-    expect(tradesFollowFpl(home('fpl_import', false, true))).toBe(false);
-    expect(tradesInApp(home('native', true, true))).toBe(false);
-    expect(tradesFollowFpl(undefined)).toBe(false);
-  });
-
-  it('explains the trial in one line', () => {
-    expect(TRADES_IN_APP_LABEL).toBe('Allow trades in the app (trial)');
+  it('explains trades made here in one line', () => {
     expect(TRADES_IN_APP_NOTE).toBe(
       "Trades made here change rosters in this app only. FPL Draft is still the source of truth: the next sync replaces rosters with FPL Draft's, so make the same trade in FPL Draft to keep it.",
     );

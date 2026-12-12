@@ -1,9 +1,11 @@
 /**
  * A league that follows FPL Draft (ADR 0018): an imported league still
- * played on FPL Draft, mirrored here. Lineups, waiver claims, free agents,
- * trades and the trade review are made there, and the server refuses them
- * here (409 `league-follows-fpl`); automatic re-syncs keep the league up to
- * date. Viewing, the trade block, tags and the watchlist work as anywhere.
+ * played on FPL Draft, mirrored here. Lineups, waiver claims and free
+ * agents are made there, and the server refuses them here (409
+ * `league-follows-fpl`); automatic re-syncs keep the league up to date.
+ * Trades are made and executed here (ADR 0019): the next sync confirms or
+ * undoes each one. Viewing, the trade block, tags and the watchlist work
+ * as anywhere.
  */
 import type { Schemas } from '@myfantasyprem/api-client';
 
@@ -13,8 +15,6 @@ import { formatAgo, formatDateTime, formatRelative } from '@/lib/time';
 /** The explanation shown where a move would be made. */
 export const FOLLOW_FPL_NOTE =
   'Moves are made in FPL Draft. This league updates from it automatically.';
-/** Where the trade review settings and the veto vote would be. */
-export const FOLLOW_FPL_REVIEW = "FPL Draft reviews this league's trades.";
 /** Beside a setting FPL Draft decides (the league name, the waiver order). */
 export const SET_IN_FPL = 'Set in FPL Draft';
 
@@ -39,34 +39,9 @@ export function followConfirm(turnOn: boolean): {
       };
 }
 
-/** The commissioner's switch for the in-app trades trial (ADR 0019). */
-export const TRADES_IN_APP_LABEL = 'Allow trades in the app (trial)';
-/** The one-line explanation beside the switch and on the trade screens while it is on. */
+/** On the trade screens of a league that follows FPL Draft (ADR 0019). */
 export const TRADES_IN_APP_NOTE =
   "Trades made here change rosters in this app only. FPL Draft is still the source of truth: the next sync replaces rosters with FPL Draft's, so make the same trade in FPL Draft to keep it.";
-
-type FollowHome =
-  | {
-      league: Pick<Schemas['LeagueSummary'], 'source'>;
-      settings: Pick<Schemas['LeagueSettings'], 'followFpl'> &
-        Partial<Pick<Schemas['LeagueSettings'], 'tradesInApp'>>;
-    }
-  | null
-  | undefined;
-
-/**
- * True when a league that follows FPL Draft makes and executes its trades
- * here (the trial of ADR 0019, `settings.tradesInApp`). Every other move
- * stays with FPL Draft.
- */
-export function tradesInApp(home: FollowHome): boolean {
-  return followsFpl(home) && home?.settings.tradesInApp === true;
-}
-
-/** True when trades are made in FPL Draft: the league follows it without the trial. */
-export function tradesFollowFpl(home: FollowHome): boolean {
-  return followsFpl(home) && !tradesInApp(home);
-}
 
 /**
  * What became of a trade executed here while the league follows FPL Draft

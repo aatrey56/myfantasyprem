@@ -512,13 +512,6 @@ const followsFplProblem = () =>
     'league-follows-fpl',
   );
 const followsFpl = (league: data.MockLeague) => league.settings.followFpl === true;
-/** ADR 0019: trades are FPL Draft's unless the league tries trades in the app. */
-const tradesFollowFpl = (league: data.MockLeague) =>
-  followsFpl(league) && league.settings.tradesInApp !== true;
-
-/** A league's trade as the viewer sees it: no actions while its trades are FPL Draft's. */
-const tradeFor = (league: data.MockLeague, trade: Schemas['Trade']): Schemas['Trade'] =>
-  tradesFollowFpl(league) ? { ...trade, viewerActions: [] } : trade;
 
 /**
  * Finds a league the demo user can see: 400 for a malformed id, 404 for an
@@ -818,8 +811,7 @@ const leagueHandlers = [
       // ADR 0018: only an imported league follows FPL Draft. While it does
       // (and this request does not turn that off), the name, trade and
       // waiver settings come from FPL Draft: sending them unchanged is fine.
-      if ((s?.followFpl !== undefined || s?.tradesInApp !== undefined) && !data.isImported(league))
-        return notImported();
+      if (s?.followFpl !== undefined && !data.isImported(league)) return notImported();
       if (followsFpl(league) && s?.followFpl !== false) {
         const current = league.settings;
         const t = s?.trades;
@@ -871,8 +863,6 @@ const leagueHandlers = [
       }
       if (s?.startGameweek !== undefined) settings.startGameweek = s.startGameweek;
       if (s?.followFpl !== undefined && data.isImported(league)) league.setFollowFpl(s.followFpl);
-      if (s?.tradesInApp !== undefined && data.isImported(league))
-        league.setTradesInApp(s.tradesInApp);
       if (s?.waivers?.order !== undefined) {
         if (s.waivers.order !== 'reverse_standings' && s.waivers.order !== 'rolling')
           return problem(422, 'Invalid request', 'Unknown waiver order.', 'invalid-request');
@@ -1756,18 +1746,17 @@ const draftHandlers = [
 
 /**
  * An in-season league; `move`: a move, refused while the league follows FPL
- * Draft; `trade`: a trade move, allowed there with trades in the app (ADR 0019).
+ * Draft (trades are not: they are made here, ADR 0019).
  */
 function inSeason(
   leagueId: string,
-  { move = false, trade = false } = {},
+  { move = false } = {},
 ): { error: HttpResponse<Problem> } | { league: InSeasonLeague | ImportedLeague } {
   const found = findLeague(leagueId);
   if ('error' in found) return { error: found.error };
   const l = found.league;
   if (!data.isInSeason(l)) return { error: seasonNotStarted() };
   if (move && followsFpl(l)) return { error: followsFplProblem() };
-  if (trade && tradesFollowFpl(l)) return { error: followsFplProblem() };
   return { league: l };
 }
 
@@ -1914,7 +1903,7 @@ function tradeAction(action: 'accept' | 'decline' | 'withdraw') {
   return http.post<T, never, DefaultBodyType>(
     `*/v1/leagues/:leagueId/trades/:tradeId/${action}`,
     guarded(({ params }) => {
-      const found = inSeason(params.leagueId, { trade: true });
+      const found = inSeason(params.leagueId);
       if ('error' in found) return found.error;
       const bad = badId('tradeId', 'trd', params.tradeId);
       if (bad) return bad;
@@ -1991,14 +1980,14 @@ const tradeHandlers = [
     const items = data.isInSeason(l) ? l.listTrades(status, q.get('teamId')) : [];
     const { slice, next } = page(items, q.get('cursor'), limit);
     return HttpResponse.json({
-      data: slice.map((t) => tradeFor(l, t)),
+      data: slice,
       meta: { ...meta(), nextCursor: next },
     });
   }),
   http.post<L, Schemas['TradeCreate'], DefaultBodyType>(
     '*/v1/leagues/:leagueId/trades',
     guarded(async ({ params, request }) => {
-      const found = inSeason(params.leagueId, { trade: true });
+      const found = inSeason(params.leagueId);
       if ('error' in found) return found.error;
       const body = await jsonBody<Schemas['TradeCreate']>(request);
       if (
@@ -2024,7 +2013,7 @@ const tradeHandlers = [
       if ('error' in found) return found.error;
       const bad = badId('tradeId', 'trd', params.tradeId);
       if (bad) return bad;
-      return ok(tradeFor(found.league, found.league.getTrade(params.tradeId)));
+      return ok(found.league.getTrade(params.tradeId));
     }),
   ),
   tradeAction('accept'),
@@ -2033,7 +2022,7 @@ const tradeHandlers = [
   http.post<T, Schemas['TradeVoteRequest'], DefaultBodyType>(
     '*/v1/leagues/:leagueId/trades/:tradeId/votes',
     guarded(async ({ params, request }) => {
-      const found = inSeason(params.leagueId, { trade: true });
+      const found = inSeason(params.leagueId);
       if ('error' in found) return found.error;
       const body = await jsonBody<Schemas['TradeVoteRequest']>(request);
       if (body?.vote !== 'veto' && body?.vote !== 'allow' && body?.vote !== 'withdraw')
@@ -2044,7 +2033,7 @@ const tradeHandlers = [
   http.post<T, Schemas['TradeReviewRequest'], DefaultBodyType>(
     '*/v1/leagues/:leagueId/trades/:tradeId/review',
     guarded(async ({ params, request }) => {
-      const found = inSeason(params.leagueId, { trade: true });
+      const found = inSeason(params.leagueId);
       if ('error' in found) return found.error;
       const body = await jsonBody<Schemas['TradeReviewRequest']>(request);
       if (body?.decision !== 'approve' && body?.decision !== 'veto') {

@@ -7,7 +7,7 @@ import { SegmentedControl } from './SegmentedControl';
 import { SectionHeader } from './SectionHeader';
 import { Stepper } from './TextField';
 import { MIN_TEAMS } from '@/lib/draft';
-import { FOLLOW_FPL_REVIEW, SET_IN_FPL } from '@/lib/follow-fpl';
+import { SET_IN_FPL } from '@/lib/follow-fpl';
 import {
   presetVetoThreshold,
   VETO_THRESHOLDS,
@@ -100,8 +100,8 @@ interface Props {
    */
   managers?: number;
   /**
-   * The league follows FPL Draft (ADR 0018): FPL Draft reviews its trades
-   * and sets the waiver order, so neither is a control here.
+   * The league follows FPL Draft (ADR 0018): FPL Draft sets the trade
+   * review and the waiver order, so neither is a control here.
    */
   followsFpl?: boolean;
 }
@@ -118,6 +118,9 @@ export function LeagueSettingsForm({
   followsFpl,
 }: Props) {
   const { spacing } = useTheme();
+  // FPL Draft sets the trade review of a league that follows it; its trades
+  // are reviewed here under it (ADR 0019).
+  const fixedReview = readOnly || followsFpl;
   const set = (patch: Partial<EditableSettings>) => onChange({ ...value, ...patch });
   // A threshold set outside the presets (by the API) shows as it is, as its own segment.
   const preset = presetVetoThreshold(value.vetoThreshold);
@@ -177,92 +180,84 @@ export function LeagueSettingsForm({
             />
           )}
         </View>
-        {followsFpl ? (
+        <View style={{ gap: spacing.xs }}>
+          <AppText variant="meta" weight="semibold">
+            Trade review
+          </AppText>
+          {fixedReview ? null : (
+            <SegmentedControl
+              kind="radio"
+              accessibilityLabel="Trade review"
+              segments={[
+                { value: 'none', label: 'None' },
+                { value: 'commissioner', label: 'Commissioner' },
+                { value: 'league_vote', label: 'Vote' },
+              ]}
+              value={value.review}
+              onChange={(review) => set({ review })}
+              testID="trade-review"
+            />
+          )}
+          <AppText variant="meta" muted>
+            {REVIEW_HELP[value.review] ?? 'Custom review rules.'}
+          </AppText>
+          {followsFpl ? (
+            <AppText variant="meta" muted testID="trade-review-fpl">
+              {SET_IN_FPL}
+            </AppText>
+          ) : null}
+          {locked && !fixedReview ? (
+            <AppText variant="meta" muted testID="trade-review-hint">
+              A change applies to offers accepted after you save. Trades already in review keep the
+              review they started with.
+            </AppText>
+          ) : null}
+        </View>
+        {value.review !== 'none' && fixedReview ? (
+          <AppText variant="meta" testID="review-summary">
+            {value.review === 'league_vote'
+              ? `${value.reviewHours} hour review. ${thresholdHelp}`
+              : `${value.reviewHours} hour review.`}
+          </AppText>
+        ) : null}
+        {value.review !== 'none' && !fixedReview ? (
           <View style={{ gap: spacing.xs }}>
             <AppText variant="meta" weight="semibold">
-              Trade review
+              Review period
             </AppText>
-            <AppText variant="meta" muted testID="trade-review-fpl">
-              {FOLLOW_FPL_REVIEW}
+            <SegmentedControl
+              kind="radio"
+              accessibilityLabel="Review period"
+              segments={[
+                { value: '12', label: '12h' },
+                { value: '24', label: '24h' },
+                { value: '48', label: '48h' },
+                { value: '72', label: '72h' },
+              ]}
+              value={String(value.reviewHours)}
+              onChange={(v) => set({ reviewHours: Number(v) })}
+              testID="review-hours"
+            />
+          </View>
+        ) : null}
+        {value.review === 'league_vote' && !fixedReview ? (
+          <View style={{ gap: spacing.xs }}>
+            <AppText variant="meta" weight="semibold">
+              Veto threshold
+            </AppText>
+            <SegmentedControl
+              kind="radio"
+              accessibilityLabel="Veto threshold"
+              segments={thresholdSegments}
+              value={String(preset ?? value.vetoThreshold)}
+              onChange={(v) => set({ vetoThreshold: Number(v) })}
+              testID="veto-threshold"
+            />
+            <AppText variant="meta" muted testID="veto-threshold-help">
+              {thresholdHelp}
             </AppText>
           </View>
-        ) : (
-          <>
-            <View style={{ gap: spacing.xs }}>
-              <AppText variant="meta" weight="semibold">
-                Trade review
-              </AppText>
-              {readOnly ? null : (
-                <SegmentedControl
-                  kind="radio"
-                  accessibilityLabel="Trade review"
-                  segments={[
-                    { value: 'none', label: 'None' },
-                    { value: 'commissioner', label: 'Commissioner' },
-                    { value: 'league_vote', label: 'Vote' },
-                  ]}
-                  value={value.review}
-                  onChange={(review) => set({ review })}
-                  testID="trade-review"
-                />
-              )}
-              <AppText variant="meta" muted>
-                {REVIEW_HELP[value.review] ?? 'Custom review rules.'}
-              </AppText>
-              {locked && !readOnly ? (
-                <AppText variant="meta" muted testID="trade-review-hint">
-                  A change applies to offers accepted after you save. Trades already in review keep
-                  the review they started with.
-                </AppText>
-              ) : null}
-            </View>
-            {value.review !== 'none' && readOnly ? (
-              <AppText variant="meta" testID="review-summary">
-                {value.review === 'league_vote'
-                  ? `${value.reviewHours} hour review. ${thresholdHelp}`
-                  : `${value.reviewHours} hour review.`}
-              </AppText>
-            ) : null}
-            {value.review !== 'none' && !readOnly ? (
-              <View style={{ gap: spacing.xs }}>
-                <AppText variant="meta" weight="semibold">
-                  Review period
-                </AppText>
-                <SegmentedControl
-                  kind="radio"
-                  accessibilityLabel="Review period"
-                  segments={[
-                    { value: '12', label: '12h' },
-                    { value: '24', label: '24h' },
-                    { value: '48', label: '48h' },
-                    { value: '72', label: '72h' },
-                  ]}
-                  value={String(value.reviewHours)}
-                  onChange={(v) => set({ reviewHours: Number(v) })}
-                  testID="review-hours"
-                />
-              </View>
-            ) : null}
-            {value.review === 'league_vote' && !readOnly ? (
-              <View style={{ gap: spacing.xs }}>
-                <AppText variant="meta" weight="semibold">
-                  Veto threshold
-                </AppText>
-                <SegmentedControl
-                  kind="radio"
-                  accessibilityLabel="Veto threshold"
-                  segments={thresholdSegments}
-                  value={String(preset ?? value.vetoThreshold)}
-                  onChange={(v) => set({ vetoThreshold: Number(v) })}
-                  testID="veto-threshold"
-                />
-                <AppText variant="meta" muted testID="veto-threshold-help">
-                  {thresholdHelp}
-                </AppText>
-              </View>
-            ) : null}
-          </>
-        )}
+        ) : null}
       </Card>
 
       <Card style={{ gap: spacing.xs }}>
