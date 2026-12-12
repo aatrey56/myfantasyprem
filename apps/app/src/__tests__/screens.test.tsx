@@ -188,6 +188,26 @@ describe('sign-in flow', () => {
   });
 });
 
+describe('claiming a seat signed out', () => {
+  it("does not fetch the used link's preview again after the claim", async () => {
+    mockStore = memorySessionStore();
+    const view = renderRouter('./src/app', { initialUrl: `/join/${data.CLAIM_CODE}` });
+    await view;
+    await fireEvent.changeText(
+      await screen.findByTestId('claim-name', {}, { timeout: 5000 }),
+      'Jordan K. -',
+    );
+    await fireEvent.press(screen.getByTestId('claim-sign-in-button'));
+    await waitFor(() => expect(view.getPathname()).toBe(`/leagues/${data.CLAIM_LEAGUE_ID}/team`), {
+      timeout: 5000,
+    });
+    // Saved without the trailing hyphen.
+    expect((await mockStore.load())?.user.displayName).toBe('Jordan K.');
+    const previews = requests.filter((r) => r.startsWith(`GET /v1/invites/${data.CLAIM_CODE}`));
+    expect(previews).toHaveLength(1);
+  });
+});
+
 describe('leagues hub', () => {
   it('shrinks create/join/import to one row once I am in a league', async () => {
     mockStore = memorySessionStore(SESSION);
