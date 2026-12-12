@@ -63,6 +63,7 @@ import { expandRowFixtures } from '@/lib/fixtures';
 import { followsFpl } from '@/lib/follow-fpl';
 import { flattenUnique } from '@/lib/pages';
 import { ALL_VIEW, knownView, viewButtonText, viewWhere } from '@/lib/playerView';
+import { FOCUS_HIGHLIGHT_MS, focusStep } from '@/lib/player-focus';
 import { formatDateTime } from '@/lib/time';
 import { waiversDueLabel } from '@/lib/waivers';
 import { tint, useTheme } from '@/theme';
@@ -90,11 +91,14 @@ function useDebounced<T>(value: T, ms: number): T {
  * chips, a sort and an action per row: + adds a free agent, the W badge
  * claims on waivers, ⇄ opens a trade with the owner. Trend lists form
  * risers or fallers; Leaders the top scorers for the season or gameweek.
+ * `?focus=<playerId>` (a free agent long-pressed on SCORES) clears the
+ * filters, loads Available until his row is in, scrolls to it and
+ * highlights it for a moment.
  */
 export default function PlayersScreen() {
   const leagueId = useLeagueId();
   const router = useRouter();
-  const params = useLocalSearchParams<{ view?: string }>();
+  const params = useLocalSearchParams<{ view?: string; focus?: string }>();
   const { spacing, colors } = useTheme();
   // The chip row scrolls edge to edge: it bleeds through the screen gutter.
   const bleed = useLayout().isDesktop ? spacing.xl : spacing.lg;
@@ -111,6 +115,15 @@ export default function PlayersScreen() {
     setLinkedView(params.view);
     if (params.view) setView(parseView(params.view));
   }
+  // The player a ?focus= link asked for, until his row is found (or not).
+  const [focusId, setFocusId] = useState(params.focus);
+  const [linkedFocus, setLinkedFocus] = useState(params.focus);
+  if (params.focus !== linkedFocus) {
+    setLinkedFocus(params.focus);
+    if (params.focus) setFocusId(params.focus);
+  }
+  const [clearedFor, setClearedFor] = useState<string | null>(null);
+  const [highlight, setHighlight] = useState<{ id: string; index: number } | null>(null);
   const [text, setText] = useState('');
   const q = useDebounced(text.trim(), 250);
   const [watchlist, setWatchlist] = useState(false);
@@ -194,6 +207,51 @@ export default function PlayersScreen() {
     if (p.rosterStatus === 'rostered' && p.owner && p.owner.id !== myTeamId) return 'trade';
     return null;
   };
+  // Focus: clear what could hide him once the stored view is read (Available
+  // lists every unowned player), then page through until his row is in.
+  if (focusId && viewReady && clearedFor !== focusId) {
+    setClearedFor(focusId);
+    setView('available');
+    setText('');
+    setWatchlist(false);
+    if (viewSettings.view.kind !== 'all' || !viewSettings.available) {
+      setViewSettings({ view: ALL_VIEW, available: true });
+    }
+  }
+  const step =
+    focusId !== undefined &&
+    clearedFor === focusId &&
+    view === 'available' &&
+    available &&
+    scope.kind === 'all' &&
+    !watchlist &&
+    players.data !== undefined &&
+    !players.isPlaceholderData &&
+    !players.isFetching
+      ? focusStep(
+          items.map((p) => p.player.id),
+          focusId,
+          { hasNextPage: players.hasNextPage, pages: players.data.pages.length },
+        )
+      : null;
+  if (focusId && step && step.kind !== 'more') {
+    setFocusId(undefined);
+    if (step.kind === 'found') setHighlight({ id: focusId, index: step.index });
+  }
+  const more = step?.kind === 'more';
+  const { fetchNextPage } = players;
+  useEffect(() => {
+    if (more) void fetchNextPage();
+  }, [more, fetchNextPage]);
+  // Done: drop ?focus= so the same link focuses him again next time.
+  useEffect(() => {
+    if (focusId === undefined && params.focus) router.setParams({ focus: undefined });
+  }, [focusId, params.focus, router]);
+  useEffect(() => {
+    if (!highlight) return;
+    const t = setTimeout(() => setHighlight(null), FOCUS_HIGHLIGHT_MS);
+    return () => clearTimeout(t);
+  }, [highlight]);
   // The action column only takes room when some row has an action.
   const actionWidth = items.some((p) => actionOf(p) !== null) ? 52 : spacing.sm;
 
@@ -268,7 +326,13 @@ export default function PlayersScreen() {
     return (
       <View
         key={p.player.id}
-        style={{ borderTopWidth: i > 0 ? 1 : 0, borderTopColor: colors.border }}
+        testID={highlight?.id === p.player.id ? 'player-focused' : undefined}
+        style={{
+          borderTopWidth: i > 0 ? 1 : 0,
+          borderTopColor: colors.border,
+          backgroundColor:
+            highlight?.id === p.player.id ? tint(colors.accent, colors.surface, 0.16) : undefined,
+        }}
       >
         {/* The action sits beside the row, not inside it: no nested buttons. */}
         <View style={{ flexDirection: 'row', alignItems: 'center' }}>
@@ -331,6 +395,7 @@ export default function PlayersScreen() {
         renderItem: renderRow,
         card: true,
         testID: 'player-list',
+        scrollTo: highlight?.index,
         footer: players.hasNextPage ? (
           <Button
             label="Show more players"

@@ -6,6 +6,7 @@ import {
   Fragment,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -133,6 +134,8 @@ export interface ScreenList<T> {
   footer?: ReactNode;
   /** The rows' container (web); the list (native). */
   testID?: string;
+  /** Scrolls this row into view (to the middle) whenever it changes. */
+  scrollTo?: number;
 }
 
 interface Props<T> extends HeaderProps {
@@ -247,6 +250,21 @@ export function Screen<T = never>({
   };
   const columnWidth = framed ? (maxWidth ?? layout.maxContentWidth) : undefined;
   const virtual = scroll && list !== undefined && Platform.OS !== 'web';
+  // The list (native) or its rows' container (web: a DOM node), for scrollTo.
+  const flashList = useRef<{
+    scrollToIndex: (p: { index: number; animated?: boolean; viewPosition?: number }) => void;
+  }>(null);
+  const rows = useRef<View>(null);
+  const scrollTo = list?.scrollTo;
+  useEffect(() => {
+    if (scrollTo === undefined) return;
+    if (virtual) {
+      flashList.current?.scrollToIndex({ index: scrollTo, animated: true, viewPosition: 0.4 });
+      return;
+    }
+    const node = rows.current as unknown as { children?: ArrayLike<Element> } | null;
+    node?.children?.[scrollTo]?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+  }, [scrollTo, virtual]);
   const card: ViewStyle = {
     backgroundColor: colors.surface,
     borderColor: colors.border,
@@ -268,7 +286,7 @@ export function Screen<T = never>({
       {list && !virtual ? (
         <>
           {list.data.length > 0 ? (
-            <View testID={list.testID} style={list.card ? card : undefined}>
+            <View ref={rows} testID={list.testID} style={list.card ? card : undefined}>
               {list.data.map((item, i) => (
                 <Fragment key={list.keyExtractor(item)}>{list.renderItem(item, i)}</Fragment>
               ))}
@@ -294,6 +312,7 @@ export function Screen<T = never>({
       {freshness ? <StaleBanner freshness={freshness} /> : null}
       {virtual ? (
         <FlashList
+          ref={flashList as never}
           testID={list.testID}
           data={list.data}
           keyExtractor={list.keyExtractor}
