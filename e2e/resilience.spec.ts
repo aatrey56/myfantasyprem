@@ -72,7 +72,7 @@ test.describe('league home failures (MSW overrides)', () => {
     await expect(strip).toHaveCount(1);
     // A 500 is the server failing, not the server out of reach.
     await expect(page.getByTestId('server-error-banner')).toContainText(
-      /Something went wrong on our side, retrying · showing data from \d\d:\d\d/,
+      /Something went wrong on our side · showing data from \d\d:\d\d/,
     );
     await expect(page.getByTestId('unreachable-banner')).toHaveCount(0);
     await expectLeagueTab(page);

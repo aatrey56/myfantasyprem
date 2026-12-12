@@ -79,7 +79,29 @@
           animation-duration: 2.4s;
         }
       }
+      /* After 20s the boot screen is still up: say how to get out. CSS only. */
+      #boot-splash .slow {
+        margin: 0;
+        font-size: 14px;
+        font-weight: 400;
+        color: #9aa3b0;
+        opacity: 0;
+        animation: boot-hint 0.4s ease 20s forwards;
+      }
+      @keyframes boot-hint {
+        to {
+          opacity: 1;
+        }
+      }
     </style>
+    <!-- Without JavaScript the boot screen would cover the message below. -->
+    <noscript
+      ><style>
+        #boot-splash {
+          display: none;
+        }
+      </style></noscript
+    >
   </head>
 
   <body>
@@ -91,6 +113,7 @@
       <img src="/icons/icon-192.png" alt="" />
       <span>MyFantasyPrem</span>
       <div class="spinner"></div>
+      <p class="slow">Taking too long? Reload the page</p>
     </div>
   </body>
 </html>

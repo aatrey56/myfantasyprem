@@ -149,7 +149,8 @@ name: Tour
 - takeScreenshot: ios-tour-scores
 - openLink: ${APP_SCHEME}://feed
 - extendedWaitUntil:
-    visible: { id: 'feed-league' }
+    # A card on every feed; the league name shows only on a mixed-league feed.
+    visible: { id: 'txn-.*' }
     timeout: 15000
 - waitForAnimationToEnd
 - takeScreenshot: ios-tour-feed

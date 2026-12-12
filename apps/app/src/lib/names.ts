@@ -8,11 +8,16 @@
 /** The longest display or team name, in characters. */
 export const NAME_MAX = 32;
 
-const TRAILING = /[\s\-‐‑‒–—―_,;:/|·•]+$/u;
+// One whitespace set, the server's (auth.isNameSpace): Unicode White_Space
+// plus U+FEFF. JS `\s` and trim() lack U+0085 (Go's unicode.IsSpace has it).
+const SPACE =
+  '\\t-\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff';
+const TRAILING = new RegExp(`[${SPACE}\\-‐‑‒–—―_,;:/|·•]+$`, 'u');
+const EDGE = new RegExp(`^[${SPACE}]+|[${SPACE}]+$`, 'gu');
 
 /** The name as it is saved. */
 export function cleanName(name: string): string {
-  return name.trim().replace(TRAILING, '').trim();
+  return name.replace(TRAILING, '').replace(EDGE, '');
 }
 
 /** Characters, as the server counts them (code points, not UTF-16 units). */

@@ -34,7 +34,7 @@ describe('StaleBanner server failures', () => {
     const at = Date.now() - 60_000;
     await render(wrap(<StaleBanner freshness={{ kind: 'serverError', lastUpdatedAt: at }} />));
     expect(screen.getByTestId('server-error-banner')).toHaveTextContent(
-      /^Something went wrong on our side, retrying · showing data from/,
+      /^Something went wrong on our side · showing data from/,
     );
     expect(screen.queryByTestId('unreachable-banner')).toBeNull();
   });

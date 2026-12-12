@@ -11,6 +11,13 @@ describe('cleanName', () => {
     [' - ', ''],
     ['Zoë_', 'Zoë'],
     ['Smith / Jones /', 'Smith / Jones'],
+    // The same cases are in server/internal/auth/identity_test.go.
+    ['-\u0085', ''],
+    ['Jordan-', 'Jordan'],
+    ['\u00a0Jordan\u00a0', 'Jordan'],
+    ['Jordan\u3000', 'Jordan'],
+    ['\ufeffJordan\ufeff', 'Jordan'],
+    ['Jordan-\u0085', 'Jordan'],
   ])('%j saves as %j', (input, want) => {
     expect(cleanName(input)).toBe(want);
   });

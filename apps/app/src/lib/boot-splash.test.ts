@@ -13,6 +13,14 @@ describe('the web boot screen', () => {
     expect(html).not.toMatch(/<script/);
   });
 
+  it('gives way to the noscript message and offers a reload hint after 20s', () => {
+    expect(html).toMatch(
+      /<noscript\s*><style>\s*#boot-splash\s*\{\s*display:\s*none;?\s*\}\s*<\/style><\/noscript\s*>/,
+    );
+    expect(html).toContain('Taking too long? Reload the page');
+    expect(html).toMatch(/animation: boot-hint [\d.]+s ease 20s forwards/);
+  });
+
   it('names the app as brand.json does (Expo fills %WEB_TITLE% in <title> only)', () => {
     expect(html).toContain(`<span>${APP_NAME}</span>`);
   });

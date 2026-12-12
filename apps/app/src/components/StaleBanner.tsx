@@ -21,7 +21,7 @@ export function freshnessText(f: Exclude<Freshness, { kind: 'fresh' }>): string 
     case 'serverUnreachable':
       return `Can't reach the server · showing data from ${formatAsOf(f.lastUpdatedAt)}`;
     case 'serverError':
-      return `Something went wrong on our side, retrying · showing data from ${formatAsOf(f.lastUpdatedAt)}`;
+      return `Something went wrong on our side · showing data from ${formatAsOf(f.lastUpdatedAt)}`;
     case 'upstreamStale':
       return `Player data delayed since ${formatAsOf(f.since)}`;
   }
