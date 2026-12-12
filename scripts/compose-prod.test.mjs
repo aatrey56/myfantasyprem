@@ -55,3 +55,14 @@ test('the backup service passes the local retention count and the S3 settings', 
     assert.match(backup[name] ?? '', /:-}$/, `${name} must default to empty (local-only backups)`);
   }
 });
+
+// The web bundle is several MB of JS: Caddy must compress it (and the HTML,
+// CSS and API JSON) for every route, so `encode` sits at the site level,
+// before any handle.
+test('Caddy compresses every response with zstd and gzip', () => {
+  const caddy = readFileSync('deploy/caddy/Caddyfile', 'utf8');
+  const site = caddy.slice(caddy.indexOf('{$DOMAIN} {'));
+  const encode = site.search(/^\tencode zstd gzip$/m);
+  assert.notEqual(encode, -1, 'no site-level `encode zstd gzip`');
+  assert.ok(encode < site.indexOf('\thandle'), '`encode` must come before the handles');
+});

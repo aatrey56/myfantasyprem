@@ -23,3 +23,22 @@ describe('TextField multiline', () => {
     expect(style.lineHeight).toBeUndefined();
   });
 });
+
+describe('TextField counter', () => {
+  it('shows nothing far from the limit', async () => {
+    await render(<TextField label="Name" counter maxLength={32} value="Sam" testID="name" />);
+    expect(screen.queryByTestId('name-count')).toBeNull();
+  });
+
+  it('counts once the value nears maxLength', async () => {
+    const value = 'a'.repeat(30);
+    await render(<TextField label="Name" counter maxLength={32} value={value} testID="name" />);
+    expect(screen.getByTestId('name-count')).toHaveTextContent('30/32');
+  });
+
+  it('stays off unless asked for', async () => {
+    const value = 'a'.repeat(32);
+    await render(<TextField label="Name" maxLength={32} value={value} testID="name" />);
+    expect(screen.queryByTestId('name-count')).toBeNull();
+  });
+});

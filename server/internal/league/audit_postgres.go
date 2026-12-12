@@ -78,10 +78,11 @@ func scanAudit(rows pgx.Rows) ([]AuditEntry, error) {
 	return out, rows.Err()
 }
 
-func (p *Postgres) Audit(ctx context.Context, leagueID string, offset, limit int) ([]AuditEntry, error) {
+func (p *Postgres) Audit(ctx context.Context, leagueID string, offset, limit int, hidden ...string) ([]AuditEntry, error) {
 	rows, err := p.pool.Query(ctx,
-		`SELECT `+auditColumns+` FROM commissioner_moves WHERE league_id = $1 ORDER BY seq DESC OFFSET $2 LIMIT $3`,
-		leagueID, offset, limit)
+		`SELECT `+auditColumns+` FROM commissioner_moves WHERE league_id = $1 AND action <> ALL($4::text[])
+		 ORDER BY seq DESC OFFSET $2 LIMIT $3`,
+		leagueID, offset, limit, nonNil(hidden))
 	if err != nil {
 		return nil, err
 	}
@@ -97,16 +98,25 @@ func (p *Postgres) AuditSeenSeq(ctx context.Context, leagueID, userID string) (i
 	return seen, err
 }
 
-func (p *Postgres) AuditSummary(ctx context.Context, leagueID, userID string, since time.Time) (AuditSummary, error) {
+// nonNil keeps `<> ALL($n)` true for no hidden actions (a nil slice is NULL).
+func nonNil(hidden []string) []string {
+	if hidden == nil {
+		return []string{}
+	}
+	return hidden
+}
+
+func (p *Postgres) AuditSummary(ctx context.Context, leagueID, userID string, since time.Time, hidden ...string) (AuditSummary, error) {
 	return read(ctx, p, func(db store.DB) (AuditSummary, error) {
 		var s AuditSummary
 		const unseen = `FROM commissioner_moves m WHERE m.league_id = $1
 		  AND m.seq > coalesce((SELECT seen_seq FROM commissioner_moves_seen WHERE league_id = $1 AND user_id = $2), 0)
-		  AND m.actor_id IS DISTINCT FROM $2 AND m.created_at >= $3`
-		if err := db.QueryRow(ctx, `SELECT count(*) `+unseen, leagueID, userID, since).Scan(&s.Unseen); err != nil || s.Unseen == 0 {
+		  AND m.actor_id IS DISTINCT FROM $2 AND m.created_at >= $3 AND m.action <> ALL($4::text[])`
+		h := nonNil(hidden)
+		if err := db.QueryRow(ctx, `SELECT count(*) `+unseen, leagueID, userID, since, h).Scan(&s.Unseen); err != nil || s.Unseen == 0 {
 			return s, err
 		}
-		rows, err := db.Query(ctx, `SELECT `+auditColumns+` `+unseen+` ORDER BY m.seq DESC LIMIT 1`, leagueID, userID, since)
+		rows, err := db.Query(ctx, `SELECT `+auditColumns+` `+unseen+` ORDER BY m.seq DESC LIMIT 1`, leagueID, userID, since, h)
 		if err != nil {
 			return s, err
 		}

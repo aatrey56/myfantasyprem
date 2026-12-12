@@ -70,13 +70,14 @@ beforeEach(async () => {
 const switchOn = (type: string) => screen.getByTestId(`notification-switch-${type}`).props.value;
 
 describe('groupTypes', () => {
-  it('puts Personal first, then League, then unknown groups by name', () => {
+  it('puts Personal first, then League, Commissioner, then unknown groups by name', () => {
     const groups = groupTypes([
+      { type: 'seat_claimed', group: 'commissioner', label: 'd' },
       { type: 'opponent_goal', group: 'league', label: 'a' },
       { type: 'brand_new', group: 'cup', label: 'b' },
       { type: 'player_goal', group: 'personal', label: 'c' },
     ]);
-    expect(groups.map((g) => g.title)).toEqual(['Personal', 'League', 'cup']);
+    expect(groups.map((g) => g.title)).toEqual(['Personal', 'League', 'Commissioner', 'cup']);
   });
 });
 
@@ -99,6 +100,12 @@ describe('notification settings', () => {
     const league = screen.getByTestId('notification-group-league');
     expect(within(personal).getByText('My players: goals')).toBeOnTheScreen();
     expect(within(league).getByText("Opponent's players: goals")).toBeOnTheScreen();
+    // The commissioner's seat-claimed alert has its own switch.
+    expect(
+      within(screen.getByTestId('notification-group-commissioner')).getByText(
+        'A manager claims a seat in my league',
+      ),
+    ).toBeOnTheScreen();
     for (const t of NOTIFICATION_TYPES) expect(switchOn(t.type)).toBe(true);
     // The native app explains push comes later.
     expect(screen.getByTestId('push-unavailable')).toHaveTextContent(/iOS app/);

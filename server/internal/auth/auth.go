@@ -28,6 +28,7 @@ import (
 	"math/big"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // Lifetimes.
@@ -194,9 +195,26 @@ type Identity struct {
 	retried bool
 }
 
+// CleanName is a typed name as it is saved: surrounding spaces trimmed, and
+// trailing separators (hyphens, dashes, commas...) dropped, which a name cut
+// at the length limit or left mid-edit tends to end with. A full stop stays
+// ("Sam P.").
+//
+// "Space" is isNameSpace, the set apps/app/src/lib/names.ts uses too.
+func CleanName(name string) string {
+	return strings.TrimFunc(strings.TrimRightFunc(name, func(r rune) bool {
+		return isNameSpace(r) || strings.ContainsRune("-‐‑‒–—―_,;:/|·•", r)
+	}), isNameSpace)
+}
+
+// isNameSpace is Unicode White_Space (what unicode.IsSpace tests, U+0085
+// and U+00A0 among them) plus U+FEFF, the byte order mark that pastes
+// carry. The app's cleanName spells out the same set.
+func isNameSpace(r rune) bool { return unicode.IsSpace(r) || r == '\uFEFF' }
+
 // newName is the display name of an account created from id.
 func (id Identity) newName() string {
-	name := strings.TrimSpace(id.Name)
+	name := CleanName(id.Name)
 	if name == "" && id.Email != "" {
 		name = defaultName(normalizeEmail(id.Email))
 	}
@@ -204,7 +222,7 @@ func (id Identity) newName() string {
 		name = "Manager"
 	}
 	if r := []rune(name); len(r) > 32 {
-		name = string(r[:32])
+		name = CleanName(string(r[:32]))
 	}
 	return name
 }

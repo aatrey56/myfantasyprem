@@ -11,6 +11,7 @@ import { AuthProvider } from '@/auth/AuthProvider';
 import { SheetProvider } from '@/components/NativeSheet';
 import { ToastProvider } from '@/components/Toast';
 import { BrandedAssetsProvider } from '@/components/branded/BrandedAssets';
+import { hideBootSplash } from '@/lib/boot-splash';
 import { useAppFonts, useTheme } from '@/theme';
 
 export { RouteError as ErrorBoundary } from '@/components/RouteError';
@@ -52,6 +53,11 @@ export default function RootLayout() {
       primary: theme.colors.accent,
     },
   };
+
+  // Web: the HTML's boot screen stays up until the app can draw.
+  useEffect(() => {
+    if (fontsReady) hideBootSplash();
+  }, [fontsReady]);
 
   // Hold the first paint until Geist is ready so text does not reflow.
   if (!fontsReady) return null;

@@ -171,7 +171,9 @@ export function useAcceptInvite(code: string) {
       ),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.myLeagues });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.invite(code) });
+      // Stale, not refetched: the page leaves, and a used claim link's
+      // preview only answers 410 now.
+      void queryClient.invalidateQueries({ queryKey: queryKeys.invite(code), refetchType: 'none' });
     },
   });
 }
@@ -190,7 +192,9 @@ export function useClaimSeatSignIn(code: string) {
     onSuccess: async (envelope) => {
       await signIn(envelope.data.session);
       void queryClient.invalidateQueries({ queryKey: queryKeys.myLeagues });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.invite(code) });
+      // Stale, not refetched: the page leaves, and a used claim link's
+      // preview only answers 410 now.
+      void queryClient.invalidateQueries({ queryKey: queryKeys.invite(code), refetchType: 'none' });
     },
   });
 }

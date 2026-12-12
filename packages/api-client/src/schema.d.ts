@@ -1227,8 +1227,10 @@ export interface paths {
          *     settings changes, removing a manager, handing over the role, invite
          *     and sign-in links, re-syncing an imported league. Moves on the
          *     commissioner's own team as a manager are not logged. Any member of
-         *     the league may read it. `unseen` is per caller, from their
-         *     seen-up-to marker (`markCommissionerMovesSeen`).
+         *     the league may read it, but seat and link admin (`invite_created`,
+         *     `invite_revoked`, `seat_link_issued`, `signin_link_issued`) is listed
+         *     and counted for the commissioner only. `unseen` is per caller, from
+         *     their seen-up-to marker (`markCommissionerMovesSeen`).
          */
         get: operations["listCommissionerMoves"];
         put?: never;
@@ -3544,13 +3546,15 @@ export interface components {
          *     opponent_defensive_contribution, opponent_clean_sheet,
          *     opponent_news. Extras: lineup_invalid (1 hour before lock with an
          *     empty or invalid XI), draft_starting, draft_your_pick. Commissioner
-         *     of an imported league only, with no switch: fpl_check_mismatch (a
-         *     shadow check found finalized data that differs from FPL).
+         *     (group `commissioner`): seat_claimed (a manager took a seat with a
+         *     claim link or an invite). Commissioner of an imported league only,
+         *     with no switch: fpl_check_mismatch (a shadow check found finalized
+         *     data that differs from FPL).
          * @example player_goal
          */
         NotificationType: string;
         /**
-         * @description Open enum: personal, league.
+         * @description Open enum: personal, league, commissioner.
          * @example personal
          */
         NotificationGroup: string;
@@ -4149,7 +4153,7 @@ export interface components {
         };
         ClaimSignInRequest: {
             code: components["schemas"]["InviteCode"];
-            /** @description The new account's display name (trimmed; 1 to 32 characters). */
+            /** @description The new account's display name (saved trimmed, without trailing hyphens or other separators; 1 to 32 characters). */
             displayName: string;
         };
         ClaimSignIn: {

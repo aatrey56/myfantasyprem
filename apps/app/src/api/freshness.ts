@@ -1,4 +1,4 @@
-import type { Meta } from '@myfantasyprem/api-client';
+import { ApiError, type Meta } from '@myfantasyprem/api-client';
 import { onlineManager } from '@tanstack/react-query';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 
@@ -14,6 +14,8 @@ export interface FreshnessQuery {
   isRefetchError: boolean;
   /** Showing another query's data (`keepPreviousData`), not this query's own. */
   isPlaceholderData?: boolean;
+  /** The latest failure: a 5xx means the server answered (our fault), not unreachable. */
+  error?: unknown;
 }
 
 /** What one screen's banner should say. Times are on the device clock. */
@@ -21,11 +23,13 @@ export type Freshness =
   | { kind: 'fresh' }
   | { kind: 'offline' }
   | { kind: 'serverUnreachable'; lastUpdatedAt: number }
+  | { kind: 'serverError'; lastUpdatedAt: number }
   | { kind: 'upstreamStale'; since: number };
 
 /**
- * Pure rule, in priority order: offline, then our server unreachable (the
- * latest fetch failed, so the data on screen is older than it looks), then
+ * Pure rule, in priority order: offline, then our server failing (the
+ * latest fetch failed, so the data on screen is older than it looks: a 5xx
+ * is a server error, anything else unreachable), then
  * upstream (FPL) data stale: flagged by the server, or past the server's
  * `staleAt` (its poller's next poll plus a grace) without a newer fetch.
  *
@@ -41,7 +45,10 @@ export function computeFreshness(query: FreshnessQuery, now: number, online: boo
   const meta = query.data?.meta;
   if (!meta) return { kind: 'fresh' };
   if (query.isRefetchError || query.errorUpdatedAt > query.dataUpdatedAt) {
-    return { kind: 'serverUnreachable', lastUpdatedAt: query.dataUpdatedAt };
+    return {
+      kind: isServerError(query.error) ? 'serverError' : 'serverUnreachable',
+      lastUpdatedAt: query.dataUpdatedAt,
+    };
   }
   const serverTime = Date.parse(meta.serverTime);
   const dataAsOf = Date.parse(meta.dataAsOf);
@@ -68,6 +75,11 @@ export function computeFreshness(query: FreshnessQuery, now: number, online: boo
     return { kind: 'upstreamStale', since };
   }
   return { kind: 'fresh' };
+}
+
+/** The server answered with a 5xx: it is up, but failing. */
+export function isServerError(error: unknown): boolean {
+  return error instanceof ApiError && error.status >= 500;
 }
 
 /**

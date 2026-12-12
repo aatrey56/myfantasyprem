@@ -1,9 +1,16 @@
 import type { Schemas } from '@myfantasyprem/api-client';
 
 /** Groups in display order; an unknown group (open enum) goes last under its own name. */
-const GROUP_TITLES: Record<string, string> = { personal: 'Personal', league: 'League' };
+const GROUP_TITLES: Record<string, string> = {
+  personal: 'Personal',
+  league: 'League',
+  commissioner: 'Commissioner',
+};
 
-/** The settings' types by group: Personal, then League, then any group this build doesn't know. */
+/**
+ * The settings' types by group: Personal, League, Commissioner, then any
+ * group this build doesn't know.
+ */
 export function groupTypes(
   types: readonly Schemas['NotificationTypeInfo'][],
 ): { group: string; title: string; types: Schemas['NotificationTypeInfo'][] }[] {

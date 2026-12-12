@@ -430,7 +430,7 @@ func (s *Server) UpdateMe(ctx context.Context, req UpdateMeRequestObject) (Updat
 	var errs []ProblemError
 	var name *string
 	if req.Body.DisplayName != nil {
-		n := strings.TrimSpace(*req.Body.DisplayName)
+		n := auth.CleanName(*req.Body.DisplayName)
 		if c := utf8.RuneCountInString(n); c < 1 || c > 32 {
 			errs = append(errs, ProblemError{Code: "invalid_length", Message: "Display name must be 1 to 32 characters.", Field: ptr("/displayName")})
 		}
