@@ -11,6 +11,7 @@
 #   deploy.sh admin ARGS            cmd/admin (rescore -gw 7, tick, ...); `session` needs --i-know in production
 #   deploy.sh web DIST              publish a web build (apps/app/dist copied to the VM) as a new release
 #   deploy.sh web-rollback          point the site back at the previous web release
+#   deploy.sh updates DIR           add iOS over-the-air updates (updates:publish --dir output) to the updates volume; newest 5 per runtime
 #   deploy.sh migrate-from-dump FILE [--replace]  load a pg_dump (-Fc or plain SQL); needs a deployed release first
 #   deploy.sh backup                dump now: kept on the VM (newest 7), uploaded to R2 when BACKUP_S3_* is set
 #   deploy.sh restore [ARGS]        restore.sh (drill by default; --replace swaps it live)
@@ -293,6 +294,23 @@ web-rollback)
 	switch_link "$root" current "$prev"
 	switch_link "$root" previous "$cur"
 	say "web: current -> $prev (web-rollback again returns to $cur)"
+	;;
+updates)
+	src="${1:-}"
+	[ -n "$src" ] && [ -d "$src" ] ||
+		die "usage: deploy.sh updates DIR (an \`npm run updates:publish -- --dir\` output: <runtime version>/<update id>/)"
+	src="$(cd "$src" && pwd)"
+	ls "$src"/*/*/update.json >/dev/null 2>&1 || die "$src has no <runtime version>/<update id>/update.json"
+	[ -n "$(envget UPDATES_DIR)" ] || say "warning: UPDATES_DIR is empty in $ENV_FILE, so the API does not serve /updates (docs/IOS.md)"
+	# The API image is distroless (no shell): copy through a throwaway busybox
+	# container on the api's updates volume, as the api's nonroot user's files.
+	id="$(dc ps -q api)"
+	[ -n "$id" ] || die "the api is not running (deploy.sh up)"
+	vol="$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/var/lib/mfp/updates"}}{{.Name}}{{end}}{{end}}' "$id")"
+	[ -n "$vol" ] || die "the api container has no updates volume at /var/lib/mfp/updates"
+	say "copying $src into volume $vol (newest ${UPDATES_KEEP:-5} per runtime version kept)"
+	docker run --rm --network none -v "$vol:/updates" -v "$src:/src:ro" -v "$DIR/updates-sync.sh:/updates-sync.sh:ro" \
+		"${BUSYBOX_IMAGE:-busybox:1.37}" sh /updates-sync.sh /src /updates 65532:65532 "${UPDATES_KEEP:-5}"
 	;;
 migrate-from-dump)
 	file="" replace=no
