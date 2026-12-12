@@ -23,6 +23,7 @@ import { TextField } from '@/components/TextField';
 import { useToast } from '@/components/Toast';
 import { alreadyMemberLeague, describeError, fieldErrors, problemSlug } from '@/lib/errors';
 import { leagueStatus, normaliseInviteCode } from '@/lib/leagues';
+import { cleanName, NAME_MAX, nameLength } from '@/lib/names';
 import { formatDateTime } from '@/lib/time';
 import { useTheme } from '@/theme';
 
@@ -92,8 +93,8 @@ export default function JoinScreen() {
 
   // Signed out, with a claim link: a name is all it takes.
   const claimAndSignIn = (teamName: string) => {
-    const name = claimName.trim();
-    if (name.length < 1 || name.length > 32) {
+    const name = cleanName(claimName);
+    if (nameLength(name) < 1 || nameLength(name) > NAME_MAX) {
       setClaimNameError('Your name must be 1 to 32 characters.');
       return;
     }
@@ -108,8 +109,8 @@ export default function JoinScreen() {
   };
 
   const join = () => {
-    const name = teamName.trim();
-    if (name.length < 1 || name.length > 32) {
+    const name = cleanName(teamName);
+    if (nameLength(name) < 1 || nameLength(name) > NAME_MAX) {
       setNameError('Team name must be 1 to 32 characters.');
       return;
     }
@@ -235,7 +236,8 @@ export default function JoinScreen() {
                     label="Your name"
                     value={claimName}
                     onChangeText={setClaimName}
-                    maxLength={32}
+                    maxLength={NAME_MAX}
+                    counter
                     hint="Shown to the other managers in the league. No email needed."
                     error={claimNameError ?? fieldErrors(claimSignIn.error, '/displayName')}
                     testID="claim-name"
@@ -297,7 +299,8 @@ export default function JoinScreen() {
                     label="Your team name"
                     value={teamName}
                     onChangeText={setTeamName}
-                    maxLength={32}
+                    maxLength={NAME_MAX}
+                    counter
                     error={nameError ?? fieldErrors(accept.error, '/teamName')}
                     testID="join-team-name"
                   />

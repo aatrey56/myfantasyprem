@@ -80,8 +80,9 @@ func TestClaimSignIn(t *testing.T) {
 				t.Fatalf("preview = %+v", preview.Data)
 			}
 
-			// Signed out: a display name is all it takes.
-			rec = doAnon(h, http.MethodPost, "/v1/auth/claim", claimBody(code, "  Jordan K.  "))
+			// Signed out: a display name is all it takes, saved without
+			// surrounding spaces or a trailing hyphen.
+			rec = doAnon(h, http.MethodPost, "/v1/auth/claim", claimBody(code, "  Jordan K. - "))
 			if rec.Code != http.StatusOK {
 				t.Fatalf("claim = %d %s", rec.Code, rec.Body)
 			}
@@ -146,7 +147,7 @@ func TestClaimSignIn(t *testing.T) {
 				t.Errorf("a revoked link made an account: %d users, want %d", n, users)
 			}
 			decodeProblem(t, doAnon(h, http.MethodPost, "/v1/auth/claim", claimBody("ZZZZZZZZZZ", "Alex")), http.StatusNotFound)
-			decodeProblem(t, doAnon(h, http.MethodPost, "/v1/auth/claim", claimBody(fresh, "   ")), http.StatusUnprocessableEntity)
+			decodeProblem(t, doAnon(h, http.MethodPost, "/v1/auth/claim", claimBody(fresh, " - ")), http.StatusUnprocessableEntity)
 			decodeProblem(t, doAnon(h, http.MethodPost, "/v1/auth/claim", claimBody(fresh, strings.Repeat("x", 33))), http.StatusUnprocessableEntity)
 			decodeProblem(t, doAnon(h, http.MethodPost, "/v1/auth/claim", claimBody("bad", "Alex")), http.StatusBadRequest)
 

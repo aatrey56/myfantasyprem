@@ -3,7 +3,6 @@ package httpapi
 import (
 	"context"
 	"errors"
-	"strings"
 	"unicode/utf8"
 
 	"github.com/aatrey56/myfantasyprem/server/internal/auth"
@@ -28,7 +27,7 @@ func (s *Server) ClaimSeatSignIn(ctx context.Context, req ClaimSeatSignInRequest
 	if d := badCode(req.Body.Code); d != "" {
 		return fail[resp](Problem(badRequest(ctx, d))), nil
 	}
-	name := strings.TrimSpace(req.Body.DisplayName)
+	name := auth.CleanName(req.Body.DisplayName)
 	if c := utf8.RuneCountInString(name); c < 1 || c > 32 {
 		return fail[resp](invalid(ctx, "The display name is not valid.",
 			ProblemError{Code: "invalid_length", Message: "Your name must be 1 to 32 characters.", Field: ptr("/displayName")})), nil

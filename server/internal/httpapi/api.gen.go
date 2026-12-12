@@ -1726,7 +1726,7 @@ type ClaimSignInRequest struct {
 	// Examples: K7QM2XRP4D
 	Code InviteCode `json:"code"`
 
-	// DisplayName The new account's display name (trimmed; 1 to 32 characters).
+	// DisplayName The new account's display name (saved trimmed, without trailing hyphens or other separators; 1 to 32 characters).
 	DisplayName string `json:"displayName"`
 }
 

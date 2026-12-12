@@ -5,6 +5,7 @@ import { AppText, INPUT_MAX_FONT_SCALE } from './AppText';
 import { Minus, Plus } from './icons';
 import { pressFeedback, type PressState } from './pressable';
 import { useSheetTextInput } from './sheet-input';
+import { charCounter, nameLength } from '@/lib/names';
 import { useTheme } from '@/theme';
 
 interface Props extends Omit<TextInputProps, 'style'> {
@@ -13,10 +14,21 @@ interface Props extends Omit<TextInputProps, 'style'> {
   error?: string | null;
   hint?: string;
   testID?: string;
+  /** Shows "28/32" under the field once the value nears `maxLength`. */
+  counter?: boolean;
 }
 
 /** A labelled text input with hint and error text. */
-export function TextField({ label, error, hint, testID, onFocus, onBlur, ...rest }: Props) {
+export function TextField({
+  label,
+  error,
+  hint,
+  testID,
+  counter,
+  onFocus,
+  onBlur,
+  ...rest
+}: Props) {
   const { colors, spacing, radii, fontSizes, layout } = useTheme();
   const [focused, setFocused] = useState(false);
   // Inside a native sheet: its own input, so the sheet rises above the keyboard.
@@ -36,6 +48,8 @@ export function TextField({ label, error, hint, testID, onFocus, onBlur, ...rest
         ...({ fieldSizing: 'content' } as object),
       }
     : null;
+  const count =
+    counter && rest.maxLength !== undefined ? charCounter(rest.value ?? '', rest.maxLength) : null;
   return (
     <View style={{ gap: spacing.xs }}>
       <AppText variant="meta" weight="semibold" nativeID={`${id}-label`}>
@@ -77,15 +91,35 @@ export function TextField({ label, error, hint, testID, onFocus, onBlur, ...rest
           ...({ outlineStyle: 'none' } as object),
         },
       })}
-      {error ? (
-        <AppText variant="meta" color={colors.loss} nativeID={`${id}-error`} role="alert">
-          {error}
-        </AppText>
-      ) : hint ? (
-        <AppText variant="meta" muted nativeID={`${id}-hint`}>
-          {hint}
-        </AppText>
-      ) : null}
+      <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+        <View style={{ flex: 1 }}>
+          {error ? (
+            <AppText variant="meta" color={colors.loss} nativeID={`${id}-error`} role="alert">
+              {error}
+            </AppText>
+          ) : hint ? (
+            <AppText variant="meta" muted nativeID={`${id}-hint`}>
+              {hint}
+            </AppText>
+          ) : null}
+        </View>
+        {count ? (
+          <AppText
+            variant="meta"
+            numeric
+            color={
+              nameLength(rest.value ?? '') >= (rest.maxLength ?? 0)
+                ? colors.warning
+                : colors.textMuted
+            }
+            aria-live="polite"
+            accessibilityLabel={`${count.replace('/', ' of ')} characters`}
+            testID={testID ? `${testID}-count` : undefined}
+          >
+            {count}
+          </AppText>
+        ) : null}
+      </View>
     </View>
   );
 }

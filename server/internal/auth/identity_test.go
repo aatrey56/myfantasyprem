@@ -2,6 +2,7 @@ package auth
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -45,4 +46,30 @@ func TestSignInWithIdentity(t *testing.T) {
 			t.Fatalf("after deletion = %+v %v %v", fresh, created, err)
 		}
 	})
+}
+
+func TestCleanName(t *testing.T) {
+	for in, want := range map[string]string{
+		"  Jordan K.  ":   "Jordan K.",
+		"Jordan -":        "Jordan",
+		"Jordan K. - ":    "Jordan K.",
+		"Mary-Jane":       "Mary-Jane",
+		"Sam P.":          "Sam P.",
+		"Al —, ":          "Al",
+		" - ":             "",
+		"Zoë_":            "Zoë",
+		"Smith / Jones /": "Smith / Jones",
+	} {
+		if got := CleanName(in); got != want {
+			t.Errorf("CleanName(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestNewNameCutDropsTrailingHyphen(t *testing.T) {
+	// 31 characters, then " -" and more: the cut at 32 leaves "... -".
+	name := strings.Repeat("a", 30) + " -bbbb"
+	if got := (Identity{Name: name}).newName(); got != strings.Repeat("a", 30) {
+		t.Errorf("newName = %q", got)
+	}
 }

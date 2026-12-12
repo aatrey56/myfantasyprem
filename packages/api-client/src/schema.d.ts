@@ -4149,7 +4149,7 @@ export interface components {
         };
         ClaimSignInRequest: {
             code: components["schemas"]["InviteCode"];
-            /** @description The new account's display name (trimmed; 1 to 32 characters). */
+            /** @description The new account's display name (saved trimmed, without trailing hyphens or other separators; 1 to 32 characters). */
             displayName: string;
         };
         ClaimSignIn: {

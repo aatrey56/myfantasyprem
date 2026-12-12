@@ -6,6 +6,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/aatrey56/myfantasyprem/server/internal/auth"
 	"github.com/aatrey56/myfantasyprem/server/internal/league"
 	"github.com/aatrey56/myfantasyprem/server/internal/realtime"
 	"github.com/aatrey56/myfantasyprem/server/internal/scoring"
@@ -603,7 +604,7 @@ func (s *Server) AcceptInvite(ctx context.Context, req AcceptInviteRequestObject
 	}
 	teamName := ""
 	if req.Body != nil && req.Body.TeamName != nil {
-		teamName = *req.Body.TeamName
+		teamName = auth.CleanName(*req.Body.TeamName)
 	}
 	uid := userFrom(ctx)
 	l, t, err := s.leagues.AcceptInvite(ctx, uid, req.Code, teamName)

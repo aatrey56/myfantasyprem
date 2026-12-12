@@ -18,6 +18,7 @@ import { crestPng, gkShirtPng, photoPng, shirtPng } from './images';
 import { fixtureDifficulty, leagueProjections, startSit } from './projections';
 import { gameweekAwards, leagueStatus, playersOfTheWeek } from './status';
 import { LEAGUE_INPUT_MESSAGES, parseLeagueInput } from '@/api/league-input';
+import { cleanName } from '@/lib/names';
 import type { PlayerSort } from '@/lib/playerSort';
 
 type Meta = Schemas['Meta'];
@@ -694,7 +695,7 @@ const authHandlers = [
   http.patch<never, Schemas['UserUpdate'], DefaultBodyType>('*/v1/me', async ({ request }) => {
     const body = await jsonBody<Schemas['UserUpdate']>(request);
     const errors: Schemas['ProblemError'][] = [];
-    const name = body?.displayName?.trim();
+    const name = body?.displayName === undefined ? undefined : cleanName(body.displayName);
     if (body?.displayName !== undefined && (!name || name.length > 32)) {
       errors.push({
         code: 'invalid_length',
@@ -1017,7 +1018,7 @@ const leagueHandlers = [
       if (!INVITE_CODE.test(params.code))
         return badRequest('code must be an 8-character invite code.');
       const body = await jsonBody<Schemas['InviteAccept']>(request);
-      const teamName = body?.teamName?.trim() ?? '';
+      const teamName = cleanName(body?.teamName ?? '');
       if (teamName.length < 1 || teamName.length > 32) {
         return problem(
           422,
@@ -2210,7 +2211,7 @@ const syncHandlers = [
     '*/v1/auth/claim',
     guarded(async ({ request }) => {
       const body = await jsonBody<Schemas['ClaimSignInRequest']>(request);
-      const name = typeof body?.displayName === 'string' ? body.displayName.trim() : '';
+      const name = typeof body?.displayName === 'string' ? cleanName(body.displayName) : '';
       if (name.length < 1 || name.length > 32) {
         return problem(
           422,
