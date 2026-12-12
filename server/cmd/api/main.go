@@ -115,8 +115,6 @@ func run(ctx context.Context, getenv func(string) string, logOut io.Writer, read
 
 		ResyncDisabledLeagues: cfg.ResyncDisabledLeagues,
 	}
-	histSource, histProvider := historySource(cfg, logger.With("component", "history"))
-	opts.HistoryProvider = histProvider
 	if cfg.ClaimLinkSignIn && cfg.Production() {
 		logger.Warn("CLAIM_LINK_SIGNIN is on in production: anyone holding a seat's claim link gets an account and that seat " +
 			"without an email (testing phase, docs/adr/0013); turn it off once email, Google or Apple sign-in works")
@@ -183,13 +181,28 @@ func run(ctx context.Context, getenv func(string) string, logOut io.Writer, read
 			}
 		}
 	}
+	// Every FPL answer (league endpoints, classic FPL, gameweek status, and
+	// bootstrap or live fetched outside an ingest) is archived raw,
+	// deduplicated, off the fetching goroutine; collected FPL data is never
+	// pruned unless SNAPSHOTS_KEEP is set. Closed (drained, at most
+	// stats.DefaultArchiveDrain) after the poller and jobs stop, before the
+	// pool closes.
+	var archive func(fpl.Response)
+	if st, ok := opts.Stats.(stats.Archive); ok {
+		arch := stats.NewArchiver(st, logger.With("component", "fpl-archive"))
+		go arch.Run()
+		defer arch.Close()
+		archive = pollerwire.ArchiveFPL(arch)
+	}
+	histSource, histProvider := historySource(cfg, archive, logger.With("component", "history"))
+	opts.HistoryProvider = histProvider
 	// Importing and syncing FPL Draft leagues (docs/adr/0012): FPL's public
 	// league endpoints, read by the server only (FPL_BASE_URL points it at a
 	// fixture server in the end-to-end tests). The jobs and the notifier are
 	// set once they exist.
 	mir := &mirror.Service{
 		Source: fpl.New(fpl.Options{BaseURL: cfg.FPLBaseURL, UserAgent: cfg.FPLUserAgent,
-			Logger: logger.With("component", "mirror-fpl")}),
+			Logger: logger.With("component", "mirror-fpl"), Archive: archive}),
 		Leagues: opts.Leagues, Stats: opts.Stats, Store: mirrors, Log: logger.With("component", "mirror"),
 		ShadowUntil: cfg.FPLShadowUntil, ResyncDisabled: cfg.ResyncDisabledLeagues,
 	}
@@ -225,7 +238,7 @@ func run(ctx context.Context, getenv func(string) string, logOut io.Writer, read
 		// loaded, with its own poller on the same source and hooks.
 		mir.Backfill = pollerwire.NewBackfiller(pollerwire.Options{Source: cfg.PollerSource, FPLBaseURL: cfg.FPLBaseURL,
 			FPLUserAgent: cfg.FPLUserAgent, Leagues: opts.Leagues, Stats: opts.Stats, Notify: api.Notifier, Notifier: notifier,
-			Log: logger.With("component", "resync-backfill", "source", cfg.PollerSource)})
+			Log: logger.With("component", "resync-backfill", "source", cfg.PollerSource), Archive: archive})
 	}
 
 	// Bind first, so a busy address fails before any goroutine starts.
@@ -299,7 +312,7 @@ func run(ctx context.Context, getenv func(string) string, logOut io.Writer, read
 		}()
 	}
 	if cfg.PollerEnabled {
-		p := newPoller(cfg, opts, api.Notifier, notifier, logger)
+		p := newPoller(cfg, opts, api.Notifier, notifier, archive, logger)
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -350,21 +363,22 @@ func run(ctx context.Context, getenv func(string) string, logOut io.Writer, read
 // whose player ids key them: classic FPL (FPL_CLASSIC_BASE_URL; Draft has
 // no history_past) with its own polite client (one request at a time, 2 a
 // second), or the demo world.
-func historySource(cfg config.Config, log *slog.Logger) (history.Source, string) {
+func historySource(cfg config.Config, archive func(fpl.Response), log *slog.Logger) (history.Source, string) {
 	if cfg.PollerSource == config.SourceDemo {
 		return demo.Source(log), demo.ProviderName
 	}
 	return fpl.New(fpl.Options{BaseURL: cfg.FPLBaseURL, ClassicBaseURL: cfg.FPLClassicBaseURL,
-		UserAgent: cfg.FPLUserAgent, Logger: log}), cfg.PollerSource
+		UserAgent: cfg.FPLUserAgent, Logger: log, Archive: archive}), cfg.PollerSource
 }
 
 // newPoller builds the stats poller on the configured source. The demo
 // source reads the embedded demo world and never calls FPL. Score moves
 // and corrections go to notify (realtime).
-func newPoller(cfg config.Config, opts httpapi.Options, notify league.Notifier, n *notifications.Notifier, logger *slog.Logger) *poller.Poller {
+func newPoller(cfg config.Config, opts httpapi.Options, notify league.Notifier, n *notifications.Notifier, archive func(fpl.Response),
+	logger *slog.Logger) *poller.Poller {
 	log := logger.With("component", "poller", "source", cfg.PollerSource)
 	p := pollerwire.New(pollerwire.Options{Source: cfg.PollerSource, FPLBaseURL: cfg.FPLBaseURL, FPLUserAgent: cfg.FPLUserAgent,
-		Leagues: opts.Leagues, Stats: opts.Stats, Notify: notify, Notifier: n, Log: log})
+		Leagues: opts.Leagues, Stats: opts.Stats, Notify: notify, Notifier: n, Log: log, Archive: archive})
 	p.Metrics = poller.PublishedMetrics()
 	return p
 }

@@ -446,3 +446,104 @@ func TestMigrationForgetsEmptyHistoryFetches(t *testing.T) {
 		t.Fatalf("fetches after down: %s, want 154561", got)
 	}
 }
+
+// Migration 30 stores snapshots once per kind, gameweek, ref and payload:
+// existing duplicates (an A, B, A flip stored A twice) keep their earliest
+// row, the later copies become sightings in stat_snapshot_seen, and a
+// final copy makes the kept row final. Nothing else is touched. No index
+// refuses a duplicate, so the previous image's plain INSERT still works
+// after a rollback; down turns the sightings back into rows, so the
+// timeline survives a round trip.
+func TestMigrationDedupesSnapshots(t *testing.T) {
+	pool, url := storetest.NewWithURL(t)
+	ctx := context.Background()
+	if err := store.MigrateDown(ctx, url, 29); err != nil {
+		t.Fatal(err)
+	}
+	t0 := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
+	ins := func(kind string, gw *int, min int, payload string, final bool) {
+		t.Helper()
+		if _, err := pool.Exec(ctx,
+			`INSERT INTO stat_snapshots (kind, gameweek, fetched_at, payload_sha256, payload, final)
+			 VALUES ($1, $2, $3, md5($4), $4::jsonb, $5)`, kind, gw, t0.Add(time.Duration(min)*time.Minute), payload, final); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ins("live", ptr(3), 0, `{"a":1}`, false)
+	ins("live", ptr(3), 1, `{"b":1}`, false)
+	ins("live", ptr(3), 2, `{"a":1}`, false)
+	ins("live", ptr(3), 3, `{"b":1}`, false)
+	ins("live", ptr(3), 4, `{"a":1}`, true)
+	ins("live", ptr(4), 0, `{"a":1}`, false) // another gameweek: not a duplicate
+	ins("bootstrap", nil, 0, `{"x":1}`, false)
+	ins("bootstrap", nil, 5, `{"x":1}`, false)
+	if err := store.Migrate(ctx, url); err != nil {
+		t.Fatal(err)
+	}
+	type row struct {
+		kind  string
+		gw    int
+		min   int
+		final bool
+		seen  string
+	}
+	snapshots := func() []row {
+		t.Helper()
+		rows, err := pool.Query(ctx,
+			`SELECT s.kind, coalesce(s.gameweek, 0), extract(epoch FROM s.fetched_at - $1)::int / 60, s.final,
+			        coalesce((SELECT string_agg((extract(epoch FROM v.fetched_at - $1)::int / 60)::text, ',' ORDER BY v.fetched_at)
+			                  FROM stat_snapshot_seen v WHERE v.snapshot_id = s.id), '')
+			 FROM stat_snapshots s ORDER BY s.kind, s.gameweek, s.fetched_at`, t0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (row, error) {
+			var x row
+			return x, r.Scan(&x.kind, &x.gw, &x.min, &x.final, &x.seen)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	want := []row{
+		{"bootstrap", 0, 0, false, "5"},
+		{"live", 3, 0, true, "2,4"},
+		{"live", 3, 1, false, "3"},
+		{"live", 4, 0, false, ""},
+	}
+	if got := snapshots(); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("after migration:\n got %v\nwant %v", got, want)
+	}
+	// The previous image's writer (a plain INSERT, deduplicated against
+	// the latest row only) stores a copy after a rollback.
+	if _, err := pool.Exec(ctx, `INSERT INTO stat_snapshots (kind, gameweek, fetched_at, payload_sha256, payload)
+		SELECT kind, gameweek, $1, payload_sha256, payload FROM stat_snapshots WHERE kind = 'bootstrap'`,
+		t0.Add(10*time.Minute)); err != nil {
+		t.Fatalf("old writer's duplicate insert: %v", err)
+	}
+	if err := store.MigrateDown(ctx, url, 29); err != nil {
+		t.Fatal(err)
+	}
+	// Down: every observation is a row again, in time order.
+	var timeline string
+	if err := pool.QueryRow(ctx,
+		`SELECT string_agg(kind || coalesce(gameweek, 0) || '@' || (extract(epoch FROM fetched_at - $1)::int / 60) || '=' || payload::text,
+		                   ' ' ORDER BY kind, gameweek, fetched_at)
+		 FROM stat_snapshots`, t0).Scan(&timeline); err != nil {
+		t.Fatal(err)
+	}
+	wantDown := `bootstrap0@0={"x": 1} bootstrap0@5={"x": 1} bootstrap0@10={"x": 1} ` +
+		`live3@0={"a": 1} live3@1={"b": 1} live3@2={"a": 1} live3@3={"b": 1} live3@4={"a": 1} live4@0={"a": 1}`
+	if timeline != wantDown {
+		t.Fatalf("after down:\n got %s\nwant %s", timeline, wantDown)
+	}
+	// Up again: the same rows and sightings, the old writer's copy too.
+	if err := store.Migrate(ctx, url); err != nil {
+		t.Fatal(err)
+	}
+	want[0].seen = "5,10"
+	if got := snapshots(); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("after down and up:\n got %v\nwant %v", got, want)
+	}
+}

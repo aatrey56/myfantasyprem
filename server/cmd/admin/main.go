@@ -3,7 +3,7 @@
 //
 //	go run ./cmd/admin rescore -gw 7 [-league lg_...]   rescore a gameweek from the stored stats
 //	go run ./cmd/admin backfill -gw 9                   fetch a gameweek's live stats again, ingest and rescore it
-//	go run ./cmd/admin prune-snapshots [-keep 50]       drop old raw stat snapshots (final ones stay)
+//	go run ./cmd/admin prune-snapshots -keep N          drop old raw stat snapshots (final ones stay)
 //	go run ./cmd/admin tick                             do every due job once (draft clocks, waivers, trades)
 //	go run ./cmd/admin run-waivers -league lg_... -gw 9 process a gameweek's waiver claims now
 //	go run ./cmd/admin session -email a@b.test          print a signed-in session (local testing; -existing refuses unknown emails)
@@ -62,7 +62,8 @@ const usage = `usage: admin <command> [flags]
   backfill -gw N [-league ID] [-force]
                                fetch finished gameweek N's live stats (POLLER_SOURCE: fpl or demo), ingest
                                and rescore it; -force: one FPL has not finished
-  prune-snapshots [-keep N]    keep the newest N raw snapshots per kind and gameweek (default 50)
+  prune-snapshots -keep N      delete all but the newest N raw snapshots per kind and gameweek (final ones
+                               stay); -keep is required: snapshots are otherwise kept forever
   tick                         do every due job once
   run-waivers -league ID -gw N process gameweek N's waiver claims now
   session -email E [-name N] [-existing]  print a signed-in session as the app stores it (local testing)
@@ -91,7 +92,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, out, er
 	fs.SetOutput(errOut)
 	gw := fs.Int("gw", 0, "gameweek (1-38)")
 	leagueID := fs.String("league", "", "league id (lg_...)")
-	keep := fs.Int("keep", 50, "snapshots to keep per kind and gameweek")
+	keep := fs.Int("keep", 0, "snapshots to keep per kind and gameweek (prune-snapshots; required)")
 	email := fs.String("email", "", "account email (session)")
 	name := fs.String("name", "", "display name for a new account (session)")
 	existing := fs.Bool("existing", false, "refuse to create an account for an unknown email (session)")
@@ -107,6 +108,11 @@ func run(ctx context.Context, args []string, getenv func(string) string, out, er
 	}
 	defer pool.Close()
 	leagues, st := league.NewPostgres(pool), stats.NewPostgres(pool)
+	// FPL answers are archived raw, as by the API (stats.Archiver).
+	arch := stats.NewArchiver(st, log)
+	go arch.Run()
+	defer arch.Close()
+	archive := pollerwire.ArchiveFPL(arch)
 	// The API's renderer publishes realtime events to the shared log;
 	// running instances deliver them through LISTEN/NOTIFY.
 	api := httpapi.NewAPI(httpapi.Options{
@@ -150,7 +156,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, out, er
 		// gameweek sends the goal, assist and clean-sheet notifications a
 		// poll would (a later poll finds nothing changed); an earlier one
 		// is rescored quietly.
-		p := backfillPoller(getenv, leagues, st, api.Notifier, notifications.NewNotifier(notifications.NewPostgres(pool, time.Now)), log)
+		p := backfillPoller(getenv, leagues, st, api.Notifier, notifications.NewNotifier(notifications.NewPostgres(pool, time.Now)), archive, log)
 		changed, res, err := p.Backfill(ctx, *gw, *force)
 		if err != nil {
 			return err
@@ -180,6 +186,9 @@ func run(ctx context.Context, args []string, getenv func(string) string, out, er
 			fmt.Fprintf(out, "Rescored gameweek %d of %s: %d team scores changed, %d corrections.\n", *gw, *leagueID, teams, fixes)
 		}
 	case "prune-snapshots":
+		if *keep < 1 {
+			return errors.New("prune-snapshots: -keep N (N >= 1) is required; snapshots are kept forever otherwise")
+		}
 		n, err := st.PruneSnapshots(ctx, *keep)
 		if err != nil {
 			return err
@@ -231,7 +240,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, out, er
 		// classic FPL (FPL_CLASSIC_BASE_URL overrides it), one request at a
 		// time at the client's 2 a second.
 		var src history.Source = fpl.New(fpl.Options{BaseURL: getenv("FPL_BASE_URL"), ClassicBaseURL: getenv("FPL_CLASSIC_BASE_URL"),
-			UserAgent: getenv("FPL_USER_AGENT"), Logger: log})
+			UserAgent: getenv("FPL_USER_AGENT"), Logger: log, Archive: archive})
 		providerName := "fpl"
 		if getenv("POLLER_SOURCE") == "demo" {
 			src, providerName = demo.Source(log), demo.ProviderName
@@ -267,7 +276,8 @@ func run(ctx context.Context, args []string, getenv func(string) string, out, er
 		// Reads FPL (FPL_BASE_URL overrides it) at the client's pace and
 		// never changes the league; a mismatch notifies the commissioner.
 		mir := &mirror.Service{
-			Source:  fpl.New(fpl.Options{BaseURL: getenv("FPL_BASE_URL"), UserAgent: getenv("FPL_USER_AGENT"), Logger: log}),
+			Source: fpl.New(fpl.Options{BaseURL: getenv("FPL_BASE_URL"), UserAgent: getenv("FPL_USER_AGENT"), Logger: log,
+				Archive: archive}),
 			Leagues: leagues, Stats: st, Store: mirror.NewPostgresStore(pool), Notify: api.Notifier, Log: log,
 			Alert: notifications.NewNotifier(notifications.NewPostgres(pool, time.Now)),
 		}
@@ -315,7 +325,8 @@ func historyLine(res history.Result) string {
 // backfillPoller is the poller the backfill command runs: POLLER_SOURCE=demo
 // reads the embedded demo world, otherwise FPL at the client's pace.
 func backfillPoller(getenv func(string) string, leagues league.Repo, st stats.Repo, notify league.Notifier,
-	n *notifications.Notifier, log *slog.Logger) *poller.Poller {
+	n *notifications.Notifier, archive func(fpl.Response), log *slog.Logger) *poller.Poller {
 	return pollerwire.New(pollerwire.Options{Source: getenv("POLLER_SOURCE"), FPLBaseURL: getenv("FPL_BASE_URL"),
-		FPLUserAgent: getenv("FPL_USER_AGENT"), Leagues: leagues, Stats: st, Notify: notify, Notifier: n, Log: log})
+		FPLUserAgent: getenv("FPL_USER_AGENT"), Leagues: leagues, Stats: st, Notify: notify, Notifier: n, Log: log,
+		Archive: archive})
 }

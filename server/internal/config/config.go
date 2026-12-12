@@ -117,8 +117,12 @@ type Config struct {
 	// REALTIME_URL (for example wss://api.example.com/v1/realtime). Empty:
 	// derived from each ticket request's host.
 	RealtimeURL string
-	// SnapshotsKeep is how many raw stat snapshots to keep per kind and
-	// gameweek (final ones are always kept), from SNAPSHOTS_KEEP (default 50).
+	// SnapshotsKeep is how many raw stat snapshots the prune job keeps per
+	// kind, gameweek and ref (final ones are always kept), from
+	// SNAPSHOTS_KEEP. 0 (the default, or unset) keeps every snapshot
+	// forever, and so does SnapshotsKeepAll or more: the value compose
+	// passes, which an image from before keep-all (default 50, refuses 0)
+	// also reads as "prune nothing" after a rollback.
 	SnapshotsKeep int
 	// AppleClientIDs are the accepted audiences of Sign in with Apple
 	// identity tokens (the iOS bundle id, the web Services ID), from
@@ -244,6 +248,10 @@ func boolEnv(getenv func(string) string, key string, def bool) (bool, error) {
 	return false, fmt.Errorf("%s: want true or false, got %q", key, getenv(key))
 }
 
+// SnapshotsKeepAll and above, as SNAPSHOTS_KEEP, keep every snapshot
+// (compose's default; see Config.SnapshotsKeep).
+const SnapshotsKeepAll = 1_000_000_000
+
 // Load reads configuration through getenv (os.Getenv in production).
 func Load(getenv func(string) string) (Config, error) {
 	cfg := Config{
@@ -360,13 +368,14 @@ func Load(getenv func(string) string) (Config, error) {
 		}
 		cfg.DatabaseMaxConns = int32(n)
 	}
-	cfg.SnapshotsKeep = 50
 	if v := getenv("SNAPSHOTS_KEEP"); v != "" {
 		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 {
-			return Config{}, fmt.Errorf("SNAPSHOTS_KEEP: want a positive integer, got %q", v)
+		if err != nil || n < 0 {
+			return Config{}, fmt.Errorf("SNAPSHOTS_KEEP: want 0 (keep all) or a positive integer, got %q", v)
 		}
-		cfg.SnapshotsKeep = n
+		if n < SnapshotsKeepAll {
+			cfg.SnapshotsKeep = n
+		}
 	}
 	if v := getenv("POLLER_SOURCE"); v != "" {
 		if v != SourceFPL && v != SourceDemo {
