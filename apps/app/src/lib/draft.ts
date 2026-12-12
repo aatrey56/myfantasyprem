@@ -207,13 +207,3 @@ export function missedClockNotice(
     : `${p.team.name}'s clock ran out: autopicked ${p.player.displayName} (${how}).`;
   return { pickId: p.id, mine, text };
 }
-
-/**
- * The finished draft's line under "Draft complete". A league following FPL
- * Draft (ADR 0018) sets lineups there, so it gets no Team-tab hint.
- */
-export function draftCompleteDetail(following: boolean): string {
-  return following
-    ? 'Every squad is full.'
-    : 'Every squad is full. Set your lineup from the Team tab.';
-}

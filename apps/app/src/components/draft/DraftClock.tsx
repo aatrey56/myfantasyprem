@@ -8,7 +8,7 @@ import { Bot, Clock } from '../icons';
 import { playerCardLabel, usePlayerCard } from '../players/PlayerCardContext';
 import { pressFeedback, type PressState } from '../pressable';
 import { useNow } from '@/api/freshness';
-import { clockRemaining, draftCompleteDetail, pickLabel, picksUntilTurn } from '@/lib/draft';
+import { clockRemaining, pickLabel, picksUntilTurn } from '@/lib/draft';
 import { formatCountdown, formatDateTime } from '@/lib/time';
 import { positionColorKey, tint, useTheme } from '@/theme';
 
@@ -20,22 +20,13 @@ interface ClockProps {
   autopick: boolean;
   /** One slim row (the phone's sticky clock while the draft runs). */
   compact?: boolean;
-  /** The league follows FPL Draft (ADR 0018): lineups are set there. */
-  following?: boolean;
 }
 
 /**
  * Who is on the clock and how long they have. Amber when it's my turn.
  * Ticks every second on the server's clock.
  */
-export function DraftClock({
-  draft,
-  myTeamId,
-  offsetMs,
-  autopick,
-  compact,
-  following = false,
-}: ClockProps) {
+export function DraftClock({ draft, myTeamId, offsetMs, autopick, compact }: ClockProps) {
   const { colors, spacing, radii } = useTheme();
   const now = useNow(1000);
   const cp = draft.currentPick;
@@ -59,7 +50,7 @@ export function DraftClock({
       break;
     case 'complete':
       title = 'Draft complete';
-      detail = draftCompleteDetail(following);
+      detail = 'Every squad is full. Set your lineup from the Team tab.';
       break;
     case 'in_progress':
       title = mine ? "You're on the clock" : `${cp?.team.name ?? 'Next team'} is picking`;

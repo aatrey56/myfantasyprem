@@ -13,7 +13,6 @@ import {
 } from '@/api/draft-hooks';
 import { useFreshness } from '@/api/freshness';
 import { useLeagueHome } from '@/api/hooks';
-import { followsFpl } from '@/lib/follow-fpl';
 import { AppText } from '@/components/AppText';
 import { Button, IconButton } from '@/components/Button';
 import { Card } from '@/components/Card';
@@ -387,7 +386,6 @@ function Room({
       offsetMs={offsetMs}
       autopick={autopick}
       compact={!wide && draft.status === 'in_progress'}
-      following={followsFpl(home)}
     />
   );
   const alerts = (

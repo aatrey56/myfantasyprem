@@ -119,9 +119,9 @@ function StatusBody({ leagueId, home, page }: { leagueId: string; home: Home; pa
   const fixtures = myFixtures(home, schedule.data?.data);
   const maxGw = weeks.length > 0 ? Math.max(...weeks.map((w) => w.gameweek)) : 1;
 
+  const phase = transactionPhaseLabel(page.transactionPhase);
   // ADR 0018: moves are made in FPL Draft; the league mirrors it.
   const following = followsFpl(home);
-  const phase = transactionPhaseLabel(page.transactionPhase, undefined, following);
 
   const main = (
     <View style={{ gap: spacing.xl, flex: isDesktop ? 1 : undefined, minWidth: 0 }}>

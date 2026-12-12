@@ -169,17 +169,12 @@ export function waiversDueLabel(until: string | null | undefined, now = Date.now
   return until ? `Waivers due ${formatDateTime(Date.parse(until), now)}` : 'Locked until waivers';
 }
 
-/**
- * The league's transaction window in words (Status banner). Unknown phases say
- * nothing, and so does a league following FPL Draft (ADR 0018): its waivers
- * and free agency run there, on FPL Draft's clock.
- */
+/** The league's transaction window in words (Status banner). Unknown phases say nothing. */
 export function transactionPhaseLabel(
   p: Pick<Schemas['TransactionPhase'], 'phase' | 'until'> | undefined,
   now = Date.now(),
-  following = false,
 ): string | null {
-  if (!p || following) return null;
+  if (!p) return null;
   const at = p.until ? formatDateTime(Date.parse(p.until), now) : null;
   switch (p.phase) {
     case 'locked':
