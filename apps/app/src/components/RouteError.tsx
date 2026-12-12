@@ -1,4 +1,5 @@
 import type { ErrorBoundaryProps } from 'expo-router';
+import { useEffect } from 'react';
 import { View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -6,6 +7,7 @@ import { AppText } from './AppText';
 import { Button } from './Button';
 import { Card } from './Card';
 import { useHasBottomTabBar, useHasTopBar } from './tab-bar-context';
+import { hideBootSplash } from '@/lib/boot-splash';
 import { useTheme } from '@/theme';
 
 /**
@@ -19,6 +21,8 @@ export function RouteError({ error, retry }: ErrorBoundaryProps) {
   const insets = useSafeAreaInsets();
   const hasTopBar = useHasTopBar();
   const hasTabBar = useHasBottomTabBar();
+  // The root layout failing must not leave the web boot screen over this.
+  useEffect(() => hideBootSplash(), []);
   return (
     <View
       style={{
