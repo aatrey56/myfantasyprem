@@ -18,6 +18,14 @@ jest.mock('expo-router', () => ({
   }),
   useIsFocused: () => true,
 }));
+// The card itself has its own tests: here, only which player it opens on.
+jest.mock('../players/PlayerCard', () => {
+  const { View } = jest.requireActual('react-native');
+  return {
+    PlayerSheet: ({ playerId }: { playerId: string | null }) =>
+      playerId ? <View testID={`player-card-${playerId}`} /> : null,
+  };
+});
 
 const LG = 'lg_01k7m2xq800000000000000001';
 const MY_TEAM = 'tm_01k7m2xq800000000000000001';
@@ -116,6 +124,19 @@ const detail = {
   home: { club: NOR, players: [SCORER, MINE, FREE] },
   away: { club: SOU, players: [] },
 };
+// The league now: in season, gameweek 7 (the fixture's), trades all season.
+let leagueNow: { gw: number; status: string; deadlineGameweek: number | null };
+const leagueHome = () => ({
+  league: { id: LG, name: 'The Sunday Draft', status: leagueNow.status, source: 'native' },
+  settings: { followFpl: false, trades: { deadlineGameweek: leagueNow.deadlineGameweek } },
+  currentGameweek: { number: leagueNow.gw },
+  viewer: { team: team(MY_TEAM, 'My XI') },
+});
+// Who has each player in the league now (his league card).
+let ownerNow: Record<string, string | null>;
+let fixtureData: typeof detail;
+// Holds the matchup list's response until released (null: answers at once).
+let matchupsGate: Promise<void> | null;
 const myLeagues = [{ league: { id: LG, name: 'The Sunday Draft', status: 'in_season' } }];
 const side = (id: string) => ({ kind: 'team', team: team(id, id), points: 0 });
 const matchups = [
@@ -133,18 +154,33 @@ const realFetch = globalThis.fetch;
 let client: QueryClient;
 beforeEach(() => {
   mockPush.mockClear();
+  leagueNow = { gw: 7, status: 'in_season', deadlineGameweek: null };
+  ownerNow = { plr_scorer: RIVAL, plr_mine: MY_TEAM, plr_free: null };
+  fixtureData = detail;
+  matchupsGate = null;
   jest
     .spyOn(Dimensions, 'get')
     .mockReturnValue({ width: 390, height: 844, scale: 3, fontScale: 1 });
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new Request(input, init).url;
+    const card = url.match(/\/v1\/leagues\/[^/]+\/players\/(plr_\w+)$/);
+    if (url.endsWith(`/v1/leagues/${LG}/gameweeks/7/matchups`) && matchupsGate) {
+      await matchupsGate;
+    }
     const data = url.endsWith(`/v1/fixtures/${FX}`)
-      ? detail
+      ? fixtureData
       : url.endsWith('/v1/me/leagues')
         ? myLeagues
         : url.endsWith(`/v1/leagues/${LG}/gameweeks/7/matchups`)
           ? matchups
-          : null;
+          : url.endsWith(`/v1/leagues/${LG}`)
+            ? leagueHome()
+            : card
+              ? {
+                  player: { id: card[1] },
+                  owner: ownerNow[card[1]!] ? team(ownerNow[card[1]!]!, 'Owner') : null,
+                }
+              : null;
     return new Response(JSON.stringify(data === null ? {} : { data, meta }), {
       status: data === null ? 404 : 200,
       headers: { 'content-type': 'application/json' },
@@ -159,26 +195,36 @@ afterEach(() => {
 
 async function renderScreen() {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  await render(
+  return render(
     <SafeAreaProvider initialMetrics={PHONE}>
       <QueryClientProvider client={client}>
         <FixtureScreen fixtureId={FX} />
       </QueryClientProvider>
     </SafeAreaProvider>,
   );
+}
+
+async function renderReady() {
+  const r = await renderScreen();
   await screen.findByTestId('fixture-detail');
   // The free agent's league is my first league: wait for the list.
   await waitFor(() => expect(client.getQueryData(['me', 'leagues'])).toBeDefined());
+  return r;
 }
 
 const row = (id: string) => within(screen.getByTestId(`fx-player-${id}`));
 const longPress = (id: string) => fireEvent(row(id).getByTestId('fx-player-main'), 'longPress');
 const menu = () => screen.getByTestId('row-actions', { includeHiddenElements: true });
+const actionKeys = () =>
+  within(menu())
+    .queryAllByTestId(/^row-action-/, { includeHiddenElements: true })
+    .map((b) => b.props.testID);
 
 describe('box-score row long press', () => {
   it("another manager's player: Go to matchup (his matchup) and Trade for him", async () => {
-    await renderScreen();
+    await renderReady();
     await longPress('plr_scorer');
+    await within(menu()).findByTestId('row-action-trade', { includeHiddenElements: true });
     const items = within(menu()).getAllByRole('button', { includeHiddenElements: true });
     const labels = items.map((b) => b.props.accessibilityLabel).filter(Boolean);
     expect(labels).toEqual(expect.arrayContaining(['Go to matchup', 'Trade for R. Calder']));
@@ -189,16 +235,16 @@ describe('box-score row long press', () => {
   });
 
   it('Trade for opens the composer with him on the other side', async () => {
-    await renderScreen();
+    await renderReady();
     await longPress('plr_scorer');
-    await fireEvent.press(within(menu()).getByTestId('row-action-trade'));
+    await fireEvent.press(await within(menu()).findByTestId('row-action-trade'));
     expect(mockPush).toHaveBeenCalledWith(
       `/leagues/${LG}/players/trades/new?teamId=${RIVAL}&playerId=plr_scorer`,
     );
   });
 
   it('my player: only Go to my matchup', async () => {
-    await renderScreen();
+    await renderReady();
     await longPress('plr_mine');
     expect(within(menu()).queryByTestId('row-action-trade')).toBeNull();
     expect(within(menu()).queryByTestId('row-action-matchup')).toBeNull();
@@ -207,25 +253,96 @@ describe('box-score row long press', () => {
   });
 
   it('a free agent: straight to the Players tab focused on him, no menu', async () => {
-    await renderScreen();
+    await renderReady();
     await longPress('plr_free');
-    expect(mockPush).toHaveBeenCalledWith(`/leagues/${LG}/players?focus=plr_free`);
+    await waitFor(() =>
+      expect(mockPush).toHaveBeenCalledWith(`/leagues/${LG}/players?focus=plr_free`),
+    );
     expect(screen.queryByTestId('row-action-matchup', { includeHiddenElements: true })).toBeNull();
   });
 
   it('VoiceOver reaches the long press as an action', async () => {
-    await renderScreen();
+    await renderReady();
     const main = row('plr_scorer').getByTestId('fx-player-main');
     expect(main.props.accessibilityActions).toEqual([{ name: 'longpress', label: 'More actions' }]);
     await fireEvent(main, 'accessibilityAction', { nativeEvent: { actionName: 'longpress' } });
-    expect(within(menu()).getByTestId('row-action-trade')).toBeTruthy();
+    expect(await within(menu()).findByTestId('row-action-trade')).toBeTruthy();
     expect(row('plr_free').getByTestId('fx-player-main').props.accessibilityActions[0].label).toBe(
       'Show in Players',
     );
   });
 
+  it('a later gameweek: Trade only while his card still has him on that team', async () => {
+    leagueNow.gw = 9;
+    await renderReady();
+    await longPress('plr_scorer');
+    await within(menu()).findByTestId('row-action-trade', { includeHiddenElements: true });
+    expect(actionKeys()).toEqual(['row-action-matchup', 'row-action-trade']);
+  });
+
+  it('a later gameweek: no Trade once he has moved on, the matchup stays', async () => {
+    leagueNow.gw = 9;
+    ownerNow.plr_scorer = 'tm_01k7m2xq800000000000000003';
+    await renderReady();
+    await longPress('plr_scorer');
+    await waitFor(() =>
+      expect(client.getQueryData(['league', LG, 'player', 'plr_scorer'])).toBeDefined(),
+    );
+    expect(actionKeys()).toEqual(['row-action-matchup']);
+  });
+
+  it('no Trade past the trade deadline or once the season is over', async () => {
+    leagueNow.deadlineGameweek = 6;
+    await renderReady();
+    await longPress('plr_scorer');
+    await waitFor(() => expect(client.getQueryData(['league', LG])).toBeDefined());
+    expect(actionKeys()).toEqual(['row-action-matchup']);
+  });
+
+  it('a free agent then, signed since: his card, not the Players tab', async () => {
+    leagueNow.gw = 9;
+    ownerNow.plr_free = RIVAL;
+    await renderReady();
+    await longPress('plr_free');
+    await screen.findByTestId('player-card-plr_free', { includeHiddenElements: true });
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it('a free agent then and now: the Players tab', async () => {
+    leagueNow.gw = 9;
+    await renderReady();
+    await longPress('plr_free');
+    await waitFor(() =>
+      expect(mockPush).toHaveBeenCalledWith(`/leagues/${LG}/players?focus=plr_free`),
+    );
+  });
+
+  it('the matchup item spins while its list loads', async () => {
+    let release!: () => void;
+    matchupsGate = new Promise((r) => (release = r));
+    await renderReady();
+    await longPress('plr_scorer');
+    await fireEvent.press(within(menu()).getByTestId('row-action-matchup'));
+    expect(within(menu()).getByTestId('row-action-busy')).toBeTruthy();
+    expect(mockPush).not.toHaveBeenCalled();
+    release();
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith(`/leagues/${LG}/matchup/7/${MU}`));
+  });
+
+  it('leaving the screen before the matchup list arrives goes nowhere', async () => {
+    let release!: () => void;
+    matchupsGate = new Promise((r) => (release = r));
+    const { unmount } = await renderReady();
+    await longPress('plr_scorer');
+    await fireEvent.press(within(menu()).getByTestId('row-action-matchup'));
+    await unmount();
+    release();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
   it('a tap on the row still opens the card, not the menu', async () => {
-    await renderScreen();
+    await renderReady();
     await fireEvent.press(row('plr_scorer').getByTestId('fx-player-main'));
     expect(screen.queryByTestId('row-action-trade', { includeHiddenElements: true })).toBeNull();
     expect(mockPush).not.toHaveBeenCalled();
@@ -239,10 +356,10 @@ describe('points breakdown pop-up', () => {
       .map((l) => l.props.accessibilityLabel);
 
   it("a tap on the points lists that fixture's lines and the total", async () => {
-    await renderScreen();
+    await renderReady();
     const points = row('plr_scorer').getByTestId('fx-player-points-button');
     expect(points.props.accessibilityHint).toBe('Show points breakdown');
-    expect(points.props.accessibilityLabel).toBe('12 points');
+    expect(points.props.accessibilityLabel).toBe('R. Calder, 12 points');
     await fireEvent.press(points);
     const sheet = within(screen.getByTestId('fixture-breakdown', { includeHiddenElements: true }));
     expect(sheet.getByTestId('breakdown-total', { includeHiddenElements: true })).toHaveTextContent(
@@ -260,7 +377,7 @@ describe('points breakdown pop-up', () => {
   });
 
   it('shows a deduction as negative', async () => {
-    await renderScreen();
+    await renderReady();
     await fireEvent.press(row('plr_mine').getByTestId('fx-player-points-button'));
     expect(lines()).toEqual([
       'Minutes played: 62, 2 points',
@@ -271,8 +388,49 @@ describe('points breakdown pop-up', () => {
     expect(screen.getByText('+4', { includeHiddenElements: true })).toBeTruthy();
   });
 
+  it('an open breakdown follows the live poll', async () => {
+    await renderReady();
+    await fireEvent.press(row('plr_scorer').getByTestId('fx-player-points-button'));
+    const total = () => screen.getByTestId('breakdown-total', { includeHiddenElements: true });
+    expect(total()).toHaveTextContent('12');
+    // A second goal (+4) lands with the next poll: 16.
+    fixtureData = {
+      ...detail,
+      home: {
+        ...detail.home,
+        players: [
+          {
+            ...SCORER,
+            points: 16,
+            stats: { ...SCORER.stats, goalsScored: 2 },
+            breakdown: [
+              { stat: 'minutes', value: 90, points: 2 },
+              { stat: 'goals_scored', value: 2, points: 8 },
+              { stat: 'assists', value: 1, points: 3 },
+              { stat: 'bonus', value: 3, points: 3 },
+            ],
+          },
+          MINE,
+          FREE,
+        ],
+      },
+    };
+    await client.refetchQueries();
+    await waitFor(() => expect(total()).toHaveTextContent('16'));
+    expect(lines()).toContain('Goals: 2, 8 points');
+  });
+
+  it('an unused player in a live fixture has not played yet', async () => {
+    fixtureData = { ...detail, fixture: { ...detail.fixture, status: 'live' } };
+    await renderReady();
+    await fireEvent.press(row('plr_free').getByTestId('fx-player-points-button'));
+    expect(
+      screen.getByTestId('breakdown-blank', { includeHiddenElements: true }),
+    ).toHaveTextContent('Not played yet.');
+  });
+
   it('a player who did not play says so', async () => {
-    await renderScreen();
+    await renderReady();
     await fireEvent.press(row('plr_free').getByTestId('fx-player-points-button'));
     expect(
       screen.getByTestId('breakdown-blank', { includeHiddenElements: true }),

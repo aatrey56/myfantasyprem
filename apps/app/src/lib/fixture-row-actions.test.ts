@@ -1,6 +1,8 @@
 import type { Schemas } from '@myfantasyprem/api-client';
 
 import {
+  currentOwnerId,
+  leagueAllowsTrades,
   matchupHref,
   playersFocusHref,
   rowActions,
@@ -52,7 +54,9 @@ describe('rowOwnership', () => {
 
 describe('rowActions', () => {
   it('offers my own player only my matchup', () => {
-    const a = rowActions({ kind: 'mine', leagueId: 'lg_a', teamId: 'tm_m' }, 'B. Saka');
+    const a = rowActions({ kind: 'mine', leagueId: 'lg_a', teamId: 'tm_m' }, 'B. Saka', {
+      canTrade: true,
+    });
     expect(a.map((x) => [x.key, x.label])).toEqual([['my-matchup', 'Go to my matchup']]);
   });
 
@@ -60,6 +64,7 @@ describe('rowActions', () => {
     const a = rowActions(
       { kind: 'other', leagueId: 'lg_a', teamId: 'tm_r', teamName: 'Rivals' },
       'B. Saka',
+      { canTrade: true },
     );
     expect(a.map((x) => [x.key, x.label])).toEqual([
       ['matchup', 'Go to matchup'],
@@ -71,8 +76,64 @@ describe('rowActions', () => {
     ]);
   });
 
+  it('offers only the matchup when no trade can be made', () => {
+    const a = rowActions(
+      { kind: 'other', leagueId: 'lg_a', teamId: 'tm_r', teamName: 'Rivals' },
+      'B. Saka',
+      { canTrade: false },
+    );
+    expect(a.map((x) => x.key)).toEqual(['matchup']);
+  });
+
   it('has no menu for a free agent (the long press opens Players)', () => {
-    expect(rowActions({ kind: 'free', leagueId: 'lg_a' }, 'B. Saka')).toEqual([]);
+    expect(rowActions({ kind: 'free', leagueId: 'lg_a' }, 'B. Saka', { canTrade: true })).toEqual(
+      [],
+    );
+  });
+});
+
+describe('leagueAllowsTrades', () => {
+  const home = ({
+    status = 'in_season',
+    source = 'native',
+    followFpl = false,
+    deadlineGameweek = null as number | null,
+    gw = 10,
+  } = {}) =>
+    ({
+      league: { status, source },
+      settings: { followFpl, trades: { deadlineGameweek } },
+      currentGameweek: { number: gw },
+    }) as never;
+
+  it('allows trades in season before the deadline', () => {
+    expect(leagueAllowsTrades(home())).toBe(true);
+    // The deadline gameweek itself still trades.
+    expect(leagueAllowsTrades(home({ deadlineGameweek: 10 }))).toBe(true);
+  });
+
+  it('refuses them past the trade deadline', () => {
+    expect(leagueAllowsTrades(home({ deadlineGameweek: 9 }))).toBe(false);
+  });
+
+  it('refuses them outside the season', () => {
+    expect(leagueAllowsTrades(home({ status: 'complete' }))).toBe(false);
+    expect(leagueAllowsTrades(home({ status: 'drafting' }))).toBe(false);
+  });
+
+  it('refuses them in a league that follows FPL Draft', () => {
+    expect(leagueAllowsTrades(home({ source: 'fpl_import', followFpl: true }))).toBe(false);
+    // Imported but no longer following: trades are made here.
+    expect(leagueAllowsTrades(home({ source: 'fpl_import', followFpl: false }))).toBe(true);
+  });
+});
+
+describe('currentOwnerId', () => {
+  it("is the team on his league card, or null when he's free", () => {
+    expect(currentOwnerId({ owner: { id: 'tm_r', name: 'Rivals', managerName: 'X' } })).toBe(
+      'tm_r',
+    );
+    expect(currentOwnerId({ owner: null })).toBeNull();
   });
 });
 

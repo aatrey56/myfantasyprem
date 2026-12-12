@@ -1,4 +1,4 @@
-import { View } from 'react-native';
+import { ActivityIndicator, View } from 'react-native';
 
 import { ArrowLeftRight, Swords, type LucideIcon } from '../icons';
 import { ListRow } from '../ListRow';
@@ -16,12 +16,14 @@ interface Props {
   /** The player's name: the dialog's title. Null: closed. */
   title: string | null;
   actions: readonly RowAction[];
+  /** The action waiting on a fetch: it spins (the screen ignores picks meanwhile). */
+  busy?: RowActionKey | null;
   onClose: () => void;
   onPick: (key: RowActionKey) => void;
 }
 
 /** A box-score row's long-press menu: a small centred pop-up of actions. */
-export function RowActionsSheet({ title, actions, onClose, onPick }: Props) {
+export function RowActionsSheet({ title, actions, busy = null, onClose, onPick }: Props) {
   const { colors, radii } = useTheme();
   return (
     <Sheet
@@ -50,7 +52,16 @@ export function RowActionsSheet({ title, actions, onClose, onPick }: Props) {
               title={a.label}
               accessibilityLabel={a.label}
               accessibilityHint={a.hint}
-              chevron
+              chevron={busy !== a.key}
+              right={
+                busy === a.key ? (
+                  <ActivityIndicator
+                    size="small"
+                    color={colors.accentBright}
+                    testID="row-action-busy"
+                  />
+                ) : undefined
+              }
               onPress={() => onPick(a.key)}
               testID={`row-action-${a.key}`}
             />

@@ -87,6 +87,14 @@ test("a tap on a player's points opens that fixture's breakdown", async ({ page 
     rows.filter({ has: page.locator('[data-testid="fx-player-points"]:not(:text-is("0"))') }),
   );
   const total = (await row.getByTestId('fx-player-points').textContent())!;
+  const name = (await row.getByTestId('fx-player-main').getAttribute('aria-label'))!
+    .replace(/^Player card for /, '')
+    .split(',')[0]!;
+  // A screen reader hears whose points they are.
+  await expect(row.getByTestId('fx-player-points-button')).toHaveAttribute(
+    'aria-label',
+    `${name}, ${total} points`,
+  );
   await row.getByTestId('fx-player-points-button').click();
   const sheet = visible(page, 'fixture-breakdown');
   await expect(sheet).toBeVisible();

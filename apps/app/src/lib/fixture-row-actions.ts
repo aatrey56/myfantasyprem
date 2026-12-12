@@ -2,7 +2,9 @@ import type { Schemas } from '@myfantasyprem/api-client';
 import type { Href } from 'expo-router';
 
 import { cardLeagueFor } from './fixture-detail';
+import { followsFpl } from './follow-fpl';
 import { findMyMatchup } from './matchup';
+import { tradeDeadlinePassed } from './trade';
 
 type Owner = Schemas['FixtureOwner'];
 
@@ -40,22 +42,58 @@ export interface RowAction {
 }
 
 /**
- * The long-press menu of a box-score row. A free agent has none: the long
- * press goes straight to him on the league's Players tab.
+ * Whether trade offers can be made in the league now: in season, before
+ * the trade deadline, and not following FPL Draft (its trades are made
+ * there, ADR 0018). The one place the app decides it.
  */
-export function rowActions(o: RowOwnership, playerName: string): RowAction[] {
+export function leagueAllowsTrades(
+  home: Pick<Schemas['LeagueHome'], 'league' | 'settings' | 'currentGameweek'>,
+): boolean {
+  return (
+    home.league.status === 'in_season' &&
+    !followsFpl(home) &&
+    !tradeDeadlinePassed(home.settings.trades.deadlineGameweek, home.currentGameweek.number)
+  );
+}
+
+/**
+ * The team that has the player in the league now, from his league card
+ * (null: nobody, so he is not on the team the box score shows).
+ */
+export function currentOwnerId(detail: Pick<Schemas['PlayerDetail'], 'owner'>): string | null {
+  return detail.owner?.id ?? null;
+}
+
+/**
+ * The long-press menu of a box-score row. A free agent has none: the long
+ * press goes straight to him on the league's Players tab. `canTrade`: the
+ * league takes offers and he is still on that team (the box score's
+ * owners are as of its gameweek).
+ */
+export function rowActions(
+  o: RowOwnership,
+  playerName: string,
+  { canTrade }: { canTrade: boolean },
+): RowAction[] {
   switch (o.kind) {
     case 'mine':
       return [{ key: 'my-matchup', label: 'Go to my matchup', hint: 'Opens your matchup' }];
-    case 'other':
+    case 'other': {
+      const matchup: RowAction = {
+        key: 'matchup',
+        label: 'Go to matchup',
+        hint: `Opens ${o.teamName}'s matchup`,
+      };
+      if (!canTrade) return [matchup];
       return [
-        { key: 'matchup', label: 'Go to matchup', hint: `Opens ${o.teamName}'s matchup` },
+        matchup,
         {
           key: 'trade',
           label: `Trade for ${playerName}`,
           hint: `Starts a trade offer to ${o.teamName}`,
         },
       ];
+    }
     case 'free':
       return [];
   }

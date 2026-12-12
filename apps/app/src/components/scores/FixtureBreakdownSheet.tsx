@@ -75,7 +75,7 @@ function Breakdown({
       >
         {p.breakdown.length === 0 ? (
           <AppText variant="meta" muted style={{ padding: spacing.md }} testID="breakdown-blank">
-            {started ? 'Did not play.' : 'Not played yet.'}
+            {phase === 'done' ? 'Did not play.' : 'Not played yet.'}
           </AppText>
         ) : (
           // The lines draw a divider above each: the first sits on the box's edge.

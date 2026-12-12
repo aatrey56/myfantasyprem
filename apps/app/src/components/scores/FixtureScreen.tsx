@@ -1,7 +1,7 @@
 import type { Schemas } from '@myfantasyprem/api-client';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, View, type ViewStyle } from 'react-native';
 
 import { AppText } from '../AppText';
@@ -22,7 +22,7 @@ import { SectionHeader } from '../SectionHeader';
 import { Skeleton, SkeletonRows } from '../Skeleton';
 import { useMyLeagues } from '@/api/account-hooks';
 import { useFreshness, useNow } from '@/api/freshness';
-import { matchupsQuery, useFixture } from '@/api/hooks';
+import { leagueHomeQuery, leaguePlayerQuery, matchupsQuery, useFixture } from '@/api/hooks';
 import { useLayout } from '@/hooks/useLayout';
 import {
   cardLeagueFor,
@@ -34,6 +34,8 @@ import {
   type MatchEvent,
 } from '@/lib/fixture-detail';
 import {
+  currentOwnerId,
+  leagueAllowsTrades,
   matchupHref,
   playersFocusHref,
   rowActions,
@@ -72,9 +74,11 @@ const LONG_PRESS_MS = 450;
  * emphasised. A player opens his card in the league that has him (mine
  * first), else in my first league. A long press acts in that league:
  * someone else's player offers his matchup and a trade, mine my matchup,
- * a free agent opens him on the Players tab. His points open their
+ * a free agent opens him on the Players tab. The owners are as of the
+ * fixture's gameweek: the matchup is that week's, but a trade (and the
+ * free agent's focus) goes by who has him now. His points open their
  * breakdown. Polls while the gameweek is live and the screen has focus
- * (useFixture).
+ * (useFixture); an open breakdown follows the poll.
  */
 export function FixtureScreen({ fixtureId }: { fixtureId: string }) {
   const { spacing } = useTheme();
@@ -86,12 +90,77 @@ export function FixtureScreen({ fixtureId }: { fixtureId: string }) {
   const queryClient = useQueryClient();
   const [card, setCard] = useState<{ playerId: string; leagueId: string } | null>(null);
   const [menu, setMenu] = useState<{ player: Player; own: RowOwnership } | null>(null);
-  const [points, setPoints] = useState<Player | null>(null);
+  // The menu item waiting on its fetch (the matchup list).
+  const [busy, setBusy] = useState<RowActionKey | null>(null);
+  // Bumped when the menu closes or the screen unmounts: a fetch still in
+  // flight then does nothing.
+  const pickSeq = useRef(0);
+  useEffect(
+    () => () => {
+      pickSeq.current++;
+    },
+    [],
+  );
+  // The breakdown's player by id: read from each poll, so it stays live.
+  const [pointsId, setPointsId] = useState<string | null>(null);
   const firstLeague =
     leagues.data?.data.find(
       (r) => r.league.status === 'in_season' || r.league.status === 'complete',
     )?.league.id ?? null;
   const f = fixture.data?.data.fixture;
+  const sides = fixture.data?.data;
+  const pointsFor =
+    (pointsId &&
+      sides &&
+      [...sides.home.players, ...sides.away.players].find((p) => p.player.id === pointsId)) ||
+    null;
+  // Another manager's player: a trade goes by the league now. In the
+  // fixture's gameweek its owners are today's; otherwise his league card says.
+  const other = menu?.own.kind === 'other' ? menu.own : null;
+  const tradeHome = useQuery({
+    ...leagueHomeQuery(other?.leagueId ?? ''),
+    enabled: other !== null,
+  });
+  const home = other ? tradeHome.data?.data : undefined;
+  const sameWeek =
+    home !== undefined && f !== undefined && home.currentGameweek.number === f.gameweek;
+  const tradeCard = useQuery({
+    ...leaguePlayerQuery(other?.leagueId ?? '', menu?.player.player.id ?? ''),
+    enabled: other !== null && home !== undefined && !sameWeek,
+  });
+  const canTrade =
+    other !== null &&
+    home !== undefined &&
+    home.viewer.team != null &&
+    leagueAllowsTrades(home) &&
+    (sameWeek ||
+      (tradeCard.data !== undefined && currentOwnerId(tradeCard.data.data) === other.teamId));
+  const closeMenu = () => {
+    pickSeq.current++;
+    setBusy(null);
+    setMenu(null);
+  };
+  /**
+   * A free agent in the fixture's gameweek: if he still is (or that is this
+   * week), the Players tab focused on him; signed since, his card.
+   */
+  const focusFree = async (leagueId: string, p: Player, gw: number) => {
+    const n = ++pickSeq.current;
+    const homeNow = await queryClient.ensureQueryData(leagueHomeQuery(leagueId)).then(
+      (r) => r.data,
+      () => undefined,
+    );
+    const card =
+      homeNow && homeNow.currentGameweek.number === gw
+        ? undefined
+        : await queryClient.ensureQueryData(leaguePlayerQuery(leagueId, p.player.id)).then(
+            (r) => r.data,
+            () => undefined,
+          );
+    if (pickSeq.current !== n) return;
+    if (card && currentOwnerId(card) !== null) setCard({ playerId: p.player.id, leagueId });
+    else router.push(playersFocusHref(leagueId, p.player.id));
+  };
   const open = (p: Player) => {
     const leagueId = cardLeagueFor(p.owners, firstLeague);
     return leagueId ? () => setCard({ playerId: p.player.id, leagueId }) : undefined;
@@ -101,30 +170,41 @@ export function FixtureScreen({ fixtureId }: { fixtureId: string }) {
     if (!own) return undefined;
     return () => {
       haptics.light();
-      if (own.kind === 'free') router.push(playersFocusHref(own.leagueId, p.player.id));
-      else setMenu({ player: p, own });
+      if (own.kind === 'free') {
+        if (f) void focusFree(own.leagueId, p, f.gameweek);
+      } else setMenu({ player: p, own });
     };
   };
   const pick = (key: RowActionKey) => {
-    if (!menu || !f || menu.own.kind === 'free') return;
+    if (!menu || !f || menu.own.kind === 'free' || busy) return;
     const { player, own } = menu;
-    setMenu(null);
     if (key === 'trade') {
+      closeMenu();
       router.push(tradeHref(own.leagueId, own.teamId, player.player.id));
       return;
     }
     // The matchup of the fixture's gameweek: its list is likely cached from
-    // the league's tabs; without it, the Match tab.
+    // the league's tabs; without it, the Match tab. The item spins meanwhile.
     const gw = f.gameweek;
+    const n = ++pickSeq.current;
+    setBusy(key);
     void queryClient
       .fetchQuery(matchupsQuery(own.leagueId, gw))
       .then(
         (r) => r.data,
         () => undefined,
       )
-      .then((matchups) => router.push(matchupHref(own.leagueId, gw, matchups, own.teamId)));
+      .then((matchups) => {
+        if (pickSeq.current !== n) return;
+        closeMenu();
+        router.push(matchupHref(own.leagueId, gw, matchups, own.teamId));
+      });
   };
-  const handlers: RowHandlers = { open, longPress, points: setPoints };
+  const handlers: RowHandlers = {
+    open,
+    longPress,
+    points: (p) => setPointsId(p.player.id),
+  };
 
   return (
     <Screen
@@ -150,17 +230,18 @@ export function FixtureScreen({ fixtureId }: { fixtureId: string }) {
             <FixtureHero fixture={data.fixture} mine={mineCount(data)} />
             <BoxScore detail={data} handlers={handlers} wide={isWide} />
             <FixtureBreakdownSheet
-              player={points}
+              player={pointsFor}
               fixture={data.fixture}
-              onClose={() => setPoints(null)}
+              onClose={() => setPointsId(null)}
             />
           </View>
         )}
       </QueryStatus>
       <RowActionsSheet
         title={menu ? menu.player.player.displayName : null}
-        actions={menu ? rowActions(menu.own, menu.player.player.displayName) : []}
-        onClose={() => setMenu(null)}
+        actions={menu ? rowActions(menu.own, menu.player.player.displayName, { canTrade }) : []}
+        busy={busy}
+        onClose={closeMenu}
         onPick={pick}
       />
       <PlayerSheet
@@ -486,7 +567,7 @@ function FixturePlayerRow({
       <Pressable
         testID="fx-player-points-button"
         accessibilityRole="button"
-        accessibilityLabel={`${p.points} points`}
+        accessibilityLabel={`${p.player.displayName}, ${p.points} points`}
         accessibilityHint="Show points breakdown"
         onPress={onPoints}
         style={(state: PressState) => [
