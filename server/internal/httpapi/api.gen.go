@@ -3755,6 +3755,15 @@ type PlayerGameStats struct {
 	// Creativity ICT creativity.
 	Creativity *float32 `json:"creativity"`
 
+	// DefensiveContribution The source's defensive contribution count, the total measured
+	// against the DC threshold: CBIT for defenders, CBIT plus
+	// recoveries (CBIRT) for midfielders and forwards. FPL reports 0 for
+	// goalkeepers, who cannot earn DC points, so clients hide DC for
+	// them. Null when the gameweek's
+	// line is missing; clients fall back to `cbit` (plus `recoveries`
+	// outside defence and goal).
+	DefensiveContribution *int `json:"defensiveContribution"`
+
 	// DefensiveContributionPoints Points from defensive contributions (0 or 2 per match).
 	DefensiveContributionPoints *int `json:"defensiveContributionPoints"`
 

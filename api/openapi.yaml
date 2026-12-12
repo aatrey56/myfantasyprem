@@ -6861,6 +6861,7 @@ components:
         - cbit
         - recoveries
         - tackles
+        - defensiveContribution
       properties:
         goalsScored:
           type: [integer, 'null']
@@ -6934,6 +6935,16 @@ components:
         tackles:
           type: [integer, 'null']
           description: Tackles.
+        defensiveContribution:
+          type: [integer, 'null']
+          description: |
+            The source's defensive contribution count, the total measured
+            against the DC threshold: CBIT for defenders, CBIT plus
+            recoveries (CBIRT) for midfielders and forwards. FPL reports 0 for
+            goalkeepers, who cannot earn DC points, so clients hide DC for
+            them. Null when the gameweek's
+            line is missing; clients fall back to `cbit` (plus `recoveries`
+            outside defence and goal).
     PlayerDetail:
       type: object
       required:

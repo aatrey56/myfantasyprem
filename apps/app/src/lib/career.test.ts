@@ -96,7 +96,7 @@ describe('careerTotals', () => {
     expect(t.expectedGoals).toBe(1.35);
   });
   it('is null when no season tracked the stat', () => {
-    expect(t.dcGames).toBeNull();
+    expect(t.defensiveContribution).toBeNull(); // none of these seasons had DC
     expect(careerTotals([]).points).toBeNull();
   });
   it('rounds float noise to the shown places', () => {
@@ -148,7 +148,7 @@ describe('careerColumns', () => {
       'OG',
     ]);
   });
-  it('gives goalkeepers saves and pens saved, and no DC', () => {
+  it('gives goalkeepers saves and pens saved, and no DC column', () => {
     expect(labels('GKP')).toEqual([
       'PTS',
       'MIN',
@@ -171,8 +171,8 @@ describe('careerColumns', () => {
       'OG',
     ]);
   });
-  it("heads DC as games with full points, not FPL's action count", () => {
-    expect(careerColumns('DEF').find((c) => c.label === 'DC')!.key).toBe('dcGames');
+  it("heads DC as FPL's defensive contribution count, not points or games", () => {
+    expect(careerColumns('DEF').find((c) => c.label === 'DC')!.key).toBe('defensiveContribution');
   });
 });
 
@@ -203,6 +203,7 @@ const stats = (s: Partial<Schemas['PlayerGameStats']>) =>
     cbit: 0,
     recoveries: 0,
     tackles: 0,
+    defensiveContribution: 0,
     ...s,
   }) as Schemas['PlayerGameStats'];
 const gw = (gameweek: number, s: Partial<Schemas['PlayerGameStats']>, fixtures = 1) =>
@@ -215,22 +216,47 @@ const gw = (gameweek: number, s: Partial<Schemas['PlayerGameStats']>, fixtures =
   }) as unknown as Gameweek;
 
 describe('currentSeasonRow', () => {
-  // A defender's first four gameweeks: DC in GW1 (+2) and GW3; GW4 a double
-  // where both games earned it (+4); GW2 none.
+  // A defender's first four gameweeks with FPL's DC counts: GW1 11 (+2),
+  // GW2 6, GW3 10 (+2), GW4 a double of 12 and 13 (25, +4).
   const d = {
     season: '2026-27',
     totalPoints: 31,
     minutes: 450,
     starts: 5,
+    player: { position: 'DEF' },
     gameweeks: [
       gw(
         4,
-        { defensiveContributionPoints: 4, goalsScored: 1, expectedGoals: 0.25, yellowCards: 1 },
+        {
+          defensiveContribution: 25,
+          defensiveContributionPoints: 4,
+          goalsScored: 1,
+          expectedGoals: 0.25,
+          yellowCards: 1,
+        },
         2,
       ),
-      gw(3, { defensiveContributionPoints: 2, cleanSheets: 1, expectedGoals: 0.1, ictIndex: 4.3 }),
-      gw(2, { goalsConceded: 2, expectedGoals: 0.2, ictIndex: 2.1, bps: 12 }),
-      gw(1, { defensiveContributionPoints: 2, assists: 1, bonus: 2, bps: 30 }),
+      gw(3, {
+        defensiveContribution: 10,
+        defensiveContributionPoints: 2,
+        cleanSheets: 1,
+        expectedGoals: 0.1,
+        ictIndex: 4.3,
+      }),
+      gw(2, {
+        defensiveContribution: 6,
+        goalsConceded: 2,
+        expectedGoals: 0.2,
+        ictIndex: 2.1,
+        bps: 12,
+      }),
+      gw(1, {
+        defensiveContribution: 11,
+        defensiveContributionPoints: 2,
+        assists: 1,
+        bonus: 2,
+        bps: 30,
+      }),
     ],
   };
   const row = currentSeasonRow(d)!;
@@ -254,22 +280,25 @@ describe('currentSeasonRow', () => {
     expect(row.expectedGoals).toBe(0.55); // 0.25 + 0.1 + 0.2, no float noise
     expect(row.ictIndex).toBe(6.4); // 4.3 + 2.1
   });
-  it('counts matches with DC points: GW1, GW3 and both games of GW4', () => {
-    expect(row.dcGames).toBe(4);
+  it("sums FPL's DC counts, not the points", () => {
+    expect(row.defensiveContribution).toBe(52); // 25 + 10 + 6 + 11
   });
-  it('counts a double with DC in one game once', () => {
-    expect(
-      currentSeasonRow({ ...d, gameweeks: [gw(5, { defensiveContributionPoints: 2 }, 2)] })!
-        .dcGames,
-    ).toBe(1);
+  it('falls back to CBIT, plus recoveries outside defence and goal', () => {
+    const old = [gw(1, { defensiveContribution: null, cbit: 7, recoveries: 5 })];
+    const dc = (position: string) =>
+      currentSeasonRow({ ...d, player: { position }, gameweeks: old })!.defensiveContribution;
+    expect(dc('DEF')).toBe(7);
+    expect(dc('GKP')).toBeNull(); // keepers have no DC
+    expect(dc('MID')).toBe(12); // 7 + 5
+    expect(dc('FWD')).toBe(12);
   });
   it('is null before the first game, and DC is unknown when no gameweek sent it', () => {
     expect(currentSeasonRow({ ...d, gameweeks: [] })).toBeNull();
     const none = currentSeasonRow({
       ...d,
-      gameweeks: [gw(1, { defensiveContributionPoints: null })],
+      gameweeks: [gw(1, { defensiveContribution: null, cbit: null, recoveries: null })],
     })!;
-    expect(none.dcGames).toBeNull();
+    expect(none.defensiveContribution).toBeNull();
   });
 
   it('heads the rows and counts once in the career total', () => {
@@ -281,7 +310,10 @@ describe('currentSeasonRow', () => {
     expect(t.points).toBe(31 + 69 + 57); // 157
     expect(t.goalsScored).toBe(1 + 0 + 2); // 3
     expect(t.starts).toBe(5 + 23); // 28; 2015/16 untracked
-    expect(t.dcGames).toBe(4); // past seasons have no per-match DC
-    expect(rows[1]!.dcGames).toBeNull();
+    expect(t.defensiveContribution).toBe(52); // no DC before 2024/25
+    expect(rows[1]!.defensiveContribution).toBeNull();
+    // A finished season with DC adds its total: 52 + 230.
+    const s2526 = season('2025/26', { defensiveContribution: 230 });
+    expect(careerTotals(careerRows([s2526, s2223], row)).defensiveContribution).toBe(282);
   });
 });

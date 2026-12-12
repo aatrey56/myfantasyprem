@@ -369,12 +369,15 @@ test.describe('player card (phone)', () => {
     const detail = card.getByTestId(`log-detail-${gw}`);
     await expect(detail).toBeVisible();
     await expect(detail.getByTestId('log-detail-scoring')).toContainText('Yellow cards');
+    // DC in the row is the count; the scoring section keeps the points.
+    await expect(row.getByTestId('log-defensiveContribution')).toHaveText(/^(\d+|–)$/);
+    await expect(detail.getByTestId('log-detail-scoring')).toContainText('DC points');
     await expect(detail.getByTestId('log-detail-underlying')).toContainText('xGI');
     const defensive = detail.getByTestId('log-detail-defensive');
     await defensive.scrollIntoViewIfNeeded();
     await expect(defensive).toBeVisible();
     await expect(defensive).toContainText('Defensive');
-    for (const label of ['CBIT', 'Recoveries', 'Tackles']) {
+    for (const label of ['Def. contributions', 'CBIT', 'Recoveries', 'Tackles']) {
       await expect(defensive.getByLabel(new RegExp(`^${label}: (\\d+|–)$`))).toHaveCount(1);
     }
 
