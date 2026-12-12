@@ -666,6 +666,11 @@ func queuePlayerGameweeks(batch *pgx.Batch, gw int, ps []PlayerGameweek) {
 // sighting goes to stat_snapshot_seen, so the timeline survives. A
 // gameweek's snapshot taken once its data is checked is final and is
 // never pruned; an earlier copy of the same payload becomes final.
+//
+// No unique index enforces this (an older image's plain INSERT must keep
+// working after a rollback, migration 00030): writers of one key take an
+// advisory lock, then look for an earlier copy (the earliest, should an
+// older image have stored duplicates).
 func saveSnapshot(ctx context.Context, tx pgx.Tx, s Snapshot) error {
 	sum := sha256.Sum256(s.Payload)
 	hash := hex.EncodeToString(sum[:])
@@ -674,37 +679,44 @@ func saveSnapshot(ctx context.Context, tx pgx.Tx, s Snapshot) error {
 		g := s.Gameweek
 		gw = &g
 	}
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('stat-snapshot:' || $1 || '/' || ($2::int)::text || '/' || $3, 0))`,
+		s.Kind, s.Gameweek, s.Ref); err != nil {
+		return err
+	}
 	var id int64
 	var final bool
 	err := tx.QueryRow(ctx,
 		`SELECT id, final FROM stat_snapshots
-		 WHERE kind = $1 AND coalesce(gameweek, 0) = $2 AND ref = $3 AND payload_sha256 = $4`,
+		 WHERE kind = $1 AND coalesce(gameweek, 0) = $2 AND ref = $3 AND payload_sha256 = $4
+		 ORDER BY fetched_at, id LIMIT 1`,
 		s.Kind, s.Gameweek, s.Ref, hash).Scan(&id, &final)
 	if errors.Is(err, pgx.ErrNoRows) {
-		// A concurrent writer of the same payload wins the unique index.
 		_, err = tx.Exec(ctx,
 			`INSERT INTO stat_snapshots (kind, gameweek, ref, fetched_at, payload_sha256, payload, final)
 			 VALUES ($1, $2, $3, $4, $5, $6::jsonb,
-			         EXISTS (SELECT 1 FROM gameweeks WHERE season = $7 AND number = $2 AND data_checked))
-			 ON CONFLICT (kind, (coalesce(gameweek, 0)), ref, payload_sha256) DO NOTHING`,
+			         EXISTS (SELECT 1 FROM gameweeks WHERE season = $7 AND number = $2 AND data_checked))`,
 			s.Kind, gw, s.Ref, s.FetchedAt, hash, string(s.Payload), Season)
 		return err
 	}
 	if err != nil {
 		return err
 	}
+	// The latest observation of the key, by time; on a tie a sighting
+	// beats a row, then the higher id (Memory.latest).
 	if _, err := tx.Exec(ctx,
 		`INSERT INTO stat_snapshot_seen (snapshot_id, kind, gameweek, ref, fetched_at)
 		 SELECT $4, $1, $5, $3, $6
-		 WHERE (SELECT o.id FROM (
-		          (SELECT id, fetched_at FROM stat_snapshots
+		 WHERE (SELECT o.hash FROM (
+		          (SELECT payload_sha256 AS hash, fetched_at, 0 AS seen, id FROM stat_snapshots
 		           WHERE kind = $1 AND coalesce(gameweek, 0) = $2 AND ref = $3 ORDER BY fetched_at DESC, id DESC LIMIT 1)
 		          UNION ALL
-		          (SELECT snapshot_id, fetched_at FROM stat_snapshot_seen
-		           WHERE kind = $1 AND coalesce(gameweek, 0) = $2 AND ref = $3 ORDER BY fetched_at DESC LIMIT 1)) o
-		        ORDER BY o.fetched_at DESC LIMIT 1) <> $4
+		          (SELECT s.payload_sha256, v.fetched_at, 1, v.snapshot_id
+		           FROM stat_snapshot_seen v JOIN stat_snapshots s ON s.id = v.snapshot_id
+		           WHERE v.kind = $1 AND coalesce(v.gameweek, 0) = $2 AND v.ref = $3
+		           ORDER BY v.fetched_at DESC, v.snapshot_id DESC LIMIT 1)) o
+		        ORDER BY o.fetched_at DESC, o.seen DESC, o.id DESC LIMIT 1) <> $7
 		 ON CONFLICT DO NOTHING`,
-		s.Kind, s.Gameweek, s.Ref, id, gw, s.FetchedAt); err != nil {
+		s.Kind, s.Gameweek, s.Ref, id, gw, s.FetchedAt, hash); err != nil {
 		return err
 	}
 	if final || gw == nil {
@@ -717,25 +729,32 @@ func saveSnapshot(ctx context.Context, tx pgx.Tx, s Snapshot) error {
 	return err
 }
 
-// Archive stores one raw upstream payload that no ingest stores (Archiver),
-// deduplicated as saveSnapshot does, in its own transaction.
+// Archive stores one raw upstream payload (Archiver), deduplicated as
+// saveSnapshot does, in its own transaction.
 func (p *Postgres) Archive(ctx context.Context, s Snapshot) error {
 	return store.InTx(ctx, p.pool, pgx.ReadCommitted, func(tx pgx.Tx) error { return saveSnapshot(ctx, tx, s) })
 }
 
 // PruneSnapshots deletes raw snapshots beyond the newest keep per kind,
 // gameweek and ref, except final ones (taken once the gameweek's data was
-// checked), and returns how many it deleted. Nothing calls it unless
-// configured: `admin prune-snapshots -keep N`, or the prune job with
-// SNAPSHOTS_KEEP set. A deleted snapshot's sightings go with it.
+// checked), and returns how many it deleted. A payload counts as new as
+// its latest observation, its row or a sighting (A, B, A keeps A at keep
+// 1); on a tie a sighting beats a row, then the higher id wins
+// (Memory.PruneSnapshots). Nothing calls it unless configured: `admin
+// prune-snapshots -keep N`, or the prune job with SNAPSHOTS_KEEP set. A
+// deleted snapshot's sightings go with it.
 func (p *Postgres) PruneSnapshots(ctx context.Context, keep int) (int, error) {
 	if keep < 1 {
 		return 0, errors.New("stats: PruneSnapshots needs keep >= 1")
 	}
 	tag, err := p.pool.Exec(ctx,
 		`DELETE FROM stat_snapshots s USING (
-		   SELECT id, row_number() OVER (PARTITION BY kind, gameweek, ref ORDER BY fetched_at DESC, id DESC) AS rn
-		   FROM stat_snapshots) r
+		   SELECT x.id, row_number() OVER (PARTITION BY x.kind, coalesce(x.gameweek, 0), x.ref
+		                                   ORDER BY greatest(x.fetched_at, v.last) DESC,
+		                                            coalesce(v.last >= x.fetched_at, false) DESC, x.id DESC) AS rn
+		   FROM stat_snapshots x
+		   LEFT JOIN (SELECT snapshot_id, max(fetched_at) AS last FROM stat_snapshot_seen GROUP BY snapshot_id) v
+		     ON v.snapshot_id = x.id) r
 		 WHERE s.id = r.id AND r.rn > $1 AND NOT s.final`, keep)
 	return int(tag.RowsAffected()), err
 }

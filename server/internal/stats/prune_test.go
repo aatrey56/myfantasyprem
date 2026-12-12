@@ -75,3 +75,59 @@ func TestPruneSnapshots(t *testing.T) {
 		t.Fatalf("final snapshots of gameweek 1 = %d, want 4", final)
 	}
 }
+
+// A payload is as new as its latest observation, row or sighting: after
+// A, B, A pruning to one keeps A. Equal times break the same way in both
+// stores: a sighting beats a row, then the later row wins.
+func TestPruneSnapshotsByLatestObservation(t *testing.T) {
+	impls(t, func(t *testing.T, repo Repo) {
+		base := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
+		arch := func(kind string, gw, i int, name string) {
+			t.Helper()
+			if err := repo.(Archive).Archive(ctx, Snapshot{Kind: kind, Gameweek: gw, FetchedAt: base.Add(time.Duration(i) * time.Minute),
+				Payload: payload(name)}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		arch("live", 1, 0, "A")
+		arch("live", 1, 1, "B")
+		arch("live", 1, 2, "A") // a sighting: A is the newest
+		arch("game", 0, 5, "A")
+		arch("game", 0, 5, "B") // same time, later row: B is the newest
+		arch("event_status", 0, 0, "A")
+		arch("event_status", 0, 1, "B")
+		arch("event_status", 0, 1, "A") // a sighting at B's time: A is the newest
+		if got := timeline(t, repo, "event_status", 0, ""); fmt.Sprint(got) != "[A B A again]" {
+			t.Fatalf("event_status before pruning: %v", got)
+		}
+		n, err := repo.(interface {
+			PruneSnapshots(context.Context, int) (int, error)
+		}).PruneSnapshots(ctx, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n != 3 {
+			t.Fatalf("pruned %d, want 3 (live B, game A, event_status B)", n)
+		}
+		for _, c := range []struct {
+			kind string
+			gw   int
+			want string
+		}{
+			{"live", 1, "[A A again]"},
+			{"game", 0, "[B]"},
+			{"event_status", 0, "[A A again]"},
+		} {
+			if got := fmt.Sprint(timeline(t, repo, c.kind, c.gw, "")); got != c.want {
+				t.Errorf("%s after pruning: %s, want %s", c.kind, got, c.want)
+			}
+		}
+		// The memory store's indexes survive the compaction: A again is
+		// still a sighting of the kept row, B a new row.
+		arch("live", 1, 3, "B")
+		arch("live", 1, 4, "A")
+		if got := fmt.Sprint(timeline(t, repo, "live", 1, "")); got != "[A A again B A again]" {
+			t.Errorf("live after pruning and two fetches: %s", got)
+		}
+	})
+}

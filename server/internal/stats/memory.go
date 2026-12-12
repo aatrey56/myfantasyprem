@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
+	"errors"
 	"maps"
 	"reflect"
 	"slices"
@@ -381,18 +382,110 @@ func (m *Memory) saveSnapshot(s Snapshot) {
 		m.snapshots[i].final = true
 	}
 	same := func(o memSnapKey) bool { return o.kind == k.kind && o.gameweek == k.gameweek && o.ref == k.ref }
-	latest, at := -1, time.Time{}
+	var latest memObs
 	for j, x := range m.snapshots {
-		if same(x.key) && !x.fetchedAt.Before(at) {
-			latest, at = j, x.fetchedAt
+		if same(x.key) {
+			latest = latest.max(memObs{at: x.fetchedAt, snapshot: j, ok: true})
 		}
 	}
 	for _, x := range m.seen {
-		if same(m.snapshots[x.snapshot].key) && x.fetchedAt.After(at) {
-			latest, at = x.snapshot, x.fetchedAt
+		if same(m.snapshots[x.snapshot].key) {
+			latest = latest.max(memObs{at: x.fetchedAt, seen: true, snapshot: x.snapshot, ok: true})
 		}
 	}
-	if latest != i && !slices.Contains(m.seen, memSeen{snapshot: i, fetchedAt: s.FetchedAt}) {
+	if latest.snapshot != i && !slices.Contains(m.seen, memSeen{snapshot: i, fetchedAt: s.FetchedAt}) {
 		m.seen = append(m.seen, memSeen{snapshot: i, fetchedAt: s.FetchedAt})
 	}
+}
+
+// memObs is an observation of a payload: its row or a sighting.
+type memObs struct {
+	at       time.Time
+	seen     bool // a sighting
+	snapshot int  // index in snapshots (the id order)
+	ok       bool
+}
+
+// compare orders observations as Postgres does: by time; on a tie a
+// sighting after a row, then by id. Not ok is before everything.
+func (o memObs) compare(p memObs) int {
+	if o.ok != p.ok {
+		if p.ok {
+			return -1
+		}
+		return 1
+	}
+	return cmp.Or(o.at.Compare(p.at), boolCmp(o.seen, p.seen), cmp.Compare(o.snapshot, p.snapshot))
+}
+
+// max is the later observation.
+func (o memObs) max(p memObs) memObs {
+	if p.compare(o) > 0 {
+		return p
+	}
+	return o
+}
+
+func boolCmp(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case b:
+		return -1
+	}
+	return 1
+}
+
+// PruneSnapshots is Postgres.PruneSnapshots.
+func (m *Memory) PruneSnapshots(_ context.Context, keep int) (int, error) {
+	if keep < 1 {
+		return 0, errors.New("stats: PruneSnapshots needs keep >= 1")
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	type group struct {
+		kind, ref string
+		gameweek  int
+	}
+	last := make([]memObs, len(m.snapshots))
+	byGroup := map[group][]int{}
+	for i, x := range m.snapshots {
+		last[i] = memObs{at: x.fetchedAt, snapshot: i, ok: true}
+		g := group{x.key.kind, x.key.ref, x.key.gameweek}
+		byGroup[g] = append(byGroup[g], i)
+	}
+	for _, v := range m.seen {
+		last[v.snapshot] = last[v.snapshot].max(memObs{at: v.fetchedAt, seen: true, snapshot: v.snapshot, ok: true})
+	}
+	drop := map[int]bool{}
+	for _, idx := range byGroup {
+		slices.SortFunc(idx, func(a, b int) int { return last[b].compare(last[a]) }) // newest first
+		for _, i := range idx[min(keep, len(idx)):] {
+			if !m.snapshots[i].final {
+				drop[i] = true
+			}
+		}
+	}
+	if len(drop) == 0 {
+		return 0, nil
+	}
+	moved := make([]int, len(m.snapshots))
+	var kept []memSnapshot
+	for i, x := range m.snapshots {
+		if drop[i] {
+			delete(m.snapIndex, x.key)
+			continue
+		}
+		moved[i] = len(kept)
+		m.snapIndex[x.key] = len(kept)
+		kept = append(kept, x)
+	}
+	var seen []memSeen
+	for _, v := range m.seen {
+		if !drop[v.snapshot] {
+			seen = append(seen, memSeen{snapshot: moved[v.snapshot], fetchedAt: v.fetchedAt})
+		}
+	}
+	m.snapshots, m.seen = kept, seen
+	return len(drop), nil
 }
