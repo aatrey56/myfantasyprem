@@ -56,7 +56,7 @@ services:
     depends_on:
       - api
     environment:
-      DOMAIN: ${DOMAIN:?set DOMAIN in deploy/.env (e.g. harvestfc.duckdns.org)}
+      DOMAIN: ${DOMAIN:?set DOMAIN in deploy/.env (e.g. example.duckdns.org)}
     ports:
       - '80:80'
       - '443:443'
