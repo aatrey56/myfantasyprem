@@ -10,7 +10,8 @@ import { signIn } from './helpers';
 // Status says when the league last synced. The commissioner turns following off in settings and
 // the moves come back.
 const FOLLOW = '/leagues/lg_01k7m2xq8rfv3c9a4t6wbn5hda';
-const NOTE = 'Lineups, waivers and free agents are made in FPL Draft; trades are made here. This league updates from FPL Draft automatically.';
+const NOTE =
+  'Lineups, waivers and free agents are made in FPL Draft; trades are made here. This league updates from FPL Draft automatically.';
 
 /** Tabs keep earlier screens mounted but hidden: only ever match what is on screen. */
 const visible = (page: Page, testId: string) =>
