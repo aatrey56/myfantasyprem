@@ -1674,7 +1674,7 @@ function PlayedRow({
               ))}
             </View>
           ) : null}
-          {detailSections(g).map((section) => (
+          {detailSections(g, position).map((section) => (
             <View
               key={section.group}
               testID={`log-detail-${section.group}`}
@@ -2053,8 +2053,10 @@ export function CareerTable({
       <AppText variant="meta" subtle testID="career-note">
         A: FPL assists (FPL also credits e.g. winning a penalty or a deflected shot, so more than
         Opta). ST: starts, recorded by FPL from 2022/23.
-        {position === 'GKP' ? '' : ' DC: matches with full defensive-contribution points.'} —: not
-        recorded that season.
+        {position === 'GKP'
+          ? ' '
+          : ' DC: defensive contributions (clearances, blocks, interceptions, tackles; plus recoveries for midfielders and forwards). '}
+        —: not recorded that season.
       </AppText>
     </View>
   );

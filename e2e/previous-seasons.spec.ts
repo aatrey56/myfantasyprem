@@ -59,15 +59,14 @@ for (const [name, viewport] of [
       const seasons = ids.slice(0, -1).map((id) => id!.replace('career-row-', ''));
       expect([...seasons].sort().reverse()).toEqual(seasons);
       expect(new Set(seasons).size).toBe(seasons.length);
-      // DC: games with DC points, known for this season only.
-      await expect(
-        card
-          .getByTestId('career-row-2026/27-dcGames')
-          .or(card.getByTestId('career-row-2026/27-saves')),
-      ).toHaveText(/^\d+$/);
-      if ((await card.getByTestId('career-row-2025/26-dcGames').count()) > 0) {
-        await expect(card.getByTestId('career-row-2025/26-dcGames')).toHaveText('—');
+      // DC: FPL's defensive contribution count, a season total; none
+      // tracked before 2024/25.
+      for (const season of ['2026/27', '2025/26', 'total']) {
+        await expect(card.getByTestId(`career-row-${season}-defensiveContribution`)).toHaveText(
+          /^\d+$/,
+        );
       }
+      await expect(card.getByTestId('career-row-2015/16-defensiveContribution')).toHaveText('—');
       await expect(card.getByTestId('career-row-2025/26-bps')).toHaveText(/^\d+$/);
       // FPL tracked no ICT before 2016/17, no xG before 2022/23.
       await expect(card.getByTestId('career-row-2015/16-ictIndex')).toHaveText('—');
@@ -76,6 +75,9 @@ for (const [name, viewport] of [
       await expect(card.getByTestId('career-row-total')).toContainText('Career');
       await expect(card.getByTestId('career-row-total-points')).toHaveText(/^\d+$/);
       await expect(card.getByTestId('career-note')).toContainText('FPL assists');
+      await expect(card.getByTestId('career-note')).toContainText(
+        'DC: defensive contributions (clearances, blocks, interceptions, tackles; plus recoveries for midfielders and forwards)',
+      );
       await expect(card.getByTestId('career-note')).toContainText('not recorded that season');
       expect(await overflowingElements(page)).toEqual([]);
     });

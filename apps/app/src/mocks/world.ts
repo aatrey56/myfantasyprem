@@ -813,6 +813,7 @@ const STAT_KEYS = [
   'cbit',
   'recoveries',
   'tackles',
+  'defensiveContribution',
 ] as const satisfies readonly (keyof PlayerGameStats)[];
 
 /** Every stat null: a blank gameweek, or a match not started. */
@@ -915,6 +916,9 @@ function fixtureStats(p: PlayerRecord, f: PlayerFixture): PlayerGameStats {
     cbit,
     recoveries,
     tackles,
+    // FPL's count: CBIT for defenders, CBIRT for MID/FWD, always 0 for keepers.
+    defensiveContribution:
+      pos === 'GKP' ? 0 : pos === 'MID' || pos === 'FWD' ? cbit + recoveries : cbit,
   };
 }
 

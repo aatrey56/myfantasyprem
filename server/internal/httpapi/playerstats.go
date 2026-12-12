@@ -37,6 +37,7 @@ func gameStats(fixtures []PlayerFixture, line *stats.PlayerGameweek, settled boo
 	s.Bps = ptr(l.BPS)
 	s.Cbit = ptr(l.ClearancesBlocksInterceptions + l.Tackles)
 	s.Recoveries, s.Tackles = ptr(l.Recoveries), ptr(l.Tackles)
+	s.DefensiveContribution = ptr(l.DefensiveContribution)
 	s.Influence, s.Creativity, s.Threat, s.IctIndex = f32(l.Influence), f32(l.Creativity), f32(l.Threat), f32(l.ICTIndex)
 	s.ExpectedGoals, s.ExpectedAssists = f32(l.ExpectedGoals), f32(l.ExpectedAssists)
 	s.ExpectedGoalInvolvements, s.ExpectedGoalsConceded = f32(l.ExpectedGoalInvolvements), f32(l.ExpectedGoalsConceded)

@@ -184,7 +184,6 @@ describe('heatGroups and heatCell', () => {
       'CS',
       'GC',
       'xGC',
-      'DC',
       'CBIT',
       'REC',
       'TKL',
@@ -197,7 +196,7 @@ describe('heatGroups and heatCell', () => {
     expect(labelled('GKP')).toEqual([
       'Cards: YC,RC',
       'Attack: xG,xA,xGI',
-      'Defence: CS,GC,xGC,DC,CBIT,REC,TKL',
+      'Defence: CS,GC,xGC,CBIT,REC,TKL',
       'ICT: I,C,T,ICT,BPS',
     ]);
     expect(heatGroups('GKP')[0]!.columns.map((c) => c.key)).toEqual([
@@ -219,6 +218,35 @@ describe('heatGroups and heatCell', () => {
     });
     const minutes = heatGroups('FWD')[0]!.columns[1]!;
     expect(heatCell(blank(1), minutes, 'FWD')).toEqual({ text: '–', quality: 'none' });
+  });
+
+  it("shows DC as FPL's count, lit when it scored DC points", () => {
+    const dc = heatGroups('MID')[0]!.columns.find((c) => c.label === 'DC')!;
+    expect(dc.key).toBe('defensiveContribution');
+    const stats = (over: Partial<Schemas['PlayerGameStats']>) =>
+      gw(1, { stats: { ...zeros(), ...over } });
+    // 13 actions reached the threshold (12 for a midfielder): +2 points.
+    expect(
+      heatCell(stats({ defensiveContribution: 13, defensiveContributionPoints: 2 }), dc, 'MID'),
+    ).toEqual({ text: '13', quality: 'good' });
+    // 11 fell short: no points, a plain tile.
+    expect(heatCell(stats({ defensiveContribution: 11 }), dc, 'MID')).toEqual({
+      text: '11',
+      quality: 'neutral',
+    });
+    // No count sent: CBIT 7 + recoveries 5 for a midfielder, CBIT only for a defender.
+    const old = stats({ defensiveContribution: null, cbit: 7, recoveries: 5 });
+    expect(heatCell(old, dc, 'MID').text).toBe('12');
+    expect(heatCell(old, dc, 'DEF').text).toBe('7');
+    expect(heatCell(blank(1), dc, 'MID')).toEqual({ text: '–', quality: 'none' });
+  });
+
+  it('gives a keeper no DC column: FPL reports 0 for them, but CBIT shows', () => {
+    const cols = heatGroups('GKP').flatMap((g) => g.columns);
+    expect(cols.map((c) => c.key)).not.toContain('defensiveContribution');
+    const cbit = cols.find((c) => c.label === 'CBIT')!;
+    const g = gw(1, { stats: { ...zeros(), defensiveContribution: 0, cbit: 4 } });
+    expect(heatCell(g, cbit, 'GKP').text).toBe('4');
   });
 });
 
