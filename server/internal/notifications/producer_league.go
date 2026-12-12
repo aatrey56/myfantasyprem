@@ -141,17 +141,27 @@ func TradeEvents(l *league.League, tr league.Trade, name Names) []Notification {
 				add(t.OwnerID, LeagueTradeProcessed, "Trade in your league", body)
 			}
 		}
-		// Executed here, then undone by an FPL Draft sync (docs/adr/0019):
-		// the two managers hear it once, as a trade that did not go through.
-		if tr.FollowState == league.TradeUndoneBySync {
-			for _, user := range []string{from, to} {
-				if user != "" {
-					out = append(out, Notification{UserID: user, LeagueID: l.ID, Type: TradeFailed,
-						Title: "Trade undone by the FPL Draft sync",
-						Body:  "Your trade (" + summary + ") was undone by the FPL Draft sync: it wasn't made in FPL Draft.",
-						URL:   url, Key: fmt.Sprintf("trade:%s:undone_by_sync", tr.ID)})
-				}
-			}
+		out = append(out, TradeFollowEvents(l, tr, name)...)
+	}
+	return out
+}
+
+// TradeFollowEvents are the notices of a sync's verdict on a trade made
+// here while its league follows FPL Draft (docs/adr/0019): undone, its two
+// managers hear it once (key per trade and verdict), as a trade that did
+// not go through. A confirmed trade says nothing.
+func TradeFollowEvents(l *league.League, tr league.Trade, name Names) []Notification {
+	if tr.Status != league.TradeProcessed || tr.FollowState != league.TradeUndoneBySync {
+		return nil
+	}
+	summary := fmt.Sprintf("%s for %s", list(tr.Offered, name), list(tr.Requested, name))
+	var out []Notification
+	for _, user := range []string{ownerOf(l, tr.OfferingTeamID), ownerOf(l, tr.ReceivingTeamID)} {
+		if user != "" {
+			out = append(out, Notification{UserID: user, LeagueID: l.ID, Type: TradeFailed,
+				Title: "Trade undone by the FPL Draft sync",
+				Body:  "Your trade (" + summary + ") was undone by the FPL Draft sync: it wasn't made in FPL Draft.",
+				URL:   "/leagues/" + l.ID + "/players/trades", Key: fmt.Sprintf("trade:%s:%s", tr.ID, tr.FollowState)})
 		}
 	}
 	return out

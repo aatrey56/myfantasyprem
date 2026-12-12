@@ -94,6 +94,9 @@ type Service struct {
 	// missingLogged remembers the past picks FPL never published that
 	// this process logged (missingPicks).
 	missingLogged sync.Map
+	// beforeTx runs in refresh between the fetch and the transaction
+	// (tests: a move committed meanwhile).
+	beforeTx func()
 }
 
 // Backfiller fetches finished gameweeks' stats the poller has not loaded
@@ -692,22 +695,11 @@ func (s *Service) refresh(ctx context.Context, leagueID string, o refreshOpts) (
 		return nil, err
 	}
 
-	// The trades made here while the league follows FPL Draft, for their
-	// verdict once FPL's rosters are applied (docs/adr/0019). Best effort:
-	// a failed read only delays the verdicts to the next sync.
-	var prior []league.Trade
-	if create == nil {
-		if prior, err = s.Leagues.Trades(ctx, leagueID); err != nil {
-			s.log().WarnContext(ctx, "re-sync: trades made here not checked", "league", leagueID, "err", err)
-			prior = nil
-		}
+	if s.beforeTx != nil {
+		s.beforeTx()
 	}
-	var (
-		cancelled Cancelled
-		settled   []league.Change
-	)
+	var cancelled Cancelled
 	err = s.Leagues.Tx(ctx, func(tx league.Tx) error {
-		settled = nil
 		st, err := tx.LoadState(ctx, leagueID)
 		if err != nil {
 			return err
@@ -735,9 +727,19 @@ func (s *Service) refresh(ctx context.Context, leagueID string, o refreshOpts) (
 		if o.auto && !st.League.FollowsFPL() {
 			return errNotFollowing
 		}
+		// The trades made here while the league follows FPL Draft, for
+		// their verdict once FPL's rosters are applied (docs/adr/0019),
+		// read under the league's lock: a trade executed meanwhile is
+		// either here or waits for this sync to commit.
+		var prior []league.Trade
+		if create == nil {
+			if prior, err = tx.Trades(ctx, leagueID); err != nil {
+				return err
+			}
+		}
 		cancelled = Reset(st, plan, now)
 		Apply(st, plan, w, now)
-		settled = s.settleAppTrades(ctx, st, prior, now)
+		s.settleAppTrades(ctx, st, prior, w, now)
 		if create != nil {
 			if _, owns := st.League.TeamOf(create.UserID); !owns {
 				mine := Seats(st)[plan.Seats[create.Seat-1].ExternalID]
@@ -760,6 +762,9 @@ func (s *Service) refresh(ctx context.Context, leagueID string, o refreshOpts) (
 	if err != nil {
 		return nil, err
 	}
+	// The verdicts are stored: their notices go now, whatever fails next
+	// (a later sync sends any that did not).
+	s.notifySettled(ctx, leagueID)
 
 	scorer := &league.Scorer{Leagues: s.Leagues, Stats: s.Stats, Rules: scoring.StandardLineup(), Log: s.Log, Notify: s.Notify}
 	for gw := plan.Settings.StartGameweek; gw <= min(w.UpcomingGW(now)-1, plan.Settings.EndGameweek); gw++ {
@@ -809,9 +814,6 @@ func (s *Service) refresh(ctx context.Context, leagueID string, o refreshOpts) (
 	}
 	if s.Notify != nil {
 		s.Notify.Notify(ctx, league.Change{LeagueID: leagueID, Kind: league.ChangeLeague})
-		if len(settled) > 0 {
-			s.Notify.Notify(ctx, settled...)
-		}
 	}
 	if create == nil {
 		s.announce(ctx, st, w, now, since)
