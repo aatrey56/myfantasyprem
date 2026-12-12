@@ -11,7 +11,7 @@ import { usePlayerCard } from '../players/PlayerCardContext';
 import { SectionHeader } from '../SectionHeader';
 import { BreakdownPoints, H2HLineups } from './H2HLineups';
 import { PointsBreakdownSheet } from './PointsBreakdownSheet';
-import { ScoreHeader } from './ScoreHeader';
+import { ScoreHeader, ToPlayRow } from './ScoreHeader';
 import { useLayout } from '@/hooks/useLayout';
 import { autoSubSummary, orient, type TeamRecord } from '@/lib/matchup';
 import { useTheme } from '@/theme';
@@ -27,7 +27,7 @@ interface Props {
   stepper?: ReactNode;
   /** The gameweek's Expected and win odds (ADR 0014), under the header. */
   projections?: Schemas['LeagueProjections'];
-  /** The Match tab draws the score header, and who is yet to play, above this. */
+  /** The Match tab draws the score header in its carousel: only the yet-to-play row here. */
   hideHeader?: boolean;
 }
 
@@ -79,7 +79,9 @@ export function MatchupDetailView({
 
   return (
     <View style={{ gap: spacing.lg }} testID="matchup-detail">
-      {hideHeader ? null : (
+      {hideHeader ? (
+        <ToPlayRow left={left} right={right} />
+      ) : (
         <ScoreHeader
           leagueId={leagueId}
           left={left}

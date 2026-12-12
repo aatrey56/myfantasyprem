@@ -32,7 +32,7 @@ export function streakText(form: readonly string[]): string {
 }
 
 /** Wins count up, losses down, draws zero: for sorting by streak. */
-export function streakScore(form: readonly string[]): number {
+function streakScore(form: readonly string[]): number {
   const s = streakOf(form);
   if (!s) return 0;
   return s.result === 'W' ? s.count : s.result === 'L' ? -s.count : 0;

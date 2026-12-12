@@ -1,6 +1,6 @@
 import type { Schemas } from '@myfantasyprem/api-client';
 import type { ReactNode } from 'react';
-import { View, type TextStyle } from 'react-native';
+import { View } from 'react-native';
 
 import { AppText } from '../AppText';
 import { Avatar } from '../Badges';
@@ -307,6 +307,7 @@ export function Subline({
   testID?: string;
   stacked?: boolean;
 }) {
+  const { colors } = useTheme();
   const team = teamOf(side);
   const rec = team ? records?.get(team.id) : undefined;
   if (!team || !rec) {
@@ -323,7 +324,28 @@ export function Subline({
       </AppText>
     ) : null;
   }
-  const record = <RecordText rec={rec} style={{ flexShrink: 0 }} />;
+  const streak = streakLabel(rec.streak);
+  const arrow = rec.streak ? streakArrow(rec.streak.result) : '';
+  const color =
+    rec.streak?.result === 'W'
+      ? colors.win
+      : rec.streak?.result === 'L'
+        ? colors.loss
+        : colors.textMuted;
+  const record = (
+    <AppText variant="meta" muted numberOfLines={1} style={{ flexShrink: 0 }}>
+      {`${rec.record} `}
+      {streak ? (
+        <>
+          <AppText variant="meta" color={color}>
+            {arrow}
+          </AppText>
+          {`${streak.slice(arrow.length)} `}
+        </>
+      ) : null}
+      {`(#${rec.rank})`}
+    </AppText>
+  );
   const manager = (
     <AppText
       variant="meta"
@@ -366,48 +388,6 @@ export function Subline({
       {dot}
       {record}
     </View>
-  );
-}
-
-/**
- * `3-2-1 ▼2L (#5)`: the record, the current run with its arrow in the win
- * or loss colour (the letters after it say the same in words) and the
- * league rank; `rank={false}` leaves the rank out.
- */
-export function RecordText({
-  rec,
-  rank = true,
-  style,
-  testID,
-}: {
-  rec: TeamRecord;
-  rank?: boolean;
-  style?: TextStyle;
-  testID?: string;
-}) {
-  const { colors } = useTheme();
-  const streak = streakLabel(rec.streak);
-  const arrow = rec.streak ? streakArrow(rec.streak.result) : '';
-  const color =
-    rec.streak?.result === 'W'
-      ? colors.win
-      : rec.streak?.result === 'L'
-        ? colors.loss
-        : colors.textMuted;
-  return (
-    <AppText variant="meta" muted numberOfLines={1} style={style} testID={testID}>
-      {rec.record}
-      {streak ? (
-        <>
-          {' '}
-          <AppText variant="meta" color={color}>
-            {arrow}
-          </AppText>
-          {streak.slice(arrow.length)}
-        </>
-      ) : null}
-      {rank ? ` (#${rec.rank})` : ''}
-    </AppText>
   );
 }
 
