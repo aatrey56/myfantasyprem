@@ -97,12 +97,13 @@ describe('leagueAllowsTrades', () => {
     status = 'in_season',
     source = 'native',
     followFpl = false,
+    tradesInApp = false,
     deadlineGameweek = null as number | null,
     gw = 10,
   } = {}) =>
     ({
       league: { status, source },
-      settings: { followFpl, trades: { deadlineGameweek } },
+      settings: { followFpl, tradesInApp, trades: { deadlineGameweek } },
       currentGameweek: { number: gw },
     }) as never;
 
@@ -125,6 +126,18 @@ describe('leagueAllowsTrades', () => {
     expect(leagueAllowsTrades(home({ source: 'fpl_import', followFpl: true }))).toBe(false);
     // Imported but no longer following: trades are made here.
     expect(leagueAllowsTrades(home({ source: 'fpl_import', followFpl: false }))).toBe(true);
+  });
+
+  it('allows them in a following league with the trial of trades here on', () => {
+    expect(
+      leagueAllowsTrades(home({ source: 'fpl_import', followFpl: true, tradesInApp: true })),
+    ).toBe(true);
+    // The trial still respects the trade deadline.
+    expect(
+      leagueAllowsTrades(
+        home({ source: 'fpl_import', followFpl: true, tradesInApp: true, deadlineGameweek: 9 }),
+      ),
+    ).toBe(false);
   });
 });
 
