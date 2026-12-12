@@ -54,6 +54,11 @@ type State struct {
 	// league sets it (docs/adr/0012).
 	DropLocalMoves bool
 
+	// TradeFollow sets Trade.FollowState on trades by id, closed ones
+	// included (State holds only the open ones): a sync's verdict on the
+	// trades made here (docs/adr/0019).
+	TradeFollow map[string]string
+
 	orig *State
 }
 
@@ -198,6 +203,14 @@ const (
 	TradeFailResynced = "league_resynced"
 )
 
+// Trade follow states (Trade.FollowState, docs/adr/0019): a trade executed
+// here while its league follows FPL Draft, and what the syncs since found.
+const (
+	TradeExecutedInApp  = "executed_in_app"
+	TradeConfirmedInFPL = "confirmed_in_fpl"
+	TradeUndoneBySync   = "undone_by_sync"
+)
+
 // TradeOpen reports whether a trade can still change.
 func TradeOpen(status string) bool {
 	return status == TradeOffered || status == TradeAccepted || status == TradeInReview
@@ -229,6 +242,9 @@ type Trade struct {
 	EffectiveGW    int
 	// Votes are league-vote ballots by team id: veto | allow.
 	Votes map[string]string
+	// FollowState is set on a trade executed here while the league follows
+	// FPL Draft (TradeExecutedInApp, then what a sync found); "" otherwise.
+	FollowState string
 }
 
 // BlockEntry is a player his team put on the trade block.
@@ -342,6 +358,10 @@ type Txn struct {
 	ReceivingTeamID string   `json:"receivingTeamId,omitempty"`
 	Offered         []string `json:"offered,omitempty"`
 	Requested       []string `json:"requested,omitempty"`
+	// FollowState: a trade entry of a trade made here while the league
+	// follows FPL Draft (TradeExecutedInApp on its processed entry,
+	// TradeUndoneBySync on the entry of the sync that undid it).
+	FollowState string `json:"followState,omitempty"`
 }
 
 // snapshot records the loaded state, so SaveState can write the difference.
@@ -359,6 +379,7 @@ func (s *State) clone() *State {
 		NewMatchups: slices.Clone(s.NewMatchups),
 	}
 	c.DropLocalMoves = s.DropLocalMoves
+	c.TradeFollow = maps.Clone(s.TradeFollow)
 	if s.League != nil {
 		c.League = clone(s.League)
 	}

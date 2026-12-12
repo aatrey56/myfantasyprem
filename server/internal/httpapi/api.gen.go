@@ -1057,6 +1057,27 @@ func (e TradeFailure) Valid() bool {
 	}
 }
 
+// Defines values for TradeFollowState.
+const (
+	ConfirmedInFpl TradeFollowState = "confirmed_in_fpl"
+	ExecutedInApp  TradeFollowState = "executed_in_app"
+	UndoneBySync   TradeFollowState = "undone_by_sync"
+)
+
+// Valid indicates whether the value is a known member of the TradeFollowState enum.
+func (e TradeFollowState) Valid() bool {
+	switch e {
+	case ConfirmedInFpl:
+		return true
+	case ExecutedInApp:
+		return true
+	case UndoneBySync:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for TradeReview.
 const (
 	TradeReviewCommissioner TradeReview = "commissioner"
@@ -2835,9 +2856,19 @@ type LeagueSettings struct {
 
 	// TeamCount Real teams (2 to 20). With an odd count, each gameweek one team
 	// plays the league-average opponent, which is never counted here.
-	TeamCount int            `json:"teamCount"`
-	Trades    TradeSettings  `json:"trades"`
-	Waivers   WaiverSettings `json:"waivers"`
+	TeamCount int           `json:"teamCount"`
+	Trades    TradeSettings `json:"trades"`
+
+	// TradesInApp Trial (ADR 0019). `true` in a league that follows FPL Draft:
+	// trades (propose, accept, decline, withdraw, the review and the
+	// veto vote) are made here and execute here under the league's
+	// trade settings, while every other move stays with FPL Draft.
+	// FPL Draft is still the source of truth: a sync that replaces
+	// rosters undoes a trade FPL Draft does not have
+	// (`Trade.followState`). Ignored while the league does not follow
+	// FPL Draft. Always `false` for a league created here.
+	TradesInApp bool           `json:"tradesInApp"`
+	Waivers     WaiverSettings `json:"waivers"`
 }
 
 // LeagueSettingsSchedule Open enum. `h2h`: head to head, win 3, draw 1, loss 0.
@@ -2877,7 +2908,11 @@ type LeagueSettingsInput struct {
 		ReviewHours   *int         `json:"reviewHours,omitempty"`
 		VetoThreshold *float32     `json:"vetoThreshold,omitempty"`
 	} `json:"trades,omitempty"`
-	Waivers *struct {
+
+	// TradesInApp Imported leagues only (409 `not-imported` otherwise). See
+	// `LeagueSettings.tradesInApp`.
+	TradesInApp *bool `json:"tradesInApp,omitempty"`
+	Waivers     *struct {
 		// Order Open enum. How each waiver run's order is set (ADR 0008 rule 12).
 		// `reverse_standings` (FPL Draft's rule, the default): every run starts
 		// from the standings after the last finished gameweek, worst first;
@@ -4942,6 +4977,10 @@ type Trade struct {
 	ExpiresAt     time.Time     `json:"expiresAt"`
 	FailureReason *TradeFailure `json:"failureReason"`
 
+	// FollowState Null unless the trade was executed here in a league that follows
+	// FPL Draft (`LeagueSettings.tradesInApp`).
+	FollowState *TradeFollowState `json:"followState"`
+
 	// Id Opaque trade id. `trd_` and a lowercase ULID.
 	//
 	// Examples: trd_01k7m2xq800000000000000301
@@ -5034,6 +5073,14 @@ type TradeCreate struct {
 // TradeFailure Open enum. Why a trade could not execute. `league_resynced`: the
 // commissioner re-synced the imported league from FPL while it was open.
 type TradeFailure string
+
+// TradeFollowState Open enum (ADR 0019). A trade made and executed here while its league
+// follows FPL Draft with `tradesInApp` on. `executed_in_app`: the
+// players moved here; FPL Draft does not show the trade yet.
+// `confirmed_in_fpl`: a sync found the same players moved in FPL Draft.
+// `undone_by_sync`: a sync replaced the rosters with FPL Draft's, which
+// do not have the trade.
+type TradeFollowState string
 
 // TradeId Opaque trade id. `trd_` and a lowercase ULID.
 //
@@ -5134,7 +5181,12 @@ type TradeStatus string
 
 // TradeTransaction defines model for TradeTransaction.
 type TradeTransaction struct {
-	Gameweek GameweekNumber `json:"gameweek"`
+	// FollowState Set on the entries of a trade executed here while the league
+	// follows FPL Draft (ADR 0019): `executed_in_app` on its processed
+	// entry; `undone_by_sync` on the entry a sync adds when it undid
+	// the trade (`occurredAt` is then the sync's time).
+	FollowState *TradeFollowState `json:"followState,omitempty"`
+	Gameweek    GameweekNumber    `json:"gameweek"`
 
 	// Id Opaque transaction id. `txn_` and a lowercase ULID.
 	//

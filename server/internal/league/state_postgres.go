@@ -195,7 +195,8 @@ func loadTrades(ctx context.Context, db store.DB, where string, args ...any) ([]
 	rows, err := db.Query(ctx,
 		`SELECT id, offering_team_id, receiving_team_id, status, coalesce(message, ''), created_at, expires_at,
 		        responded_at, review_ends_at, processed_at, coalesce(review_mode, ''), coalesce(decided_by, ''),
-		        coalesce(decision_reason, ''), coalesce(failure_reason, ''), coalesce(effective_gw, 0), veto_threshold
+		        coalesce(decision_reason, ''), coalesce(failure_reason, ''), coalesce(effective_gw, 0), veto_threshold,
+		        coalesce(follow_state, '')
 		 FROM trades WHERE `+where+` ORDER BY created_at DESC, id DESC`, args...)
 	if err != nil {
 		return nil, err
@@ -207,7 +208,7 @@ func loadTrades(ctx context.Context, db store.DB, where string, args ...any) ([]
 	)
 	if _, err := pgx.ForEachRow(rows, []any{&t.ID, &t.OfferingTeamID, &t.ReceivingTeamID, &t.Status, &t.Message,
 		&t.CreatedAt, &expires, &t.RespondedAt, &t.ReviewEndsAt, &t.ProcessedAt, &t.ReviewMode, &t.DecidedBy,
-		&t.DecisionReason, &t.FailureReason, &t.EffectiveGW, &t.VetoThreshold}, func() error {
+		&t.DecisionReason, &t.FailureReason, &t.EffectiveGW, &t.VetoThreshold, &t.FollowState}, func() error {
 		x := t
 		x.CreatedAt = t.CreatedAt.UTC()
 		if expires != nil {
@@ -381,6 +382,18 @@ func (t pgTx) SaveState(ctx context.Context, s *State) error {
 		func() error { return t.saveClaims(ctx, id, o.Claims, s.Claims) },
 		func() error { return t.saveTrades(ctx, id, o.Trades, s.Trades) },
 		func() error {
+			for tradeID, state := range s.TradeFollow {
+				if o.TradeFollow[tradeID] == state {
+					continue
+				}
+				if _, err := t.tx.Exec(ctx, `UPDATE trades SET follow_state = $3 WHERE league_id = $1 AND id = $2`,
+					id, tradeID, nullable(state)); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+		func() error {
 			if reflect.DeepEqual(o.Locks, s.Locks) {
 				return nil
 			}
@@ -482,16 +495,21 @@ func (t pgTx) SaveState(ctx context.Context, s *State) error {
 // one-owner exclusion constraint holds after every statement.
 // dropLocalMoves deletes the league's closed claims, closed trades and the
 // feed entries that no ref names (State.DropLocalMoves). An imported
-// trade's feed entry is named through its trade.
+// trade's feed entry is named through its trade. A trade made here while
+// the league follows FPL Draft (follow_state, docs/adr/0019) stays, with
+// its feed entries.
 func (t pgTx) dropLocalMoves(ctx context.Context, leagueID string) error {
 	for _, q := range []string{
 		`DELETE FROM waiver_claims WHERE league_id = $1 AND status <> 'pending'`,
 		`DELETE FROM trades t WHERE t.league_id = $1 AND t.status NOT IN ('offered', 'accepted', 'in_review')
+		   AND t.follow_state IS NULL
 		   AND NOT EXISTS (SELECT 1 FROM league_refs r WHERE r.league_id = $1 AND r.entity = 'trade' AND r.internal_id = t.id)`,
 		`DELETE FROM transactions x WHERE x.league_id = $1
 		   AND NOT EXISTS (SELECT 1 FROM league_refs r WHERE r.league_id = $1 AND r.entity = 'transaction' AND r.internal_id = x.id)
 		   AND NOT EXISTS (SELECT 1 FROM league_refs r WHERE r.league_id = $1 AND r.entity = 'trade'
-		                   AND r.internal_id = x.payload->>'tradeId')`,
+		                   AND r.internal_id = x.payload->>'tradeId')
+		   AND NOT EXISTS (SELECT 1 FROM trades t WHERE t.league_id = $1 AND t.id = x.payload->>'tradeId'
+		                   AND t.follow_state IS NOT NULL)`,
 	} {
 		if _, err := t.tx.Exec(ctx, q, leagueID); err != nil {
 			return err
@@ -698,17 +716,18 @@ func (t pgTx) saveTrades(ctx context.Context, leagueID string, before, after []T
 		if _, err := t.tx.Exec(ctx,
 			`INSERT INTO trades (id, league_id, offering_team_id, receiving_team_id, status, message, created_at, expires_at,
 			                     responded_at, review_ends_at, processed_at, review_mode, decided_by, decision_reason,
-			                     failure_reason, effective_gw, veto_threshold)
-			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+			                     failure_reason, effective_gw, veto_threshold, follow_state)
+			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
 			 ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, responded_at = EXCLUDED.responded_at,
 			   review_ends_at = EXCLUDED.review_ends_at, processed_at = EXCLUDED.processed_at,
 			   review_mode = EXCLUDED.review_mode, decided_by = EXCLUDED.decided_by,
 			   decision_reason = EXCLUDED.decision_reason, failure_reason = EXCLUDED.failure_reason,
 			   effective_gw = EXCLUDED.effective_gw, expires_at = EXCLUDED.expires_at,
-			   veto_threshold = EXCLUDED.veto_threshold`,
+			   veto_threshold = EXCLUDED.veto_threshold, follow_state = EXCLUDED.follow_state`,
 			tr.ID, leagueID, tr.OfferingTeamID, tr.ReceivingTeamID, tr.Status, nullable(tr.Message), tr.CreatedAt, tr.ExpiresAt,
 			tr.RespondedAt, tr.ReviewEndsAt, tr.ProcessedAt, nullable(tr.ReviewMode), nullable(tr.DecidedBy),
-			nullable(tr.DecisionReason), nullable(tr.FailureReason), nullInt(tr.EffectiveGW), tr.VetoThreshold); err != nil {
+			nullable(tr.DecisionReason), nullable(tr.FailureReason), nullInt(tr.EffectiveGW), tr.VetoThreshold,
+			nullable(tr.FollowState)); err != nil {
 			return err
 		}
 		if !existed {

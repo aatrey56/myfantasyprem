@@ -190,6 +190,13 @@ func SettingsDiff(before, after Settings) (summary string, from, to map[string]a
 		}
 		note("followFpl", text, before.FollowFPL, after.FollowFPL)
 	}
+	if before.TradesInApp != after.TradesInApp {
+		text := "league to allow trades in the app (trial; FPL Draft stays the source of truth)"
+		if !after.TradesInApp {
+			text = "league to stop allowing trades in the app"
+		}
+		note("tradesInApp", text, before.TradesInApp, after.TradesInApp)
+	}
 	if len(parts) == 0 {
 		return "", nil, nil
 	}

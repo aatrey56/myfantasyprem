@@ -130,6 +130,9 @@ type Settings struct {
 	// server older than follow mode (a rollback), and RestoreFollowFPL
 	// turns it back on.
 	FollowFPL bool `json:"followFpl"`
+	// TradesInApp is the trial of docs/adr/0019: in a league that follows
+	// FPL Draft, trades are made and executed here (League.TradesInApp).
+	TradesInApp bool `json:"tradesInApp,omitempty"`
 }
 
 // Team count limits (ADR 0008 rule 15).
@@ -176,6 +179,9 @@ type SettingsInput struct {
 	WaiverOrder *string
 	// FollowFPL turns follow mode on or off (imported leagues only).
 	FollowFPL *bool
+	// TradesInApp turns the in-app trades trial on or off (imported
+	// leagues only, docs/adr/0019).
+	TradesInApp *bool
 }
 
 // Team is a team in a league. OwnerID is "" for an orphaned team (its
@@ -230,6 +236,12 @@ type League struct {
 // free agents, trades and their review, names) answer ErrFollowsFPL.
 func (l *League) FollowsFPL() bool { return l.Source == SourceFPL && l.Settings.FollowFPL }
 
+// TradesInApp reports whether a league that follows FPL Draft makes and
+// executes its trades here (the trial of docs/adr/0019). Every other move
+// stays with FPL Draft, and a sync still replaces the rosters with FPL
+// Draft's.
+func (l *League) TradesInApp() bool { return l.FollowsFPL() && l.Settings.TradesInApp }
+
 // ErrFollowsFPL answers a move FPL Draft owns in a league that follows it.
 var ErrFollowsFPL = Errorf(KindConflict, "league-follows-fpl", "Made in FPL Draft",
 	"This league follows FPL Draft: make this move in FPL Draft. It shows here after the next sync.")
@@ -244,6 +256,15 @@ func CheckMoves(l *League) error {
 		return ErrFollowsFPL
 	}
 	return nil
+}
+
+// CheckTradeMoves is CheckMoves for trades and their review: allowed in a
+// league that follows FPL Draft with trades in the app on (docs/adr/0019).
+func CheckTradeMoves(l *League) error {
+	if l.TradesInApp() {
+		return nil
+	}
+	return CheckMoves(l)
 }
 
 // TeamOf returns the team owned by userID.
@@ -497,7 +518,7 @@ func (m *Service) Create(ctx context.Context, actor, name string, teamCount int,
 	if err := validName(teamName, 1, 32, "teamName"); err != nil {
 		return nil, err
 	}
-	if in.FollowFPL != nil && *in.FollowFPL {
+	if (in.FollowFPL != nil && *in.FollowFPL) || (in.TradesInApp != nil && *in.TradesInApp) {
 		return nil, ErrNotImported
 	}
 	in.TeamCount = &teamCount
@@ -589,6 +610,12 @@ func (m *Service) Update(ctx context.Context, actor, leagueID string, name *stri
 				return nil, ErrNotImported
 			}
 			s.FollowFPL = *in.FollowFPL
+		}
+		if in.TradesInApp != nil {
+			if l.Source != SourceFPL {
+				return nil, ErrNotImported
+			}
+			s.TradesInApp = *in.TradesInApp
 		}
 		newName := l.Name
 		if name != nil {
