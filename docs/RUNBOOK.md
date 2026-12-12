@@ -66,7 +66,7 @@ npm run dev:web     # second terminal: the web app on :8081, API from apps/app/.
 | `JOBS_ENABLED`                                                                     | `true`                         | Work the scheduled jobs (River) in this process. Every instance schedules.                                                                 |
 | `JOBS_TICK`                                                                        | `15s`                          | The periodic tick that catches every due deadline (at least 1s).                                                                           |
 | `REALTIME_URL`                                                                     | (from the request)             | WebSocket URL in tickets, e.g. `wss://api.example.com/v1/realtime`.                                                                        |
-| `SNAPSHOTS_KEEP`                                                                   | `50`                           | Raw stat snapshots kept per kind and gameweek (final ones always kept).                                                                    |
+| `SNAPSHOTS_KEEP`                                                                   | (unset: keep all)              | Opt-in pruning: keep N raw snapshots per kind, gameweek and ref (final ones always kept). Unset or 0: never prune.                         |
 | `APPLE_CLIENT_IDS`                                                                 | (off: 503)                     | Sign in with Apple audiences: bundle id, web Services ID (comma separated).                                                                |
 | `GOOGLE_CLIENT_IDS`                                                                | (off: 503)                     | Google OAuth client ids accepted in ID tokens (comma separated).                                                                           |
 | `APPLE_TEAM_ID`, `APPLE_KEY_ID`                                                    | (off)                          | Apple team id and Sign in with Apple key id, for Apple token revocation.                                                                   |
@@ -245,11 +245,20 @@ leagues`, and `poll failed; keeping the last good snapshot` (err,
   per cycle at most two requests a second, so after the deploy a 9-gameweek
   season fills within three cycles. Check:
   `SELECT gameweek, count(starts) FROM player_gameweek_stats GROUP BY 1 ORDER BY 1;`
-- Raw payloads: `stat_snapshots` keeps each distinct upstream payload
-  (bootstrap, live per gameweek). The hourly prune job keeps the newest
-  `SNAPSHOTS_KEEP` per kind and gameweek plus every final one (stored after
-  the gameweek's data was checked); by hand: `npm run admin --
-prune-snapshots -keep 50`.
+- Raw payloads: `stat_snapshots` keeps every distinct FPL payload once per
+  kind, gameweek and ref (migration 00030), forever: bootstrap and live
+  per gameweek from the ingest, and, through the client's archive hook
+  (`stats.Archiver`, async), `game`, `event_status`, the Draft league
+  endpoints (`league_details`, `league_element_status`, `draft_choices`,
+  `league_transactions`, `league_trades`, ref = FPL league id),
+  `entry_picks` (gameweek, ref = entry id), `classic_bootstrap` and
+  `element_summary` (ref = classic element id). A payload seen again after
+  a different one (A, B, A) is not stored twice; the sighting goes to
+  `stat_snapshot_seen`, so the timeline is both tables by `fetched_at`.
+  Pruning is off unless `SNAPSHOTS_KEEP` is set (the hourly prune job then
+  keeps that many per key plus every final one); by hand, only with an
+  explicit count: `npm run admin -- prune-snapshots -keep 50`. Size:
+  `SELECT kind, count(*), pg_size_pretty(sum(pg_column_size(payload))) FROM stat_snapshots GROUP BY 1;`
 
 ## Server was offline for a gameweek
 

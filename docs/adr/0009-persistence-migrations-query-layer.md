@@ -74,7 +74,11 @@ queries).
 - Standings are derived on read from `matchups` of finished gameweeks
   (at most 38 × 10 rows per league); there is no standings table to drift.
 - Raw upstream payloads go to `stat_snapshots`, deduplicated by SHA-256, as
-  the audit trail for score disputes.
+  the audit trail for score disputes. Since migration 00030 every FPL
+  payload the server fetches is kept, forever by default, once per kind,
+  gameweek and ref (unique index); a payload that returns after a
+  different one is recorded in `stat_snapshot_seen` instead of stored
+  again.
 
 **Ids.** Every public id column has a `CHECK` on its pattern (`lg_`,
 `tm_`, ...). Clubs get an internal `clb_` id (the contract identifies clubs

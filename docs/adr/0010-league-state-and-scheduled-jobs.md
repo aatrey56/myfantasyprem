@@ -56,9 +56,10 @@ deadline}` at each pick deadline and trades schedule `trade_review
   deadline passed, expire offers and close review windows. It is the
   backstop that makes every deadline durable: state, not the job, says
   what is due, so a lost or late job is caught within one tick. A
-  `prune` job (hourly) drops realtime events older than five minutes and
-  stat snapshots beyond `SNAPSHOTS_KEEP` per kind and gameweek (final
-  ones stay).
+  `prune` job (hourly) drops realtime events older than five minutes and,
+  only when `SNAPSHOTS_KEEP` is set, stat snapshots beyond that many per
+  kind, gameweek and ref (final ones stay); unset, collected FPL data is
+  kept forever.
 - **Idempotent work.** Each job re-reads the state under the league lock
   and does nothing if the work is done: a pick clock checks the pick and
   deadline, a waiver run and a lineup-lock announcement check a

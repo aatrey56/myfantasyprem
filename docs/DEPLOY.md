@@ -523,6 +523,7 @@ The ones you must set:
 | `EMAIL_PROVIDER`                                           | `resend` once step 6 is done, else `none`                       |
 | `BACKUP_S3_ENDPOINT`, `BACKUP_S3_ACCESS_KEY_ID`, `..._KEY` | step 5                                                          |
 | `BACKUP_HEARTBEAT_URL`                                     | optional, step 12                                               |
+| `SNAPSHOTS_KEEP`                                           | leave unset: collected FPL data is kept forever (deduplicated)  |
 | `APPLE_CLIENT_IDS`, `GOOGLE_CLIENT_IDS`                    | optional; empty turns those sign-ins off (503)                  |
 | `APP_ENV`                                                  | `production` (leave)                                            |
 | `BRANDED_ASSETS`                                           | `true` private build; `false` for any public build              |
