@@ -11,6 +11,7 @@ import { PlayerName } from '../players/PlayerCardContext';
 import { useNow } from '@/api/freshness';
 import { useLayout } from '@/hooks/useLayout';
 import { deniedText, describeTransaction, type FeedEntry } from '@/lib/activity';
+import { tradeFollowStatus } from '@/lib/follow-fpl';
 import { formatAgo } from '@/lib/time';
 import { tradeStatusLabel } from '@/lib/trade';
 import { useTheme } from '@/theme';
@@ -136,7 +137,11 @@ function MoveRow({ t }: { t: Schemas['WaiverTransaction'] | Schemas['FreeAgentTr
 function TradeRow({ t }: { t: Schemas['TradeTransaction'] }) {
   const { spacing } = useTheme();
   const { isWide } = useLayout();
-  const st = tradeStatusLabel(t.status);
+  // A trade made here while the league follows FPL Draft says what became
+  // of it (ADR 0019); the entry a sync adds when it undid one says that.
+  const follow = tradeFollowStatus(t.followState);
+  const undone = t.followState === 'undone_by_sync';
+  const st = follow ?? tradeStatusLabel(t.status);
   const side = (team: Schemas['TeamRef'], gets: readonly Schemas['PlayerRef'][]) => (
     <View style={{ flex: 1, minWidth: 0, gap: spacing.xs }}>
       <AppText variant="eyebrow" muted numberOfLines={1}>
@@ -159,6 +164,11 @@ function TradeRow({ t }: { t: Schemas['TradeTransaction'] }) {
         at={t.occurredAt}
         right={<Pill label={st.label} tone={st.tone} testID="txn-trade-status" />}
       />
+      {undone ? (
+        <AppText variant="meta" testID="txn-trade-undone">
+          {describeTransaction(t)}
+        </AppText>
+      ) : null}
       <View style={{ flexDirection: isWide ? 'row' : 'column', gap: spacing.md }}>
         {side(t.offeringTeam, t.requested)}
         {side(t.receivingTeam, t.offered)}

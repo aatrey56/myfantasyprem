@@ -13,6 +13,7 @@ import { SectionHeader } from '../SectionHeader';
 import { ConfirmDialog } from '../Sheet';
 import { SkeletonRows } from '../Skeleton';
 import { FollowFplSetting } from './FollowFplSetting';
+import { TradesInAppSetting } from './TradesInAppSetting';
 import { TextField } from '../TextField';
 import { useToast } from '../Toast';
 import {
@@ -54,6 +55,7 @@ export function ImportedLeagueSections({
   isCommissioner,
   myTeamId = null,
   following = false,
+  tradesInApp = false,
 }: {
   leagueId: string;
   leagueName: string;
@@ -62,12 +64,17 @@ export function ImportedLeagueSections({
   myTeamId?: string | null;
   /** The league follows FPL Draft: moves are made there, syncs run by themselves. */
   following?: boolean;
+  /** Trades are made here while following (the trial of ADR 0019). */
+  tradesInApp?: boolean;
 }) {
   const sync = useLeagueSync(leagueId);
   return (
     <>
       <SectionHeader title="Imported from FPL Draft" />
       <FollowFplSetting leagueId={leagueId} following={following} isCommissioner={isCommissioner} />
+      {following ? (
+        <TradesInAppSetting leagueId={leagueId} on={tradesInApp} isCommissioner={isCommissioner} />
+      ) : null}
       <QueryStatus
         query={sync}
         loading={

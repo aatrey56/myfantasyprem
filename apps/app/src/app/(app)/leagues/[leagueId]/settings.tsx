@@ -42,7 +42,7 @@ import { useToast } from '@/components/Toast';
 import { startBlocker, startExplanation } from '@/lib/draft';
 import { wantsMovesSection } from '@/lib/commissioner-moves';
 import { describeError } from '@/lib/errors';
-import { followsFpl, SET_IN_FPL } from '@/lib/follow-fpl';
+import { followsFpl, SET_IN_FPL, tradesInApp } from '@/lib/follow-fpl';
 import { leagueStatus } from '@/lib/leagues';
 import { formatDateTime } from '@/lib/time';
 import { waiverOrderEffect } from '@/lib/waivers';
@@ -143,6 +143,7 @@ function SettingsBody({
           isCommissioner={isCommissioner}
           myTeamId={home.viewer.team?.id ?? null}
           following={following}
+          tradesInApp={tradesInApp(home)}
         />
       ) : null}
 

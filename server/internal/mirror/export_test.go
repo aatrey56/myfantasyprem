@@ -39,3 +39,7 @@ func (s *Service) VerifyStored(ctx context.Context, leagueID string) (*Report, e
 	}
 	return &rep, nil
 }
+
+// SetBeforeTx runs f in a sync between its fetch and its transaction
+// (tests: a move committed meanwhile).
+func (s *Service) SetBeforeTx(f func()) { s.beforeTx = f }

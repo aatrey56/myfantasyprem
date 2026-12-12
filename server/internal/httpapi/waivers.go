@@ -295,6 +295,7 @@ func transactionBody(l *league.League, w *league.World, n names, x league.Txn) (
 			Id: x.ID, Kind: TradeTransactionKindTrade, OccurredAt: x.OccurredAt, Gameweek: x.Gameweek, Status: status,
 			OfferingTeam: teamRef(from, n), ReceivingTeam: teamRef(to, n),
 			Offered: playerRefs(w, x.Offered), Requested: playerRefs(w, x.Requested), SourceState: sourceState(x),
+			FollowState: followState(x.FollowState),
 		})
 	}
 }

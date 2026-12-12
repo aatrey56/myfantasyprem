@@ -15,7 +15,7 @@ import { QueryStatus } from '../QueryStatus';
 import { PlayerAvatar } from '../RosterRow';
 import { SectionHeader } from '../SectionHeader';
 import { useToast } from '../Toast';
-import { useFollowsFpl } from '@/api/hooks';
+import { useTradesFollowFpl } from '@/api/hooks';
 import { useSetTradeBlock, useTradeBlock } from '@/api/trade-block-hooks';
 import { describeError } from '@/lib/errors';
 import { formatAgo } from '@/lib/time';
@@ -42,8 +42,9 @@ export function TradeBlockCarousel({
   const { spacing } = useTheme();
   const router = useRouter();
   const block = useTradeBlock(leagueId);
-  // A league that follows FPL Draft trades there (ADR 0018): the cards only show who is on offer.
-  const following = useFollowsFpl(leagueId);
+  // A league that follows FPL Draft trades there (ADR 0018) unless its trades
+  // are made here (ADR 0019): then the cards only show who is on offer.
+  const following = useTradesFollowFpl(leagueId);
   const entries = carouselEntries(block.data?.data ?? [], myTeamId);
   if (!block.data) return null;
   return (
@@ -155,7 +156,7 @@ export function TradeBlockTable({ leagueId, myTeamId }: { leagueId: string; myTe
   const openCard = usePlayerCard();
   const block = useTradeBlock(leagueId);
   const set = useSetTradeBlock(leagueId);
-  const following = useFollowsFpl(leagueId);
+  const following = useTradesFollowFpl(leagueId);
   return (
     <QueryStatus query={block}>
       {({ data }) => {

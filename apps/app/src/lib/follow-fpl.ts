@@ -39,6 +39,71 @@ export function followConfirm(turnOn: boolean): {
       };
 }
 
+/** The commissioner's switch for the in-app trades trial (ADR 0019). */
+export const TRADES_IN_APP_LABEL = 'Allow trades in the app (trial)';
+/** The one-line explanation beside the switch and on the trade screens while it is on. */
+export const TRADES_IN_APP_NOTE =
+  "Trades made here change rosters in this app only. FPL Draft is still the source of truth: the next sync replaces rosters with FPL Draft's, so make the same trade in FPL Draft to keep it.";
+
+type FollowHome =
+  | {
+      league: Pick<Schemas['LeagueSummary'], 'source'>;
+      settings: Pick<Schemas['LeagueSettings'], 'followFpl'> &
+        Partial<Pick<Schemas['LeagueSettings'], 'tradesInApp'>>;
+    }
+  | null
+  | undefined;
+
+/**
+ * True when a league that follows FPL Draft makes and executes its trades
+ * here (the trial of ADR 0019, `settings.tradesInApp`). Every other move
+ * stays with FPL Draft.
+ */
+export function tradesInApp(home: FollowHome): boolean {
+  return followsFpl(home) && home?.settings.tradesInApp === true;
+}
+
+/** True when trades are made in FPL Draft: the league follows it without the trial. */
+export function tradesFollowFpl(home: FollowHome): boolean {
+  return followsFpl(home) && !tradesInApp(home);
+}
+
+/**
+ * What became of a trade executed here while the league follows FPL Draft
+ * (`Trade.followState`); null for any other trade or an unknown state.
+ */
+export function tradeFollowStatus(
+  state: Schemas['TradeFollowState'] | null | undefined,
+): { label: string; text: string; tone: 'accent' | 'win' | 'loss' } | null {
+  switch (state) {
+    case 'executed_in_app':
+      return {
+        label: 'Executed in app',
+        text: 'Made in this app only. Make the same trade in FPL Draft to keep it: the next sync replaces rosters with FPL Draft’s.',
+        tone: 'accent',
+      };
+    case 'confirmed_in_fpl':
+      return {
+        label: 'Confirmed in FPL Draft',
+        text: 'FPL Draft has the same trade.',
+        tone: 'win',
+      };
+    case 'undone_by_sync':
+      return {
+        label: 'Undone by FPL Draft sync',
+        text: 'The FPL Draft sync undid this trade: it wasn’t made in FPL Draft.',
+        tone: 'loss',
+      };
+    default:
+      return null;
+  }
+}
+
+/** The feed line of a trade an FPL Draft sync undid. */
+export function tradeUndoneText(offeringTeam: string, receivingTeam: string): string {
+  return `Trade between ${offeringTeam} and ${receivingTeam} was undone by the FPL Draft sync — it wasn't made in FPL Draft`;
+}
+
 /** True when the league follows FPL Draft: imported, with `settings.followFpl` on. */
 export function followsFpl(
   home:

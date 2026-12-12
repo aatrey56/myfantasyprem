@@ -415,6 +415,9 @@ func (s *Service) follow(ctx context.Context, l *league.League, a FollowArgs, no
 	}
 	if fp := fingerprint(snap, w, now, false); rec != nil && rec.Fingerprint != "" && rec.Fingerprint == fp {
 		res.Unchanged = true
+		// Nothing to apply; the notices an earlier sync did not send go
+		// now (docs/adr/0019).
+		s.notifySettled(ctx, l.ID)
 		// Recorded under the league's lock, only while it still follows FPL
 		// Draft (turned off meanwhile: it skips, as a re-sync would).
 		return res, s.Leagues.Tx(ctx, func(tx league.Tx) error {
@@ -721,7 +724,8 @@ func fingerprint(snap *Snapshot, w *league.World, now time.Time, picks bool) str
 }
 
 // announce tells the members of a following league about FPL's recent
-// moves (docs/adr/0018), with the notification types the same moves made
+// moves (docs/adr/0018), but a trade that confirmed one made here (its
+// twin, docs/adr/0019), with the notification types the same moves made
 // here use: a trade's (trade.updated, so the trade's notifications) and
 // each waiver result to its team's manager. Moves older than notifyWithin,
 // or from before the league started following FPL Draft (since: imported,
@@ -759,6 +763,9 @@ func (s *Service) announce(ctx context.Context, st *league.State, w *league.Worl
 		s.log().WarnContext(ctx, "re-sync: FPL's moves not announced", "league", id, "err", err)
 		return
 	}
+	// An FPL trade that confirmed one made here is that trade: its
+	// managers heard it when it was made here (docs/adr/0019).
+	twins := league.ConfirmedTwins(trades)
 	var changes []league.Change
 	for _, tr := range trades {
 		at := tr.CreatedAt
@@ -770,7 +777,7 @@ func (s *Service) announce(ctx context.Context, st *league.State, w *league.Worl
 		case tr.RespondedAt != nil:
 			at = *tr.RespondedAt
 		}
-		if fpl[tr.ID] && recent(at) {
+		if fpl[tr.ID] && !twins[tr.ID] && recent(at) {
 			changes = append(changes, league.Change{LeagueID: id, Kind: league.ChangeTrade, TradeID: tr.ID})
 		}
 	}

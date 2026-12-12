@@ -52,7 +52,7 @@ import { describeError, problemErrors, problemSlug } from '@/lib/errors';
 import { ordinal, recordText } from '@/lib/leagues';
 import { checkSwap, fromLineup, tapPlayer, toLineupInput } from '@/lib/lineup';
 import { autoSubLine, gameweekPlayed, leagueGameweek } from '@/lib/matchup';
-import { FOLLOW_FPL_NOTE, followsFpl } from '@/lib/follow-fpl';
+import { FOLLOW_FPL_NOTE, followsFpl, tradesFollowFpl } from '@/lib/follow-fpl';
 import { flattenUnique } from '@/lib/pages';
 import { EXPECTED_BASIS, expectedText, teamExpected } from '@/lib/projections';
 import { haptics } from '@/lib/haptics';
@@ -95,8 +95,11 @@ export function TeamView({ leagueId, teamId, isMine, back }: Props) {
       title={title}
       team={team}
       standings={home.data?.data.standings}
-      // A league that follows FPL Draft makes trades there (ADR 0018).
-      canTrade={!isMine && Boolean(home.data?.data.viewer.team) && !followsFpl(home.data?.data)}
+      // A league that follows FPL Draft makes trades there (ADR 0018), unless
+      // it tries trades in the app (ADR 0019).
+      canTrade={
+        !isMine && Boolean(home.data?.data.viewer.team) && !tradesFollowFpl(home.data?.data)
+      }
       currentGw={
         inSeason && home.data
           ? leagueGameweek(home.data.data, gwStatus.data?.data.current.number)
