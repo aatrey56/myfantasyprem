@@ -153,8 +153,10 @@ services:
       FPL_SHADOW_UNTIL: ${FPL_SHADOW_UNTIL:-}
       # League ids (lg_...) whose re-sync answers 409 resync-disabled.
       FPL_RESYNC_DISABLED_LEAGUES: ${FPL_RESYNC_DISABLED_LEAGUES:-}
-      # Raw FPL payloads are kept forever; a number turns pruning on.
-      SNAPSHOTS_KEEP: ${SNAPSHOTS_KEEP:-}
+      # Raw FPL payloads are kept forever; a smaller number turns pruning
+      # on. The default (a billion) is "keep all" for this image and for an
+      # image from before keep-all (its default was 50) after a rollback.
+      SNAPSHOTS_KEEP: ${SNAPSHOTS_KEEP:-1000000000}
       # Only Caddy (fixed address above) may set the client address.
       TRUSTED_PROXIES: ${CADDY_IP:-172.30.0.10}
       # Official crests, shirts and photos (docs/RUNBOOK.md): true for the

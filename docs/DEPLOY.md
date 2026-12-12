@@ -276,7 +276,9 @@ deploy/deploy.sh web-rollback                                           # web ba
 ```
 
 Migrations are not rolled back (`deploy.sh rollback` keeps the schema);
-restore a backup for a bad migration. Caddy config changes: the Caddyfile
+restore a backup for a bad migration. Rolling back past the release
+that keeps FPL data forever (migration 00030): see
+[Rolling back past keep-all](#16-rollback). Caddy config changes: the Caddyfile
 is a bind-mounted file, so editing it does **not** recreate the container.
 `deploy.sh up` and `deploy.sh deploy` restart caddy when the Caddyfile's hash
 differs from the last run; by hand:
@@ -687,6 +689,15 @@ Run one API only: the poller must run in exactly one process.
   previous release (add columns and tables; drop them a release later). If
   a migration itself is the problem, restore the pre-deploy backup
   (`restore <name>-predeploy.dump --replace`).
+- Rolling back past keep-all (migration 00030, collected FPL data kept
+  forever): an older image prunes raw snapshots by default (50 per kind and
+  gameweek, ignoring `ref`). Before `deploy.sh rollback`, set
+  `SNAPSHOTS_KEEP=1000000000` in `deploy/.env` (compose passes that when
+  it is unset, but set it explicitly: this step must not depend on which
+  compose file is checked out). Never 0: an older image refuses it and
+  does not start. The schema stays; the older writer still stores (no
+  unique index), at worst a duplicate row per flip, which the newer writer
+  handles when you move forward again.
 - Web: Workers & Pages > project > Deployments > an earlier one >
   **Rollback to this deployment**.
 

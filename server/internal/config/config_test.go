@@ -242,6 +242,16 @@ func TestLoadJobsAndRealtime(t *testing.T) {
 		len(cfg.AppleClientIDs) != 2 || cfg.AppleClientIDs[1] != "com.example.web" || len(cfg.GoogleClientIDs) != 1 {
 		t.Fatalf("overrides: %+v %v", cfg, err)
 	}
+	// Compose's default, which the image before keep-all reads as "keep
+	// a billion": no pruning here either.
+	for _, v := range []string{"1000000000", "2000000000", "0"} {
+		if cfg, err := Load(env(map[string]string{"SNAPSHOTS_KEEP": v})); err != nil || cfg.SnapshotsKeep != 0 {
+			t.Fatalf("SNAPSHOTS_KEEP=%s: keep %d, %v; want 0 (keep all)", v, cfg.SnapshotsKeep, err)
+		}
+	}
+	if cfg, err := Load(env(map[string]string{"SNAPSHOTS_KEEP": "999999999"})); err != nil || cfg.SnapshotsKeep != 999999999 {
+		t.Fatalf("SNAPSHOTS_KEEP=999999999: keep %d, %v", cfg.SnapshotsKeep, err)
+	}
 }
 
 // CLAIM_LINK_SIGNIN is on by default except in production, where it may
