@@ -87,7 +87,7 @@ for (const vp of [
         await expect(row.getByTestId('owner-badges-more')).toHaveCount(0);
       }
       // The row's label names every owner.
-      const label = (await row.getAttribute('aria-label'))!;
+      const label = (await row.getByTestId('fx-player-main').getAttribute('aria-label'))!;
       for (const team of ['Second Squad', 'Riverside Rovers', 'Cole Miners FC']) {
         expect(label).toContain(team);
       }

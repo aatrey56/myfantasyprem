@@ -155,7 +155,7 @@ for (const vp of [
         .first();
       expect(bg).not.toBe(await plain.evaluate((el) => getComputedStyle(el).backgroundColor));
 
-      const label = (await first.getAttribute('aria-label'))!;
+      const label = (await first.getByTestId('fx-player-main').getAttribute('aria-label'))!;
       expect(label).toMatch(/^Player card for .+, -?\d+ points, /);
       expect(label).toContain('(your team)');
       const name = label.replace(/^Player card for /, '').split(', ')[0]!;

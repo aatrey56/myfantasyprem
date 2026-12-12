@@ -1,6 +1,8 @@
 import type { Schemas } from '@myfantasyprem/api-client';
+import { useQueryClient } from '@tanstack/react-query';
+import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Platform, Pressable, View, type ViewStyle } from 'react-native';
 
 import { AppText } from '../AppText';
 import { ClubCrest, PositionBadge } from '../Badges';
@@ -9,6 +11,8 @@ import { Pill } from '../Chip';
 import { EmptyState } from '../EmptyState';
 import { OwnerChip } from '../OwnerChip';
 import { CalendarX, Clock } from '../icons';
+import { FixtureBreakdownSheet } from './FixtureBreakdownSheet';
+import { RowActionsSheet } from './RowActionsSheet';
 import { PlayerSheet } from '../players/PlayerCard';
 import { playerCardLabel } from '../players/PlayerCardContext';
 import { pressFeedback, type PressState } from '../pressable';
@@ -18,7 +22,7 @@ import { SectionHeader } from '../SectionHeader';
 import { Skeleton, SkeletonRows } from '../Skeleton';
 import { useMyLeagues } from '@/api/account-hooks';
 import { useFreshness, useNow } from '@/api/freshness';
-import { useFixture } from '@/api/hooks';
+import { matchupsQuery, useFixture } from '@/api/hooks';
 import { useLayout } from '@/hooks/useLayout';
 import {
   cardLeagueFor,
@@ -29,6 +33,16 @@ import {
   ownerChips,
   type MatchEvent,
 } from '@/lib/fixture-detail';
+import {
+  matchupHref,
+  playersFocusHref,
+  rowActions,
+  rowOwnership,
+  tradeHref,
+  type RowActionKey,
+  type RowOwnership,
+} from '@/lib/fixture-row-actions';
+import { haptics } from '@/lib/haptics';
 import {
   fixtureA11yLabel,
   fixturePhase,
@@ -41,13 +55,26 @@ import { tint, useTheme } from '@/theme';
 
 type Player = Schemas['FixturePlayer'];
 
+/** What a row can do: open the card (tap), its menu (long press), its points (tap on them). */
+interface RowHandlers {
+  open: (p: Player) => (() => void) | undefined;
+  longPress: (p: Player) => (() => void) | undefined;
+  points: (p: Player) => void;
+}
+
+/** A long press (iOS haptic touch, a held touch or click on the web): Sleeper's 450ms. */
+const LONG_PRESS_MS = 450;
+
 /**
  * A fixture's box score (SCORES → a fixture): the scoreboard, then each
  * club's players with what they did and their FPL points. Players on a
  * team in one of my leagues carry an owner chip; my own are
  * emphasised. A player opens his card in the league that has him (mine
- * first), else in my first league. Polls while the gameweek is live and
- * the screen has focus (useFixture).
+ * first), else in my first league. A long press acts in that league:
+ * someone else's player offers his matchup and a trade, mine my matchup,
+ * a free agent opens him on the Players tab. His points open their
+ * breakdown. Polls while the gameweek is live and the screen has focus
+ * (useFixture).
  */
 export function FixtureScreen({ fixtureId }: { fixtureId: string }) {
   const { spacing } = useTheme();
@@ -55,7 +82,11 @@ export function FixtureScreen({ fixtureId }: { fixtureId: string }) {
   const fixture = useFixture(fixtureId);
   const freshness = useFreshness(fixture);
   const leagues = useMyLeagues();
+  const router = useRouter();
+  const queryClient = useQueryClient();
   const [card, setCard] = useState<{ playerId: string; leagueId: string } | null>(null);
+  const [menu, setMenu] = useState<{ player: Player; own: RowOwnership } | null>(null);
+  const [points, setPoints] = useState<Player | null>(null);
   const firstLeague =
     leagues.data?.data.find(
       (r) => r.league.status === 'in_season' || r.league.status === 'complete',
@@ -65,6 +96,35 @@ export function FixtureScreen({ fixtureId }: { fixtureId: string }) {
     const leagueId = cardLeagueFor(p.owners, firstLeague);
     return leagueId ? () => setCard({ playerId: p.player.id, leagueId }) : undefined;
   };
+  const longPress = (p: Player) => {
+    const own = rowOwnership(p.owners, firstLeague);
+    if (!own) return undefined;
+    return () => {
+      haptics.light();
+      if (own.kind === 'free') router.push(playersFocusHref(own.leagueId, p.player.id));
+      else setMenu({ player: p, own });
+    };
+  };
+  const pick = (key: RowActionKey) => {
+    if (!menu || !f || menu.own.kind === 'free') return;
+    const { player, own } = menu;
+    setMenu(null);
+    if (key === 'trade') {
+      router.push(tradeHref(own.leagueId, own.teamId, player.player.id));
+      return;
+    }
+    // The matchup of the fixture's gameweek: its list is likely cached from
+    // the league's tabs; without it, the Match tab.
+    const gw = f.gameweek;
+    void queryClient
+      .fetchQuery(matchupsQuery(own.leagueId, gw))
+      .then(
+        (r) => r.data,
+        () => undefined,
+      )
+      .then((matchups) => router.push(matchupHref(own.leagueId, gw, matchups, own.teamId)));
+  };
+  const handlers: RowHandlers = { open, longPress, points: setPoints };
 
   return (
     <Screen
@@ -88,10 +148,21 @@ export function FixtureScreen({ fixtureId }: { fixtureId: string }) {
         {({ data }) => (
           <View style={{ gap: spacing.lg }} testID="fixture-detail">
             <FixtureHero fixture={data.fixture} mine={mineCount(data)} />
-            <BoxScore detail={data} open={open} wide={isWide} />
+            <BoxScore detail={data} handlers={handlers} wide={isWide} />
+            <FixtureBreakdownSheet
+              player={points}
+              fixture={data.fixture}
+              onClose={() => setPoints(null)}
+            />
           </View>
         )}
       </QueryStatus>
+      <RowActionsSheet
+        title={menu ? menu.player.player.displayName : null}
+        actions={menu ? rowActions(menu.own, menu.player.player.displayName) : []}
+        onClose={() => setMenu(null)}
+        onPick={pick}
+      />
       <PlayerSheet
         leagueId={card?.leagueId ?? ''}
         playerId={card?.playerId ?? null}
@@ -188,11 +259,11 @@ function FixtureHero({ fixture: f, mine }: { fixture: Schemas['GameweekFixture']
 /** Both clubs' players: side by side wide, one after the other on phones. */
 function BoxScore({
   detail,
-  open,
+  handlers,
   wide,
 }: {
   detail: Schemas['FixtureDetail'];
-  open: (p: Player) => (() => void) | undefined;
+  handlers: RowHandlers;
   wide: boolean;
 }) {
   const { spacing } = useTheme();
@@ -244,7 +315,9 @@ function BoxScore({
                     key={p.player.id}
                     player={p}
                     first={j === 0}
-                    onPress={open(p)}
+                    onPress={handlers.open(p)}
+                    onLongPress={handlers.longPress(p)}
+                    onPoints={() => handlers.points(p)}
                   />
                 ))}
               </Card>
@@ -256,18 +329,30 @@ function BoxScore({
   );
 }
 
+/** On the web a held touch must not select the row's text or open Safari's callout. */
+const noTouchSelect: ViewStyle | null =
+  Platform.OS === 'web'
+    ? ({ userSelect: 'none', WebkitTouchCallout: 'none' } as unknown as ViewStyle)
+    : null;
+
 /**
  * One player: position, name, what he did, minutes, the owners' chips
- * and his FPL points. On one of my teams: an accent edge and tint.
+ * and his FPL points. On one of my teams: an accent edge and tint. The
+ * row opens his card; a long press (or right click, or the VoiceOver
+ * action) its menu; the points are their own button, for the breakdown.
  */
 function FixturePlayerRow({
   player: p,
   first,
   onPress,
+  onLongPress,
+  onPoints,
 }: {
   player: Player;
   first: boolean;
   onPress?: () => void;
+  onLongPress?: () => void;
+  onPoints: () => void;
 }) {
   const { colors, spacing } = useTheme();
   const { isWide } = useLayout();
@@ -287,86 +372,143 @@ function FixturePlayerRow({
   ]
     .filter(Boolean)
     .join(', ');
+  const free = p.owners.length === 0;
+  // A right click (web only; RN types lack it): RN Web leaves a touch's
+  // context menu to onLongPress (it prevents its default), so only a mouse's reaches here.
+  const contextMenu = (
+    onLongPress && Platform.OS === 'web'
+      ? {
+          onContextMenu: (e: { defaultPrevented: boolean; preventDefault: () => void }) => {
+            if (e.defaultPrevented) return;
+            e.preventDefault();
+            onLongPress();
+          },
+        }
+      : {}
+  ) as object;
   return (
-    <Pressable
+    <View
       testID={`fx-player-${p.player.id}`}
-      accessibilityRole={onPress ? 'button' : undefined}
-      accessibilityLabel={label}
-      disabled={!onPress}
-      onPress={onPress}
-      style={(state: PressState) => [
-        {
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: spacing.sm,
-          paddingVertical: spacing.sm,
-          paddingRight: spacing.lg,
-          paddingLeft: spacing.lg - 3,
-          borderLeftWidth: 3,
-          borderLeftColor: mine ? colors.accent : 'transparent',
-          borderTopWidth: first ? 0 : 1,
-          borderTopColor: colors.border,
-          backgroundColor: mine ? tint(colors.accent, colors.surface, 0.08) : undefined,
-        },
-        ...(onPress ? pressFeedback(colors, state) : []),
-      ]}
+      style={{
+        flexDirection: 'row',
+        alignItems: 'stretch',
+        borderLeftWidth: 3,
+        borderLeftColor: mine ? colors.accent : 'transparent',
+        borderTopWidth: first ? 0 : 1,
+        borderTopColor: colors.border,
+        backgroundColor: mine ? tint(colors.accent, colors.surface, 0.08) : undefined,
+      }}
     >
-      <PositionBadge position={p.player.position} size="sm" />
-      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-        <AppText weight={mine ? 'bold' : 'medium'} numberOfLines={1}>
-          {p.player.displayName}
-        </AppText>
-        <View
-          style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.xs }}
-        >
-          <AppText variant="caption" muted numeric>
-            {minutesText(p.minutes)}
-          </AppText>
-          {events.map((e) => (
-            <EventTag key={e.key} event={e} />
-          ))}
-        </View>
-      </View>
-      {badges.length > 0 ? (
-        <View
-          testID="owner-badges"
-          style={{
+      <Pressable
+        testID="fx-player-main"
+        accessibilityRole={onPress || onLongPress ? 'button' : undefined}
+        accessibilityLabel={label}
+        accessibilityActions={
+          onLongPress
+            ? [{ name: 'longpress', label: free ? 'Show in Players' : 'More actions' }]
+            : undefined
+        }
+        onAccessibilityAction={(e) => {
+          if (e.nativeEvent.actionName === 'longpress') onLongPress?.();
+        }}
+        disabled={!onPress && !onLongPress}
+        onPress={onPress}
+        onLongPress={onLongPress}
+        delayLongPress={LONG_PRESS_MS}
+        {...contextMenu}
+        style={(state: PressState) => [
+          {
+            flex: 1,
+            minWidth: 0,
             flexDirection: 'row',
-            flexShrink: 1,
             alignItems: 'center',
-            justifyContent: 'flex-end',
-            gap: 4,
-            maxWidth: '45%',
-          }}
-        >
-          {shown.map((b) => (
-            <OwnerChip key={b.key} team={b.team} mine={b.mine} a11y={b.a11y} />
-          ))}
-          {more > 0 ? (
-            <AppText
-              variant="caption"
-              weight="bold"
-              muted
-              testID="owner-badges-more"
-              aria-hidden
-              importantForAccessibility="no-hide-descendants"
-              style={{ flexShrink: 0 }}
-            >
-              {`+${more}`}
-            </AppText>
-          ) : null}
-        </View>
-      ) : null}
-      <AppText
-        numeric
-        weight="bold"
-        testID="fx-player-points"
-        style={{ minWidth: 28, textAlign: 'right' }}
-        color={mine ? colors.accent : colors.text}
+            gap: spacing.sm,
+            paddingVertical: spacing.sm,
+            paddingLeft: spacing.lg - 3,
+            paddingRight: spacing.xs,
+          },
+          noTouchSelect,
+          ...(onPress || onLongPress ? pressFeedback(colors, state) : []),
+        ]}
       >
-        {String(p.points)}
-      </AppText>
-    </Pressable>
+        <PositionBadge position={p.player.position} size="sm" />
+        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+          <AppText weight={mine ? 'bold' : 'medium'} numberOfLines={1}>
+            {p.player.displayName}
+          </AppText>
+          <View
+            style={{
+              flexDirection: 'row',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              gap: spacing.xs,
+            }}
+          >
+            <AppText variant="caption" muted numeric>
+              {minutesText(p.minutes)}
+            </AppText>
+            {events.map((e) => (
+              <EventTag key={e.key} event={e} />
+            ))}
+          </View>
+        </View>
+        {badges.length > 0 ? (
+          <View
+            testID="owner-badges"
+            style={{
+              flexDirection: 'row',
+              flexShrink: 1,
+              alignItems: 'center',
+              justifyContent: 'flex-end',
+              gap: 4,
+              maxWidth: '45%',
+            }}
+          >
+            {shown.map((b) => (
+              <OwnerChip key={b.key} team={b.team} mine={b.mine} a11y={b.a11y} />
+            ))}
+            {more > 0 ? (
+              <AppText
+                variant="caption"
+                weight="bold"
+                muted
+                testID="owner-badges-more"
+                aria-hidden
+                importantForAccessibility="no-hide-descendants"
+                style={{ flexShrink: 0 }}
+              >
+                {`+${more}`}
+              </AppText>
+            ) : null}
+          </View>
+        ) : null}
+      </Pressable>
+      <Pressable
+        testID="fx-player-points-button"
+        accessibilityRole="button"
+        accessibilityLabel={`${p.points} points`}
+        accessibilityHint="Show points breakdown"
+        onPress={onPoints}
+        style={(state: PressState) => [
+          {
+            justifyContent: 'center',
+            paddingLeft: spacing.xs,
+            paddingRight: spacing.lg,
+          },
+          ...pressFeedback(colors, state),
+        ]}
+      >
+        <AppText
+          numeric
+          weight="bold"
+          testID="fx-player-points"
+          style={{ minWidth: 28, textAlign: 'right' }}
+          color={mine ? colors.accent : colors.text}
+        >
+          {String(p.points)}
+        </AppText>
+      </Pressable>
+    </View>
   );
 }
 
