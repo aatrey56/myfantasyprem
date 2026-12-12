@@ -216,7 +216,16 @@ func (s *Service) notifySettled(ctx context.Context, leagueID string) {
 		if err != nil || st == nil {
 			return err
 		}
-		st.TradeFollow = sent
+		// Add the delivery marks to the marks already loaded; never drop a
+		// trade's stored verdict or twin.
+		if st.TradeFollow == nil {
+			st.TradeFollow = map[string]league.FollowMark{}
+		}
+		for id, mk := range sent {
+			cur := st.TradeFollow[id]
+			cur.Notified = mk.Notified
+			st.TradeFollow[id] = cur
+		}
 		return tx.SaveState(ctx, st)
 	})
 	if err != nil {
