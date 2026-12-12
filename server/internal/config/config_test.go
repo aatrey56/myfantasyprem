@@ -56,7 +56,8 @@ func TestLoadRejectsBadValues(t *testing.T) {
 		{"POLLER_SOURCE": "scraper"},
 		{"JOBS_ENABLED": "sometimes"},
 		{"JOBS_TICK": "100ms"},
-		{"SNAPSHOTS_KEEP": "0"},
+		{"SNAPSHOTS_KEEP": "-1"},
+		{"SNAPSHOTS_KEEP": "all"},
 		{"DATABASE_MAX_CONNS": "0"},
 		{"DATABASE_MAX_CONNS": "ten"},
 		{"APP_URL": "app.example"},
@@ -231,7 +232,7 @@ func TestLoadDatabaseMaxConns(t *testing.T) {
 
 func TestLoadJobsAndRealtime(t *testing.T) {
 	cfg, err := Load(env(nil))
-	if err != nil || !cfg.JobsEnabled || cfg.JobsTick != 15*time.Second || cfg.SnapshotsKeep != 50 || cfg.RealtimeURL != "" {
+	if err != nil || !cfg.JobsEnabled || cfg.JobsTick != 15*time.Second || cfg.SnapshotsKeep != 0 || cfg.RealtimeURL != "" {
 		t.Fatalf("defaults: %+v %v", cfg, err)
 	}
 	cfg, err = Load(env(map[string]string{"JOBS_ENABLED": "false", "JOBS_TICK": "5s", "SNAPSHOTS_KEEP": "10",
