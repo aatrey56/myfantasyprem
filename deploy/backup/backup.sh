@@ -42,7 +42,7 @@ if [ "$tables" = 0 ]; then
 fi
 
 log "dumping $PGDATABASE on $PGHOST to $file"
-pg_dump --format=custom --compress=9 --no-owner --no-acl --file "$file.partial" || fail "pg_dump"
+pg_dump --format=custom --compress=zstd:level=9,long --no-owner --no-acl --file "$file.partial" || fail "pg_dump"
 pg_restore --list "$file.partial" >/dev/null || fail "dump does not read back"
 mv "$file.partial" "$file"
 (cd "$LOCAL_DIR" && sha256sum "$name" >"$name.sha256")
