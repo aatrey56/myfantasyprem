@@ -351,8 +351,8 @@ func inSeason(st *league.State, actor string) (league.Team, error) {
 	if st.League.Status != league.StatusInSeason {
 		return t, league.ErrSeasonNotStarted
 	}
-	// A league that follows FPL Draft takes its other moves from there
-	// (docs/adr/0018) but makes its trades here (0019).
+	// A league that follows FPL Draft makes its trades here too
+	// (docs/adr/0019).
 	return t, nil
 }
 
@@ -803,14 +803,20 @@ func (s *Service) CloseDue(ctx context.Context, leagueID string) (int, error) {
 	if err != nil || st == nil {
 		return 0, err
 	}
-	var w *league.World
-	if st.League.FollowsFPL() && len(st.Trades) > 0 {
-		if w, err = league.SeasonWorld(ctx, s.stats); err != nil {
+	now := s.now()
+	if !s.due(st, nil, now) {
+		return 0, nil
+	}
+	// Something may be due: a following league's trades may wait for a
+	// locked gameweek, which takes the season to know.
+	if st.League.FollowsFPL() {
+		w, err := league.SeasonWorld(ctx, s.stats)
+		if err != nil {
 			return 0, err
 		}
-	}
-	if !s.due(st, w, s.now()) {
-		return 0, nil
+		if !s.due(st, w, now) {
+			return 0, nil
+		}
 	}
 	n := 0
 	_, _, err = s.change(ctx, "", leagueID, func(tx league.Tx, st *league.State, w *league.World, now time.Time, ch *[]league.Change, known []league.Trade) (string, error) {

@@ -1,10 +1,11 @@
 // Package mirror imports an FPL Draft league that is already in its
 // season, re-syncs it from FPL when its commissioner asks (resetting it
 // to FPL's state), and checks it against FPL with our own engines
-// (docs/adr/0012). An imported league follows FPL Draft by default: its
-// moves are made there and automatic re-syncs, planned from the FPL
-// calendar, mirror them here (docs/adr/0018). Its commissioner can turn
-// that off to play the league here.
+// (docs/adr/0012). An imported league follows FPL Draft by default:
+// automatic re-syncs, planned from the FPL calendar, make it match FPL
+// Draft (docs/adr/0018), and each settles the moves made here, which FPL
+// Draft confirms or undoes (docs/adr/0019). Its commissioner can turn that
+// off to play the league here only.
 //
 // The work is split so the parts that decide are pure: Build turns what
 // upstream says (a Snapshot) into a Plan, Reset clears what was played

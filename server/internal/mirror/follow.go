@@ -17,10 +17,10 @@ import (
 	"github.com/aatrey56/myfantasyprem/server/internal/stats"
 )
 
-// A league that follows FPL Draft (league.League.FollowsFPL) is a live
-// mirror of a league still played on FPL Draft (docs/adr/0018): its moves
-// are refused here and automatic re-syncs, scheduled from the FPL
-// calendar, keep it up to date.
+// A league that follows FPL Draft (league.League.FollowsFPL) is played
+// here and kept in step with FPL Draft (docs/adr/0018, 0019): automatic
+// re-syncs, scheduled from the FPL calendar, make it match FPL Draft and
+// settle the moves made here.
 
 // FollowArgs is an automatic re-sync of a league that follows FPL Draft,
 // at a slot of the FPL calendar or a retry. The slot's time is part of the
