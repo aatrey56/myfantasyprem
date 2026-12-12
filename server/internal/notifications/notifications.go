@@ -67,6 +67,10 @@ const (
 	LineupInvalid Type = "lineup_invalid"
 	DraftStarting Type = "draft_starting"
 	DraftYourPick Type = "draft_your_pick"
+	// FollowSyncUndone: in a league that follows FPL Draft, a sync undid
+	// the manager's waiver and free-agent moves made here, or replaced their
+	// lineup with FPL Draft's (docs/adr/0019).
+	FollowSyncUndone Type = "follow_sync_undone"
 
 	// SeatClaimed goes to the commissioner when a manager takes a seat: a
 	// claim link or an invite.
@@ -97,6 +101,7 @@ var Catalog = []Info{
 	{FreeAgencyClosing, Personal, "Free agency closes in 1 hour"},
 	{WaiverResult, Personal, "My waiver results"},
 	{LineupInvalid, Personal, "Lineup locks in 1 hour with an invalid XI"},
+	{FollowSyncUndone, Personal, "My moves undone by the FPL Draft sync"},
 	{DraftStarting, Personal, "Draft starting"},
 	{DraftYourPick, Personal, "My pick is up"},
 	{PlayerGoal, Personal, "My players: goal"},

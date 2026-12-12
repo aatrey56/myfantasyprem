@@ -51,7 +51,9 @@ type State struct {
 	// DropLocalMoves makes SaveState delete, before anything else, the
 	// closed claims, closed trades and feed entries that no ref names:
 	// the moves made here rather than imported. A re-sync of an imported
-	// league sets it (docs/adr/0012).
+	// league sets it (docs/adr/0012). Kept: the trades made here while the
+	// league follows FPL Draft with their entries, and the entries of moves
+	// a sync undid (Txn.FollowState TradeUndoneBySync, docs/adr/0019).
 	DropLocalMoves bool
 
 	// TradeFollow marks trades by id, closed ones included (State holds
@@ -202,6 +204,10 @@ const (
 	// TradeFailResynced: the imported league was re-synced from FPL while
 	// the trade was open (docs/adr/0012).
 	TradeFailResynced = "league_resynced"
+	// TradeFailDeadline: the trade was accepted while a gameweek was
+	// locked and, once it was over, the league's trade deadline had passed
+	// (docs/adr/0019).
+	TradeFailDeadline = "trade_deadline_passed"
 )
 
 // Trade follow states (Trade.FollowState, docs/adr/0019): a trade executed
@@ -386,9 +392,10 @@ type Txn struct {
 	ReceivingTeamID string   `json:"receivingTeamId,omitempty"`
 	Offered         []string `json:"offered,omitempty"`
 	Requested       []string `json:"requested,omitempty"`
-	// FollowState: a trade entry of a trade made here while the league
-	// follows FPL Draft (TradeExecutedInApp on its processed entry,
-	// TradeUndoneBySync on the entry of the sync that undid it).
+	// FollowState: an entry of a move made here while the league follows
+	// FPL Draft (TradeExecutedInApp on a trade's processed entry or on a
+	// waiver or free-agent move, TradeUndoneBySync on the entry of the sync
+	// that undid it; docs/adr/0019).
 	FollowState string `json:"followState,omitempty"`
 }
 

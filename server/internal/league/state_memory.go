@@ -172,6 +172,10 @@ func (t memTx) Trades(_ context.Context, leagueID string) ([]Trade, error) {
 	return t.m.tradesLocked(leagueID), nil
 }
 
+func (t memTx) Transactions(_ context.Context, leagueID string) ([]Txn, error) {
+	return t.m.txnsLocked(leagueID), nil
+}
+
 func (t memTx) SaveState(_ context.Context, s *State) error {
 	if s.orig == nil {
 		return errors.New("league: SaveState without LoadState")
@@ -211,7 +215,9 @@ func (t memTx) SaveState(_ context.Context, s *State) error {
 			}
 		}
 		x.trades = slices.DeleteFunc(x.trades, func(tr Trade) bool { return !TradeOpen(tr.Status) && !named[tr.ID] })
-		x.txns = slices.DeleteFunc(x.txns, func(tx Txn) bool { return !named[tx.ID] && (tx.TradeID == "" || !named[tx.TradeID]) })
+		x.txns = slices.DeleteFunc(x.txns, func(tx Txn) bool {
+			return !named[tx.ID] && (tx.TradeID == "" || !named[tx.TradeID]) && tx.FollowState != TradeUndoneBySync
+		})
 	}
 	x.draft, x.priority, x.locks, x.runs, x.refs = c.Draft, c.Priority, c.Locks, maps.Clone(c.Runs), maps.Clone(c.Refs)
 	x.block = c.Block

@@ -418,6 +418,7 @@ func (s *Service) follow(ctx context.Context, l *league.League, a FollowArgs, no
 		// Nothing to apply; the notices an earlier sync did not send go
 		// now (docs/adr/0019).
 		s.notifySettled(ctx, l.ID)
+		s.notifyUndoneMoves(ctx, l.ID, nil, s.now())
 		// Recorded under the league's lock, only while it still follows FPL
 		// Draft (turned off meanwhile: it skips, as a re-sync would).
 		return res, s.Leagues.Tx(ctx, func(tx league.Tx) error {

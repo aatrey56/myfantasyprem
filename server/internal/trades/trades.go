@@ -300,6 +300,38 @@ func (s *Service) change(ctx context.Context, actor, leagueID string,
 	return &View{League: l, World: w, UserID: actor, TeamID: t.ID, Trades: []league.Trade{out}}, out, nil
 }
 
+// errDeadline answers a trade proposed or accepted after the league's
+// trade deadline (the season's last trading gameweek).
+var errDeadline = league.Errorf(league.KindConflict, "trade-deadline", "Trade deadline passed",
+	"Trade deadline passed: this trade can't be processed.")
+
+// pastDeadline reports whether a trade processed for gameweek gw would be
+// after the league's trade deadline (or the season).
+func pastDeadline(l *league.League, gw int) bool {
+	dl := l.Settings.TradeDeadlineGW
+	return gw > 38 || (dl != nil && gw > *dl)
+}
+
+// gameweekLocked reports whether the season's current gameweek is locked:
+// its deadline passed and it is not over yet (FPL's finished or data
+// checked). In a league that follows FPL Draft a trade accepted then waits
+// (TradeAccepted) and goes into the league's review once it is over, and a
+// review window that closes then waits too (docs/adr/0019).
+func gameweekLocked(w *league.World, now time.Time) bool {
+	cur := w.CurrentGW(now)
+	if cur < 1 || cur > 38 {
+		return false
+	}
+	g := w.Gameweeks[cur]
+	return !g.Finished && !g.DataChecked
+}
+
+// waitsForLock reports whether the league's trades wait for a locked
+// gameweek to end now.
+func waitsForLock(l *league.League, w *league.World, now time.Time) bool {
+	return l.FollowsFPL() && w != nil && gameweekLocked(w, now)
+}
+
 // effectiveGW is the first gameweek a trade processed now counts for:
 // the upcoming gameweek before its trade deadline (deadline − 48 h), the
 // one after from then on.
@@ -354,8 +386,8 @@ func (s *Service) Propose(ctx context.Context, actor, leagueID, receivingID stri
 				league.FieldError{Code: "same_team", Message: "Pick another team.", Field: "/receivingTeamId"})
 		}
 		gw := effectiveGW(w, now)
-		if dl := st.League.Settings.TradeDeadlineGW; gw > 38 || (dl != nil && gw > *dl) {
-			return "", league.Errorf(league.KindConflict, "trade-deadline", "Trade deadline passed", "This league's trade deadline has passed.")
+		if pastDeadline(st.League, gw) {
+			return "", errDeadline
 		}
 		var errs []league.FieldError
 		if len([]rune(message)) > MaxMessage {
@@ -456,8 +488,8 @@ func (s *Service) Accept(ctx context.Context, actor, leagueID, tradeID string) (
 			return "", errExpired
 		}
 		gw := effectiveGW(w, now)
-		if dl := st.League.Settings.TradeDeadlineGW; gw > 38 || (dl != nil && gw > *dl) {
-			return "", league.Errorf(league.KindConflict, "trade-deadline", "Trade deadline passed", "This league's trade deadline has passed.")
+		if pastDeadline(st.League, gw) {
+			return "", errDeadline
 		}
 		if reason := s.invalid(st, w, *t, gw); reason != "" {
 			return "", league.Errorf(league.KindConflict, "player-no-longer-available", "Player no longer available",
@@ -474,23 +506,38 @@ func (s *Service) Accept(ctx context.Context, actor, leagueID, tradeID string) (
 		}
 		at := now
 		t.RespondedAt = &at
-		mode := st.League.Settings.TradeReview
 		cancelOthers(st, *t, ch)
-		if mode == league.ReviewNone || mode == "" {
-			s.execute(st, w, t, now, ch)
+		if waitsForLock(st.League, w, now) {
+			// Accepted while the gameweek is locked: it waits for the
+			// gameweek to end, then goes into review (CloseDue).
+			t.Status = league.TradeAccepted
+			*ch = append(*ch, league.Change{LeagueID: st.League.ID, Kind: league.ChangeTrade, TradeID: t.ID})
 			return t.ID, nil
 		}
-		ends := now.Add(time.Duration(min(max(st.League.Settings.ReviewHours, 1), league.MaxReviewHours)) * time.Hour)
-		t.Status, t.ReviewMode, t.ReviewEndsAt = league.TradeInReview, mode, &ends
-		if mode == league.ReviewLeagueVote {
-			// Frozen with the mode and the window: a later change of the
-			// threshold does not change a vote already under way.
-			th := st.League.Settings.VetoThreshold
-			t.VetoThreshold = &th
-		}
-		*ch = append(*ch, league.Change{LeagueID: st.League.ID, Kind: league.ChangeTrade, TradeID: t.ID})
-		return t.ID, tx.Schedule(ctx, ReviewArgs{LeagueID: st.League.ID, TradeID: t.ID, EndsAt: ends}, ends)
+		return t.ID, s.startReview(ctx, tx, st, w, t, now, ch)
 	})
+}
+
+// startReview puts an accepted trade into the league's review: processed
+// at once with no review, else in review for the league's review hours
+// (a league vote frozen at the league's veto threshold), its window
+// closed by a scheduled job (and the tick).
+func (s *Service) startReview(ctx context.Context, tx league.Tx, st *league.State, w *league.World, t *league.Trade, now time.Time, ch *[]league.Change) error {
+	mode := st.League.Settings.TradeReview
+	if mode == league.ReviewNone || mode == "" {
+		s.execute(st, w, t, now, ch)
+		return nil
+	}
+	ends := now.Add(time.Duration(min(max(st.League.Settings.ReviewHours, 1), league.MaxReviewHours)) * time.Hour)
+	t.Status, t.ReviewMode, t.ReviewEndsAt = league.TradeInReview, mode, &ends
+	if mode == league.ReviewLeagueVote {
+		// Frozen with the mode and the window: a later change of the
+		// threshold does not change a vote already under way.
+		th := st.League.Settings.VetoThreshold
+		t.VetoThreshold = &th
+	}
+	*ch = append(*ch, league.Change{LeagueID: st.League.ID, Kind: league.ChangeTrade, TradeID: t.ID})
+	return tx.Schedule(ctx, ReviewArgs{LeagueID: st.League.ID, TradeID: t.ID, EndsAt: ends}, ends)
 }
 
 // cancelOthers fails the other open offers that involve the players of t.
@@ -746,15 +793,27 @@ func (s *Service) Review(ctx context.Context, actor, leagueID, tradeID, decision
 // CloseDue settles the league's trades whose time is up (the review job
 // and the tick): offers past their expiry expire; trades whose review
 // window closed are processed (commissioner mode: approved by default;
-// league vote: unless enough vetoes, which already vetoed them). It
-// reports how many trades changed.
+// league vote: unless enough vetoes, which already vetoed them). In a
+// league that follows FPL Draft, a trade accepted while the gameweek was
+// locked goes into review once it is over (failed past the trade
+// deadline), and a review window that closed while it is locked waits for
+// it (docs/adr/0019). It reports how many trades changed.
 func (s *Service) CloseDue(ctx context.Context, leagueID string) (int, error) {
 	st, err := s.repo.State(ctx, leagueID)
-	if err != nil || st == nil || !s.due(st, s.now()) {
+	if err != nil || st == nil {
 		return 0, err
 	}
+	var w *league.World
+	if st.League.FollowsFPL() && len(st.Trades) > 0 {
+		if w, err = league.SeasonWorld(ctx, s.stats); err != nil {
+			return 0, err
+		}
+	}
+	if !s.due(st, w, s.now()) {
+		return 0, nil
+	}
 	n := 0
-	_, _, err = s.change(ctx, "", leagueID, func(_ league.Tx, st *league.State, w *league.World, now time.Time, ch *[]league.Change, known []league.Trade) (string, error) {
+	_, _, err = s.change(ctx, "", leagueID, func(tx league.Tx, st *league.State, w *league.World, now time.Time, ch *[]league.Change, known []league.Trade) (string, error) {
 		n = 0
 		// Oldest first, so an earlier trade wins over a later one with
 		// the same players.
@@ -765,14 +824,24 @@ func (s *Service) CloseDue(ctx context.Context, leagueID string) (int, error) {
 		slices.SortStableFunc(idx, func(a, b int) int {
 			return cmp.Or(st.Trades[a].CreatedAt.Compare(st.Trades[b].CreatedAt), cmp.Compare(st.Trades[a].ID, st.Trades[b].ID))
 		})
+		wait := waitsForLock(st.League, w, now)
 		for _, i := range idx {
 			t := &st.Trades[i]
 			switch {
+			case t.Status == league.TradeAccepted && !wait:
+				if pastDeadline(st.League, effectiveGW(w, now)) {
+					at := now
+					t.Status, t.FailureReason, t.ProcessedAt = league.TradeFailed, league.TradeFailDeadline, &at
+					*ch = append(*ch, league.Change{LeagueID: st.League.ID, Kind: league.ChangeTrade, TradeID: t.ID})
+				} else if err := s.startReview(ctx, tx, st, w, t, now, ch); err != nil {
+					return "", err
+				}
+				n++
 			case expired(t, now):
 				t.Status = league.TradeExpired
 				*ch = append(*ch, league.Change{LeagueID: st.League.ID, Kind: league.ChangeTrade, TradeID: t.ID})
 				n++
-			case reviewOver(t, now):
+			case reviewOver(t, now) && !wait:
 				if veto, _ := Tally(st.League, *t); t.ReviewMode == league.ReviewLeagueVote && veto >= VotesNeeded(st.League, *t) {
 					s.veto(st, w, t, now, ch)
 				} else {
@@ -786,11 +855,15 @@ func (s *Service) CloseDue(ctx context.Context, leagueID string) (int, error) {
 	return n, err
 }
 
-func (s *Service) due(st *league.State, now time.Time) bool {
+// due reports whether CloseDue has work: w is the season (nil unless the
+// league follows FPL Draft, whose trades wait for a locked gameweek).
+func (s *Service) due(st *league.State, w *league.World, now time.Time) bool {
 	// A league that follows FPL Draft settles its own trades too
 	// (docs/adr/0019); a sync then confirms or undoes them.
+	wait := waitsForLock(st.League, w, now)
 	for i := range st.Trades {
-		if expired(&st.Trades[i], now) || reviewOver(&st.Trades[i], now) {
+		t := &st.Trades[i]
+		if expired(t, now) || (!wait && (reviewOver(t, now) || t.Status == league.TradeAccepted)) {
 			return true
 		}
 	}

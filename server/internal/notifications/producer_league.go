@@ -171,6 +171,7 @@ var tradeFailures = map[string]string{
 	league.TradeFailNotOnRoster:   "a player had left his team",
 	league.TradeFailRosterInvalid: "a squad would no longer have the right positions",
 	league.TradeFailResynced:      "the league was re-synced from FPL Draft",
+	league.TradeFailDeadline:      "the league's trade deadline had passed",
 }
 
 var claimReasons = map[string]string{
@@ -290,12 +291,6 @@ func DeadlineEvents(st *league.State, w *league.World, now time.Time) []Notifica
 		return out
 	case league.StatusInSeason:
 	default:
-		return out
-	}
-	// A league that follows FPL Draft makes its claims and lineups there,
-	// and our copy of a lineup is only FPL's last locked one: no reminders
-	// to act here (docs/adr/0018).
-	if l.FollowsFPL() {
 		return out
 	}
 	gw := w.UpcomingGW(now)

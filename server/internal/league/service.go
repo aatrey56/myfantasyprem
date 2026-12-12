@@ -225,28 +225,21 @@ type League struct {
 }
 
 // FollowsFPL reports whether the league follows FPL Draft (docs/adr/0018):
-// an imported league that is still played on FPL Draft and mirrored here
-// by automatic re-syncs. The moves FPL Draft owns (lineups, waiver claims,
-// free agents, names) answer ErrFollowsFPL. Trades are always made and
-// executed here (docs/adr/0019); a sync still replaces the rosters with
-// FPL Draft's and settles them.
+// an imported league kept in step with FPL Draft by automatic re-syncs.
+// Every move is made here too (lineups, waivers, free agents, trades, team
+// names; docs/adr/0019); each applied sync replaces the rosters, lineups
+// and waiver order with FPL Draft's and settles the moves made here. Only
+// the league name and the settings FPL Draft owns answer ErrFollowsFPL.
 func (l *League) FollowsFPL() bool { return l.Source == SourceFPL && l.Settings.FollowFPL }
 
-// ErrFollowsFPL answers a move FPL Draft owns in a league that follows it.
-var ErrFollowsFPL = Errorf(KindConflict, "league-follows-fpl", "Made in FPL Draft",
-	"This league follows FPL Draft: make this move in FPL Draft. It shows here after the next sync.")
+// ErrFollowsFPL answers a change of the league name or a setting FPL Draft
+// owns in a league that follows it: every sync puts FPL Draft's back.
+var ErrFollowsFPL = Errorf(KindConflict, "league-follows-fpl", "Set in FPL Draft",
+	"This league follows FPL Draft, which sets this: change it in FPL Draft. It shows here after the next sync.")
 
 // ErrNotImported answers follow mode for a league made here.
 var ErrNotImported = Errorf(KindConflict, "not-imported", "Not an imported league",
 	"This league was created here, not imported from FPL Draft.")
-
-// CheckMoves returns ErrFollowsFPL when the league follows FPL Draft.
-func CheckMoves(l *League) error {
-	if l.FollowsFPL() {
-		return ErrFollowsFPL
-	}
-	return nil
-}
 
 // TeamOf returns the team owned by userID.
 func (l *League) TeamOf(userID string) (Team, bool) {
@@ -695,9 +688,8 @@ func (m *Service) RenameTeam(ctx context.Context, actor, leagueID, teamID, name 
 				if l.Teams[i].OwnerID != actor {
 					return errorf(KindForbidden, "not-team-owner", "Not your team", "Only the team's manager can rename it.")
 				}
-				if err := CheckMoves(l); err != nil {
-					return err
-				}
+				// Allowed in a league that follows FPL Draft too: its next
+				// applied sync puts FPL Draft's name back (docs/adr/0019).
 				l.Teams[i].Name = strings.TrimSpace(name)
 				out = l.Teams[i]
 				return nil

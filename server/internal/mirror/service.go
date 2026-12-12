@@ -22,6 +22,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -698,7 +699,10 @@ func (s *Service) refresh(ctx context.Context, leagueID string, o refreshOpts) (
 	if s.beforeTx != nil {
 		s.beforeTx()
 	}
-	var cancelled Cancelled
+	var (
+		cancelled Cancelled
+		lineups   map[string]int
+	)
 	err = s.Leagues.Tx(ctx, func(tx league.Tx) error {
 		st, err := tx.LoadState(ctx, leagueID)
 		if err != nil {
@@ -731,15 +735,26 @@ func (s *Service) refresh(ctx context.Context, leagueID string, o refreshOpts) (
 		// their verdict once FPL's rosters are applied (docs/adr/0019),
 		// read under the league's lock: a trade executed meanwhile is
 		// either here or waits for this sync to commit.
-		var prior []league.Trade
+		// The waiver and free-agent moves made here, and the lineups, are
+		// read and settled the same way.
+		var (
+			prior     []league.Trade
+			priorTxns []league.Txn
+		)
 		if create == nil {
 			if prior, err = tx.Trades(ctx, leagueID); err != nil {
 				return err
 			}
+			if priorTxns, err = tx.Transactions(ctx, leagueID); err != nil {
+				return err
+			}
 		}
+		before := slices.Clone(st.Game.Lineups)
 		cancelled = Reset(st, plan, now)
 		Apply(st, plan, w, now)
 		s.settleAppTrades(ctx, st, prior, w, now)
+		s.settleAppMoves(ctx, st, priorTxns, now)
+		lineups = s.replacedLineups(ctx, before, st, plan, w, since)
 		if create != nil {
 			if _, owns := st.League.TeamOf(create.UserID); !owns {
 				mine := Seats(st)[plan.Seats[create.Seat-1].ExternalID]
@@ -765,6 +780,7 @@ func (s *Service) refresh(ctx context.Context, leagueID string, o refreshOpts) (
 	// The verdicts are stored: their notices go now, whatever fails next
 	// (a later sync sends any that did not).
 	s.notifySettled(ctx, leagueID)
+	s.notifyUndoneMoves(ctx, leagueID, lineups, s.now())
 
 	scorer := &league.Scorer{Leagues: s.Leagues, Stats: s.Stats, Rules: scoring.StandardLineup(), Log: s.Log, Notify: s.Notify}
 	for gw := plan.Settings.StartGameweek; gw <= min(w.UpcomingGW(now)-1, plan.Settings.EndGameweek); gw++ {

@@ -348,6 +348,10 @@ func (t pgTx) Trades(ctx context.Context, leagueID string) ([]Trade, error) {
 	return loadTrades(ctx, t.tx, `league_id = $1`, leagueID)
 }
 
+func (t pgTx) Transactions(ctx context.Context, leagueID string) ([]Txn, error) {
+	return loadTxns(ctx, t.tx, leagueID)
+}
+
 // SaveState writes the difference between s and what LoadState read.
 func (t pgTx) SaveState(ctx context.Context, s *State) error {
 	o := s.orig
@@ -504,7 +508,7 @@ func (t pgTx) SaveState(ctx context.Context, s *State) error {
 // feed entries that no ref names (State.DropLocalMoves). An imported
 // trade's feed entry is named through its trade. A trade made here while
 // the league follows FPL Draft (follow_state, docs/adr/0019) stays, with
-// its feed entries.
+// its feed entries, and so does the entry of a move a sync undid.
 func (t pgTx) dropLocalMoves(ctx context.Context, leagueID string) error {
 	for _, q := range []string{
 		`DELETE FROM waiver_claims WHERE league_id = $1 AND status <> 'pending'`,
@@ -516,7 +520,8 @@ func (t pgTx) dropLocalMoves(ctx context.Context, leagueID string) error {
 		   AND NOT EXISTS (SELECT 1 FROM league_refs r WHERE r.league_id = $1 AND r.entity = 'trade'
 		                   AND r.internal_id = x.payload->>'tradeId')
 		   AND NOT EXISTS (SELECT 1 FROM trades t WHERE t.league_id = $1 AND t.id = x.payload->>'tradeId'
-		                   AND t.follow_state IS NOT NULL)`,
+		                   AND t.follow_state IS NOT NULL)
+		   AND coalesce(x.payload->>'followState', '') <> 'undone_by_sync'`,
 	} {
 		if _, err := t.tx.Exec(ctx, q, leagueID); err != nil {
 			return err
