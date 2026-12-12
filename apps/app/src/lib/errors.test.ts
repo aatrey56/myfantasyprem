@@ -1,4 +1,6 @@
-import { asSentence, joinSentences, withoutFullStop } from './errors';
+import { ApiError } from '@myfantasyprem/api-client';
+
+import { asSentence, describeError, joinSentences, withoutFullStop } from './errors';
 
 describe('error sentences', () => {
   it('ends a sentence in exactly one stop', () => {
@@ -48,5 +50,14 @@ describe('error sentences', () => {
       'Import failed: x. Try again.',
     );
     expect(joinSentences()).toBe('');
+  });
+});
+
+describe('describeError', () => {
+  it('owns a 5xx as our fault, and keeps unreachable for network failures', () => {
+    expect(describeError(new ApiError(500))).toBe(
+      'Something went wrong on our side. Try again in a moment.',
+    );
+    expect(describeError(new TypeError('Failed to fetch'))).toMatch(/^Can't reach the server/);
   });
 });
