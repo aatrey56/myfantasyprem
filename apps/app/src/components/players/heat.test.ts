@@ -184,7 +184,6 @@ describe('heatGroups and heatCell', () => {
       'CS',
       'GC',
       'xGC',
-      'DC',
       'CBIT',
       'REC',
       'TKL',
@@ -197,7 +196,7 @@ describe('heatGroups and heatCell', () => {
     expect(labelled('GKP')).toEqual([
       'Cards: YC,RC',
       'Attack: xG,xA,xGI',
-      'Defence: CS,GC,xGC,DC,CBIT,REC,TKL',
+      'Defence: CS,GC,xGC,CBIT,REC,TKL',
       'ICT: I,C,T,ICT,BPS',
     ]);
     expect(heatGroups('GKP')[0]!.columns.map((c) => c.key)).toEqual([
@@ -242,13 +241,12 @@ describe('heatGroups and heatCell', () => {
     expect(heatCell(blank(1), dc, 'MID')).toEqual({ text: '–', quality: 'none' });
   });
 
-  it("gives a keeper DC's count in the defence group, never lit", () => {
-    const dc = heatGroups('GKP')
-      .find((g) => g.id === 'defence')!
-      .columns.find((c) => c.label === 'DC')!;
-    expect(dc.key).toBe('defensiveContribution');
-    const g = gw(1, { stats: { ...zeros(), defensiveContribution: 4, cbit: 4 } });
-    expect(heatCell(g, dc, 'GKP')).toEqual({ text: '4', quality: 'neutral' });
+  it('gives a keeper no DC column: FPL reports 0 for them, but CBIT shows', () => {
+    const cols = heatGroups('GKP').flatMap((g) => g.columns);
+    expect(cols.map((c) => c.key)).not.toContain('defensiveContribution');
+    const cbit = cols.find((c) => c.label === 'CBIT')!;
+    const g = gw(1, { stats: { ...zeros(), defensiveContribution: 0, cbit: 4 } });
+    expect(heatCell(g, cbit, 'GKP').text).toBe('4');
   });
 });
 

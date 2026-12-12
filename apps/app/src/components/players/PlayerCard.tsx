@@ -2052,9 +2052,11 @@ export function CareerTable({
       </View>
       <AppText variant="meta" subtle testID="career-note">
         A: FPL assists (FPL also credits e.g. winning a penalty or a deflected shot, so more than
-        Opta). ST: starts, recorded by FPL from 2022/23. DC: defensive contributions (clearances,
-        blocks, interceptions, tackles; plus recoveries for midfielders and forwards). —: not
-        recorded that season.
+        Opta). ST: starts, recorded by FPL from 2022/23.
+        {position === 'GKP'
+          ? ' '
+          : ' DC: defensive contributions (clearances, blocks, interceptions, tackles; plus recoveries for midfielders and forwards). '}
+        —: not recorded that season.
       </AppText>
     </View>
   );

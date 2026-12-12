@@ -86,10 +86,13 @@ describe('defensiveCount', () => {
   });
   it('falls back to CBIT, plus recoveries for midfielders and forwards', () => {
     expect(defensiveCount({ ...line, defensiveContribution: null }, 'DEF')).toBe(9);
-    expect(defensiveCount({ ...line, defensiveContribution: null }, 'GKP')).toBe(9);
     expect(defensiveCount({ ...line, defensiveContribution: null }, 'MID')).toBe(13); // 9 + 4
     expect(defensiveCount({ ...line, defensiveContribution: null }, 'FWD')).toBe(13);
     expect(defensiveCount(line)).toBe(9); // unknown position: CBIT
+  });
+  it('is null for a keeper, whatever is sent: FPL reports 0 and keepers cannot earn DC', () => {
+    expect(defensiveCount({ ...line, defensiveContribution: 0 }, 'GKP')).toBeNull();
+    expect(defensiveCount({ ...line, defensiveContribution: null }, 'GKP')).toBeNull();
   });
   it('is null when nothing is known', () => {
     expect(

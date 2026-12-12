@@ -148,7 +148,7 @@ describe('careerColumns', () => {
       'OG',
     ]);
   });
-  it('gives goalkeepers saves and pens saved, and their DC count', () => {
+  it('gives goalkeepers saves and pens saved, and no DC column', () => {
     expect(labels('GKP')).toEqual([
       'PTS',
       'MIN',
@@ -158,7 +158,6 @@ describe('careerColumns', () => {
       'CS',
       'SV',
       'PS',
-      'DC',
       'GC',
       'B',
       'BPS',
@@ -289,7 +288,7 @@ describe('currentSeasonRow', () => {
     const dc = (position: string) =>
       currentSeasonRow({ ...d, player: { position }, gameweeks: old })!.defensiveContribution;
     expect(dc('DEF')).toBe(7);
-    expect(dc('GKP')).toBe(7);
+    expect(dc('GKP')).toBeNull(); // keepers have no DC
     expect(dc('MID')).toBe(12); // 7 + 5
     expect(dc('FWD')).toBe(12);
   });

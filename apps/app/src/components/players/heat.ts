@@ -83,8 +83,8 @@ const ICT: HeatGroup = {
  * it. Outfield players lead with what scores (points, minutes, goals,
  * assists, clean sheet, DC, bonus), then attack, defence, cards and ICT.
  * Goalkeepers lead with points, minutes, saves, bonus and pens saved, then
- * cards, goals and assists, attack, defence (clean sheet and DC there) and
- * ICT. No keeping group for outfield players.
+ * cards, goals and assists, attack, defence (clean sheet there) and
+ * ICT. No DC for keepers: FPL reports 0 for them. No keeping group for outfield players.
  */
 export function heatGroups(position: string): HeatGroup[] {
   if (position === 'GKP') {
@@ -93,7 +93,7 @@ export function heatGroups(position: string): HeatGroup[] {
       CARDS,
       { id: 'returns', label: '', columns: [GS, A] },
       ATTACK,
-      { id: 'defence', label: 'Defence', columns: [CS, GC, XGC, DC, CBIT, REC, TKL] },
+      { id: 'defence', label: 'Defence', columns: [CS, GC, XGC, CBIT, REC, TKL] },
       ICT,
     ];
   }

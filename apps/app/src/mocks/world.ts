@@ -916,8 +916,9 @@ function fixtureStats(p: PlayerRecord, f: PlayerFixture): PlayerGameStats {
     cbit,
     recoveries,
     tackles,
-    // FPL's count: CBIT for defenders and keepers, CBIRT otherwise.
-    defensiveContribution: pos === 'MID' || pos === 'FWD' ? cbit + recoveries : cbit,
+    // FPL's count: CBIT for defenders, CBIRT for MID/FWD, always 0 for keepers.
+    defensiveContribution:
+      pos === 'GKP' ? 0 : pos === 'MID' || pos === 'FWD' ? cbit + recoveries : cbit,
   };
 }
 

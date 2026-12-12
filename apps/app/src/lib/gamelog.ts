@@ -106,7 +106,6 @@ export const GROUP_DETAILS: Record<StatGroup, readonly (StatDef & { label: strin
 
 /** Positions whose DC count adds recoveries to CBIT (FPL's CBIRT). */
 const DC_WITH_RECOVERIES: Record<string, boolean> = {
-  GKP: false,
   DEF: false,
   MID: true,
   FWD: true,
@@ -116,11 +115,14 @@ const DC_WITH_RECOVERIES: Record<string, boolean> = {
  * A gameweek's defensive contribution count, the total FPL measures against
  * the DC threshold: its own `defensiveContribution` when sent, else CBIT,
  * plus recoveries for midfielders and forwards. Null when neither is known.
+ * For outfield players: FPL reports 0 for goalkeepers, who cannot earn DC,
+ * so a keeper has no count (null).
  */
 export function defensiveCount(
   s: Pick<Stats, 'cbit' | 'recoveries'> & { defensiveContribution?: number | null },
   position?: string,
 ): number | null {
+  if (position === 'GKP') return null;
   if (s.defensiveContribution !== null && s.defensiveContribution !== undefined) {
     return s.defensiveContribution;
   }

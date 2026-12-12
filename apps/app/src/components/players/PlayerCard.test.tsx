@@ -747,14 +747,14 @@ describe('CareerTable', () => {
     expect(screen.getByTestId('career-row-total-defensiveContribution')).toHaveTextContent('314');
   });
 
-  it('shows saves, pens saved and the DC count for a goalkeeper', async () => {
+  it('shows saves and pens saved, but no DC, for a goalkeeper', async () => {
     await render(<CareerTable seasons={seasons} position="GKP" />);
     const head = (k: string) =>
       screen.queryByTestId(`career-head-${k}`, { includeHiddenElements: true });
     expect(head('saves')).toBeTruthy();
     expect(head('penaltiesSaved')).toBeTruthy();
-    expect(head('defensiveContribution')).toBeTruthy();
-    expect(screen.getByTestId('career-note')).toHaveTextContent(/DC: defensive contributions/);
+    expect(head('defensiveContribution')).toBeNull();
+    expect(screen.getByTestId('career-note')).not.toHaveTextContent(/DC:/);
   });
 
   it('says so when there are no seasons at all', async () => {
