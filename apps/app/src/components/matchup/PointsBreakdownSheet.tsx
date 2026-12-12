@@ -124,51 +124,57 @@ function Breakdown({ slot, teamName }: { slot: Schemas['LineupSlot']; teamName?:
                   {f.status === 'scheduled' ? 'Not played yet.' : 'Did not play.'}
                 </AppText>
               ) : (
-                f.breakdown.map((line, i) => {
-                  return (
-                    <View
-                      key={`${line.stat}-${i}`}
-                      testID="breakdown-line"
-                      accessibilityLabel={`${statLabel(line.stat)}: ${line.value}, ${line.points} points`}
-                      style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        gap: spacing.sm,
-                        paddingHorizontal: spacing.md,
-                        paddingVertical: spacing.sm,
-                        borderTopWidth: 1,
-                        borderTopColor: colors.border,
-                      }}
-                    >
-                      <AppText variant="meta" style={{ flex: 1 }}>
-                        {statLabel(line.stat)}
-                      </AppText>
-                      <AppText
-                        variant="meta"
-                        muted
-                        numeric
-                        style={{ minWidth: 32, textAlign: 'right' }}
-                      >
-                        {String(line.value)}
-                      </AppText>
-                      <View style={{ minWidth: 40, alignItems: 'flex-end' }}>
-                        <AppText
-                          variant="meta"
-                          weight="semibold"
-                          numeric
-                          color={line.points < 0 ? colors.loss : colors.text}
-                        >
-                          {line.points > 0 ? `+${line.points}` : String(line.points)}
-                        </AppText>
-                      </View>
-                    </View>
-                  );
-                })
+                <BreakdownLines lines={f.breakdown} />
               )}
             </View>
           );
         })
       )}
     </View>
+  );
+}
+
+/**
+ * FPL's stat lines for one fixture: the stat, its raw value and the points
+ * it scored (`Goals  1  +5`), each under a divider.
+ */
+export function BreakdownLines({ lines }: { lines: readonly Schemas['PointsLine'][] }) {
+  const { colors, spacing } = useTheme();
+  return (
+    <>
+      {lines.map((line, i) => (
+        <View
+          key={`${line.stat}-${i}`}
+          testID="breakdown-line"
+          accessibilityLabel={`${statLabel(line.stat)}: ${line.value}, ${line.points} points`}
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: spacing.sm,
+            paddingHorizontal: spacing.md,
+            paddingVertical: spacing.sm,
+            borderTopWidth: 1,
+            borderTopColor: colors.border,
+          }}
+        >
+          <AppText variant="meta" style={{ flex: 1 }}>
+            {statLabel(line.stat)}
+          </AppText>
+          <AppText variant="meta" muted numeric style={{ minWidth: 32, textAlign: 'right' }}>
+            {String(line.value)}
+          </AppText>
+          <View style={{ minWidth: 40, alignItems: 'flex-end' }}>
+            <AppText
+              variant="meta"
+              weight="semibold"
+              numeric
+              color={line.points < 0 ? colors.loss : colors.text}
+            >
+              {line.points > 0 ? `+${line.points}` : String(line.points)}
+            </AppText>
+          </View>
+        </View>
+      ))}
+    </>
   );
 }
