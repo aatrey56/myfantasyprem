@@ -168,6 +168,10 @@ func (t memTx) LoadState(_ context.Context, leagueID string) (*State, error) {
 	return t.m.stateLocked(leagueID), nil
 }
 
+func (t memTx) Trades(_ context.Context, leagueID string) ([]Trade, error) {
+	return t.m.tradesLocked(leagueID), nil
+}
+
 func (t memTx) SaveState(_ context.Context, s *State) error {
 	if s.orig == nil {
 		return errors.New("league: SaveState without LoadState")
@@ -225,9 +229,12 @@ func (t memTx) SaveState(_ context.Context, s *State) error {
 			x.trades = append(x.trades, tr)
 		}
 	}
-	for id, state := range c.TradeFollow {
+	for id, mk := range c.TradeFollow {
 		if i := slices.IndexFunc(x.trades, func(o Trade) bool { return o.ID == id }); i >= 0 {
-			x.trades[i].FollowState = state
+			tr := &x.trades[i]
+			tr.FollowState = cmp.Or(mk.State, tr.FollowState)
+			tr.ConfirmedBy = cmp.Or(mk.ConfirmedBy, tr.ConfirmedBy)
+			tr.FollowNotified = cmp.Or(mk.Notified, tr.FollowNotified)
 		}
 	}
 	x.txns = append(x.txns, c.NewTxns[len(s.orig.NewTxns):]...)

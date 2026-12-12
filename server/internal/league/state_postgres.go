@@ -196,7 +196,7 @@ func loadTrades(ctx context.Context, db store.DB, where string, args ...any) ([]
 		`SELECT id, offering_team_id, receiving_team_id, status, coalesce(message, ''), created_at, expires_at,
 		        responded_at, review_ends_at, processed_at, coalesce(review_mode, ''), coalesce(decided_by, ''),
 		        coalesce(decision_reason, ''), coalesce(failure_reason, ''), coalesce(effective_gw, 0), veto_threshold,
-		        coalesce(follow_state, '')
+		        coalesce(follow_state, ''), coalesce(confirmed_by, ''), coalesce(follow_notified, '')
 		 FROM trades WHERE `+where+` ORDER BY created_at DESC, id DESC`, args...)
 	if err != nil {
 		return nil, err
@@ -208,7 +208,7 @@ func loadTrades(ctx context.Context, db store.DB, where string, args ...any) ([]
 	)
 	if _, err := pgx.ForEachRow(rows, []any{&t.ID, &t.OfferingTeamID, &t.ReceivingTeamID, &t.Status, &t.Message,
 		&t.CreatedAt, &expires, &t.RespondedAt, &t.ReviewEndsAt, &t.ProcessedAt, &t.ReviewMode, &t.DecidedBy,
-		&t.DecisionReason, &t.FailureReason, &t.EffectiveGW, &t.VetoThreshold, &t.FollowState}, func() error {
+		&t.DecisionReason, &t.FailureReason, &t.EffectiveGW, &t.VetoThreshold, &t.FollowState, &t.ConfirmedBy, &t.FollowNotified}, func() error {
 		x := t
 		x.CreatedAt = t.CreatedAt.UTC()
 		if expires != nil {
@@ -344,6 +344,10 @@ func (t pgTx) LoadState(ctx context.Context, leagueID string) (*State, error) {
 	return loadState(ctx, t.tx, leagueID, true)
 }
 
+func (t pgTx) Trades(ctx context.Context, leagueID string) ([]Trade, error) {
+	return loadTrades(ctx, t.tx, `league_id = $1`, leagueID)
+}
+
 // SaveState writes the difference between s and what LoadState read.
 func (t pgTx) SaveState(ctx context.Context, s *State) error {
 	o := s.orig
@@ -382,12 +386,15 @@ func (t pgTx) SaveState(ctx context.Context, s *State) error {
 		func() error { return t.saveClaims(ctx, id, o.Claims, s.Claims) },
 		func() error { return t.saveTrades(ctx, id, o.Trades, s.Trades) },
 		func() error {
-			for tradeID, state := range s.TradeFollow {
-				if o.TradeFollow[tradeID] == state {
+			for tradeID, mk := range s.TradeFollow {
+				if o.TradeFollow[tradeID] == mk {
 					continue
 				}
-				if _, err := t.tx.Exec(ctx, `UPDATE trades SET follow_state = $3 WHERE league_id = $1 AND id = $2`,
-					id, tradeID, nullable(state)); err != nil {
+				if _, err := t.tx.Exec(ctx,
+					`UPDATE trades SET follow_state = coalesce($3, follow_state), confirmed_by = coalesce($4, confirmed_by),
+					        follow_notified = coalesce($5, follow_notified)
+					 WHERE league_id = $1 AND id = $2`,
+					id, tradeID, nullable(mk.State), nullable(mk.ConfirmedBy), nullable(mk.Notified)); err != nil {
 					return err
 				}
 			}

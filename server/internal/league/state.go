@@ -54,10 +54,11 @@ type State struct {
 	// league sets it (docs/adr/0012).
 	DropLocalMoves bool
 
-	// TradeFollow sets Trade.FollowState on trades by id, closed ones
-	// included (State holds only the open ones): a sync's verdict on the
-	// trades made here (docs/adr/0019).
-	TradeFollow map[string]string
+	// TradeFollow marks trades by id, closed ones included (State holds
+	// only the open ones): a sync's verdict on the trades made here, the
+	// FPL Draft trade that confirmed one, and which verdict's notice went
+	// out (docs/adr/0019).
+	TradeFollow map[string]FollowMark
 
 	orig *State
 }
@@ -211,6 +212,14 @@ const (
 	TradeUndoneBySync   = "undone_by_sync"
 )
 
+// FollowMark sets a trade's follow fields (Trade.FollowState,
+// ConfirmedBy, FollowNotified); an empty field is left as it is.
+type FollowMark struct {
+	State       string
+	ConfirmedBy string
+	Notified    string
+}
+
 // TradeOpen reports whether a trade can still change.
 func TradeOpen(status string) bool {
 	return status == TradeOffered || status == TradeAccepted || status == TradeInReview
@@ -245,6 +254,25 @@ type Trade struct {
 	// FollowState is set on a trade executed here while the league follows
 	// FPL Draft (TradeExecutedInApp, then what a sync found); "" otherwise.
 	FollowState string
+	// ConfirmedBy is the trade imported from FPL Draft that confirmed this
+	// one (TradeConfirmedInFPL): its twin, shown once, as this trade.
+	ConfirmedBy string
+	// FollowNotified is the verdict whose notice went out (a later sync
+	// sends one that has not).
+	FollowNotified string
+}
+
+// ConfirmedTwins are the trades imported from FPL Draft that confirmed a
+// trade made here (Trade.ConfirmedBy): the same trade twice, listed and
+// announced once, as the one made here.
+func ConfirmedTwins(trades []Trade) map[string]bool {
+	out := map[string]bool{}
+	for _, t := range trades {
+		if t.ConfirmedBy != "" {
+			out[t.ConfirmedBy] = true
+		}
+	}
+	return out
 }
 
 // BlockEntry is a player his team put on the trade block.
