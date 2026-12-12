@@ -437,6 +437,35 @@ describe('imported leagues', () => {
     expect(slug(signed.error)).toBe('league-follows-fpl');
   });
 
+  it('keeps open trades through a re-sync of a following league (server reset.go)', async () => {
+    const league = path(data.FOLLOW_LEAGUE_ID);
+    const l = imported(data.FOLLOW_LEAGUE_ID);
+    const me = l.viewer().team!;
+    const give = l.teamDetail(me.id)!.roster[0]!.player;
+    const other = l.members().find((m) => m.team!.id !== me.id)!.team!;
+    const get = l.teamDetail(other.id)!.roster.find((r) => r.player.position === give.position)!;
+    const offer = unwrap(
+      await api.POST('/v1/leagues/{leagueId}/trades', {
+        ...league,
+        body: {
+          receivingTeamId: other.id,
+          offeredPlayerIds: [give.id],
+          requestedPlayerIds: [get.player.id],
+        },
+      }),
+    ).data;
+    await api.POST('/v1/leagues/{leagueId}/sync', { ...league, body: { confirm: true } });
+    const done = unwrap(await api.GET('/v1/leagues/{leagueId}/sync', league)).data;
+    expect(done.note).not.toMatch(/open trade/);
+    const open = unwrap(
+      await api.GET('/v1/leagues/{leagueId}/trades', {
+        params: { path: { leagueId: data.FOLLOW_LEAGUE_ID }, query: { status: 'open' } },
+      }),
+    ).data;
+    expect(open.find((t) => t.offered[0]?.id === give.id)).toMatchObject({ status: 'offered' });
+    expect(offer.status).toBe('offered');
+  });
+
   it('lets the commissioner stop and restart following, logged as commissioner moves', async () => {
     const league = path(data.FOLLOW_LEAGUE_ID);
     const l = imported(data.FOLLOW_LEAGUE_ID);

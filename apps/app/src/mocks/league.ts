@@ -1568,14 +1568,15 @@ export function createInSeasonLeague(cfg: InSeasonConfig) {
    * `league_resynced` and pending claims are cancelled. Returns what it
    * closed, for the league that replaces this one to keep in its history.
    */
-  function cancelOpen() {
+  function cancelOpen(keepTrades = false) {
     const open = ['offered', 'accepted', 'in_review'];
     const closedTrades = trades.filter((s) => open.includes(s.trade.status));
-    closedTrades.forEach((s) => {
-      s.trade.status = 'failed';
-      s.trade.failureReason = 'league_resynced';
-      s.respondAt = undefined;
-    });
+    if (!keepTrades)
+      closedTrades.forEach((s) => {
+        s.trade.status = 'failed';
+        s.trade.failureReason = 'league_resynced';
+        s.respondAt = undefined;
+      });
     const closedClaims = pending();
     closedClaims.forEach((c) => (c.status = 'cancelled'));
     return { trades: closedTrades, claims: closedClaims };

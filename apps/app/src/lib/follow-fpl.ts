@@ -14,7 +14,7 @@ import { formatAgo, formatDateTime, formatRelative } from '@/lib/time';
 
 /** The explanation shown where a move would be made. */
 export const FOLLOW_FPL_NOTE =
-  'Moves are made in FPL Draft. This league updates from it automatically.';
+  'Lineups, waivers and free agents are made in FPL Draft; trades are made here. This league updates from FPL Draft automatically.';
 /** Beside a setting FPL Draft decides (the league name, the waiver order). */
 export const SET_IN_FPL = 'Set in FPL Draft';
 
@@ -28,7 +28,7 @@ export function followConfirm(turnOn: boolean): {
     ? {
         title: 'Follow FPL Draft?',
         message:
-          'Moves will be made in FPL Draft again. The next sync replaces every move made here since the last one.',
+          'Lineups, waivers and free agents will be made in FPL Draft again. The next sync replaces every move made here since the last one.',
         confirm: 'Follow FPL Draft',
       }
     : {

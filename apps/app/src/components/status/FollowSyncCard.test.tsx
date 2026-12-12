@@ -59,7 +59,7 @@ describe('FollowSyncCard', () => {
     // In 40 minutes, give or take the time the test takes.
     expect(screen.getByTestId('fpl-next-sync')).toHaveTextContent(/^Next sync in (39|40)m$/);
     expect(
-      screen.getByText('Moves are made in FPL Draft. This league updates from it automatically.'),
+      screen.getByText('Lineups, waivers and free agents are made in FPL Draft; trades are made here. This league updates from FPL Draft automatically.'),
     ).toBeOnTheScreen();
     expect(screen.queryByTestId('fpl-sync-failure')).toBeNull();
   });

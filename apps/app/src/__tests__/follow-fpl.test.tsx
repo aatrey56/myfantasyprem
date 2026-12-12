@@ -56,7 +56,7 @@ beforeEach(() => {
 });
 
 const FOLLOW = `/leagues/${data.FOLLOW_LEAGUE_ID}`;
-const NOTE = 'Moves are made in FPL Draft. This league updates from it automatically.';
+const NOTE = 'Lineups, waivers and free agents are made in FPL Draft; trades are made here. This league updates from FPL Draft automatically.';
 const LONG = { timeout: 20_000 };
 // Whole screens on the mocks: slow on a busy machine.
 jest.setTimeout(90_000);

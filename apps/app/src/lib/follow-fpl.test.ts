@@ -77,7 +77,7 @@ describe('followConfirm', () => {
       confirm: 'Stop following',
     });
     expect(followConfirm(true).message).toBe(
-      'Moves will be made in FPL Draft again. The next sync replaces every move made here since the last one.',
+      'Lineups, waivers and free agents will be made in FPL Draft again. The next sync replaces every move made here since the last one.',
     );
   });
 });

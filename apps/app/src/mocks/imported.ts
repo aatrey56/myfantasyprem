@@ -301,11 +301,12 @@ export function createImportedLeague(cfg: ImportedConfig) {
     const fresh = fromFpl();
     // FPL's own pending trades and claims do not carry over either.
     fresh.cancelOpen();
-    const closed = base.cancelOpen();
+    // A following league keeps its open trades (server reset.go): they execute only if both rosters still have the players.
+    const closed = base.cancelOpen(following);
     fresh.adoptClosed(closed);
     base = fresh;
     lastSyncedAt = lastAttemptAt;
-    note = notice(closed.trades.length, closed.claims.length);
+    note = notice(following ? 0 : closed.trades.length, closed.claims.length);
   }
 
   /** The status as a read sees it: a queued job finishes first. */

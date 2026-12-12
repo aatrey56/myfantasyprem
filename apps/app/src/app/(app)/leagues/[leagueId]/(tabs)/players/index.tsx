@@ -224,7 +224,13 @@ export default function PlayersScreen() {
   const actionOf = (p: Schemas['PlayerListItem']): 'add' | 'claim' | 'trade' | null => {
     if (!inSeason || !myTeamId) return null;
     if (following) {
-      return p.rosterStatus === 'rostered' && p.owner && p.owner.id !== myTeamId ? 'trade' : null;
+      return p.rosterStatus === 'rostered' &&
+        p.owner &&
+        p.owner.id !== myTeamId &&
+        home.data &&
+        leagueAllowsTrades(home.data.data)
+        ? 'trade'
+        : null;
     }
     if (p.rosterStatus === 'free_agent') return 'add';
     if (p.rosterStatus === 'waivers') return 'claim';

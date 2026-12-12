@@ -40,7 +40,7 @@ export function FollowFplSetting({
           </AppText>
           <AppText variant="meta" muted testID="follow-fpl-mode">
             {following
-              ? 'Moves are made in FPL Draft and sync here automatically.'
+              ? 'Lineups, waivers and free agents are made in FPL Draft and sync here automatically. Trades are made here.'
               : 'Moves are made here. Nothing syncs by itself.'}
           </AppText>
         </View>

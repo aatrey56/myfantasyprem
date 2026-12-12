@@ -54,7 +54,7 @@ describe('FollowFplSetting', () => {
     expect(screen.queryByTestId('follow-fpl-switch')).toBeNull();
     expect(screen.getByTestId('follow-fpl-value')).toHaveTextContent('On');
     expect(screen.getByTestId('follow-fpl-mode')).toHaveTextContent(
-      'Moves are made in FPL Draft and sync here automatically.',
+      'Lineups, waivers and free agents are made in FPL Draft and sync here automatically. Trades are made here.',
     );
   });
 
@@ -86,7 +86,7 @@ describe('FollowFplSetting', () => {
     );
     await fireEvent(screen.getByTestId('follow-fpl-switch'), 'valueChange', true);
     expect(screen.getByTestId('follow-fpl-confirm')).toHaveTextContent(
-      /Moves will be made in FPL Draft again\. The next sync replaces every move made here since the last one\./,
+      /Lineups, waivers and free agents will be made in FPL Draft again\. The next sync replaces every move made here since the last one\./,
     );
     await fireEvent.press(
       within(screen.getByTestId('follow-fpl-confirm')).getByTestId('confirm-ok'),

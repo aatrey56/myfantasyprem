@@ -196,7 +196,7 @@ function SyncPanel({
       <ConfirmDialog
         visible={confirming}
         title="Re-sync from FPL?"
-        message={resyncWarning(sync)}
+        message={resyncWarning(sync, undefined, undefined, following)}
         confirmLabel="Re-sync from FPL"
         destructive
         loading={resync.isPending}
