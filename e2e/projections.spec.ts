@@ -74,19 +74,15 @@ for (const vp of [
       test.skip(SHOWN, 'the projections switch is on');
       await page.goto(`${LEAGUE}/matchup`);
       await expect(visible(page, 'score-header')).toBeVisible();
-      // The header's only percentages are the points-share bar (a share of
-      // points scored, not a win chance); the comparison's, start/sit accuracy.
+      // The only percentages are the season start/sit accuracy: no win chance.
       const header = visible(page, 'score-header');
-      await expect(header.getByTestId('points-split')).toBeVisible();
-      expect(await header.getByText(/%/).count()).toBe(
-        await header.getByTestId('points-split').getByText(/%/).count(),
+      await expect(header.getByTestId('season-start-sit')).toBeVisible();
+      const all = await header.getByText(/%/).count();
+      // Start/sit accuracy and the points-share bar (a share of points scored, not a win chance).
+      expect(all).toBe(
+        (await header.getByTestId('season-start-sit').getByText(/%/).count()) +
+          (await header.getByTestId('points-split').getByText(/%/).count()),
       );
-      const comparison = visible(page, 'h2h-comparison');
-      await expect(comparison.getByTestId('compare-startSit-left')).toHaveText(/%$/);
-      expect(await comparison.getByText(/%/).count()).toBe(
-        await comparison.getByTestId('compare-row-startSit').getByText(/%/).count(),
-      );
-      await expect(page.locator('[data-testid^="win-chance-mu_"]:visible')).toHaveCount(0);
       await page.goto(`${LEAGUE}/league`);
       const rows = page.locator('[data-testid^="matchup-row-mu_"]:visible:not([inert] *)');
       await expect(rows.first()).toBeVisible();

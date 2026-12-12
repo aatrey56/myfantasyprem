@@ -1,13 +1,6 @@
 import type { Schemas } from '@myfantasyprem/api-client';
 
-import {
-  compareStandings,
-  recordOf,
-  sortStandings,
-  streakOf,
-  streakScore,
-  streakText,
-} from './standings';
+import { compareStandings, recordOf, sortStandings, streakOf, streakText } from './standings';
 
 function row(
   name: string,
@@ -94,14 +87,5 @@ describe('streaks', () => {
     expect(streakText(['W', 'L', 'L', 'L'])).toBe('L3');
     expect(streakText([])).toBe('–');
     expect(recordOf(row('x', 4, 1, 2, 0, 0))).toBe('4-1-2');
-  });
-});
-
-describe('streakScore', () => {
-  it('counts a winning run up, a losing run down, draws and none zero', () => {
-    expect(streakScore(['L', 'W', 'W'])).toBe(2);
-    expect(streakScore(['W', 'L', 'L', 'L'])).toBe(-3);
-    expect(streakScore(['W', 'D'])).toBe(0);
-    expect(streakScore([])).toBe(0);
   });
 });
