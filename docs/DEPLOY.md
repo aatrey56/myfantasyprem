@@ -17,7 +17,7 @@ Oracle Always Free Ampere A1 VM, Docker Compose, Caddy with automatic HTTPS
 on a DuckDNS name, everything on **one origin**.
 
 ```
- browser ── https://harvestfc.duckdns.org ──> Oracle A1 VM (Ubuntu 24.04 arm64, 2 OCPU / 12 GB)
+ browser ── https://example.duckdns.org ──> Oracle A1 VM (Ubuntu 24.04 arm64, 2 OCPU / 12 GB)
                                                 caddy :80/:443 (Let's Encrypt, security headers, CSP)
                                                   /                 -> web/current (static Expo web build)
                                                   /v1/* (wss too), /updates/*, /healthz -> api:8080
@@ -29,12 +29,12 @@ on a DuckDNS name, everything on **one origin**.
 Settings: `APP_ENV=production`, `EMAIL_PROVIDER=none` (sign-in through
 claim links and, for the commissioner, `admin session`), `BRANDED_ASSETS=true`
 (private league), web build with `EXPO_PUBLIC_API_BASE_URL=https://<DOMAIN>`.
-The commands below use `harvestfc.duckdns.org`; substitute yours.
+The commands below use `example.duckdns.org`; substitute yours.
 
 ### 1. DuckDNS name
 
 1. Sign in at duckdns.org (GitHub or Google login). Add the subdomain
-   `harvestfc`. Copy the **token** at the top of the page.
+   `example`. Copy the **token** at the top of the page.
 2. Leave the IP for now; the `duckdns` service sets it from the VM.
 
 ### 2. Create the VM
@@ -101,7 +101,7 @@ openssl rand -hex 24   # POSTGRES_PASSWORD
 nano deploy/.env
 ```
 
-Fill in: `DOMAIN`, `DUCKDNS_DOMAIN` (`harvestfc`), `DUCKDNS_TOKEN`,
+Fill in: `DOMAIN`, `DUCKDNS_DOMAIN` (`example`), `DUCKDNS_TOKEN`,
 `POSTGRES_PASSWORD`, `APP_URL` / `CORS_ALLOWED_ORIGINS` (`https://DOMAIN`),
 `REALTIME_URL` (`wss://DOMAIN/v1/realtime`), `UPDATES_PUBLIC_URL`
 (`https://DOMAIN`), `FPL_USER_AGENT` (a real contact), the `BACKUP_S3_*`
@@ -156,8 +156,8 @@ anything: if Docker ever makes `deploy/web` first it is owned by root and
 `deploy.sh web` fails with "permission denied"; fix with `sudo chown -R
 $USER: deploy/web`.
 
-Check: `dig +short harvestfc.duckdns.org` is the VM's IP;
-`curl -sS https://harvestfc.duckdns.org/healthz` answers
+Check: `dig +short example.duckdns.org` is the VM's IP;
+`curl -sS https://example.duckdns.org/healthz` answers
 `{"status":"ok",...}` (it pings Postgres, at most once every 5 seconds;
 `503 unavailable` means the database does not answer). Caddy needs port 80
 reachable for the certificate: if it keeps failing, re-check step 2.2 and
@@ -195,7 +195,7 @@ Delete `~/mfp.dump` from the VM afterwards.
 On the laptop, from the repo root (`MyFantasyPrem/`):
 
 ```bash
-EXPO_PUBLIC_API_BASE_URL=https://harvestfc.duckdns.org EXPO_PUBLIC_BRANDED_ASSETS=true npm run build:web
+EXPO_PUBLIC_API_BASE_URL=https://example.duckdns.org EXPO_PUBLIC_BRANDED_ASSETS=true npm run build:web
 npm run verify:prod-bundle
 rsync -a --delete apps/app/dist/ ubuntu@<public ip>:~/web-upload/
 ssh ubuntu@<public ip> 'cd ~/myfantasyprem && deploy/deploy.sh web ~/web-upload'
@@ -211,7 +211,7 @@ browser tab still on the old bundle keeps working after a switch; a hashed
 URL that does not exist is a 404, never `index.html`. Files in `shared/`
 not seen in a publish for 60 days are deleted.
 
-Check: open `https://harvestfc.duckdns.org`; devtools show no CSP errors
+Check: open `https://example.duckdns.org`; devtools show no CSP errors
 (the CSP is in `deploy/caddy/Caddyfile`), and the realtime socket
 (`wss://.../v1/realtime`) connects once signed in.
 
@@ -230,7 +230,7 @@ deploy/deploy.sh admin session -email owner@example.com --i-know
 ```
 
 It prints one JSON line (the app's stored-session shape). In the browser,
-open `https://harvestfc.duckdns.org`, then the devtools console:
+open `https://example.duckdns.org`, then the devtools console:
 
 ```js
 localStorage.setItem('mfp.session', '<the JSON line>');
@@ -258,10 +258,10 @@ drill" below has the details and the real `--replace` restore).
 
 ### 12. Uptime monitors (UptimeRobot, free)
 
-1. HTTP(s) `https://harvestfc.duckdns.org/healthz` (API and database).
-2. Keyword `https://harvestfc.duckdns.org/v1/gameweeks/current`, alert when
+1. HTTP(s) `https://example.duckdns.org/healthz` (API and database).
+2. Keyword `https://example.duckdns.org/v1/gameweeks/current`, alert when
    `"stale":true` **exists** (poller failing).
-3. HTTP(s) `https://harvestfc.duckdns.org/` (Caddy and the web app).
+3. HTTP(s) `https://example.duckdns.org/` (Caddy and the web app).
 4. Healthchecks.io: daily check, 2 h grace, its URL in
    `BACKUP_HEARTBEAT_URL`.
 
@@ -285,6 +285,65 @@ differs from the last run; by hand:
 `docker compose -f deploy/compose.prod.yml --env-file deploy/.env restart caddy`
 (from `~/myfantasyprem`). Keep the `caddy_data` volume: it holds
 the certificates, and Let's Encrypt rate-limits re-issuing.
+
+### 14. One-command release
+
+From the Mac, at the repo root, once `deploy/release.env` exists (copy
+`deploy/release.env.example`; git-ignored: it holds the VM's address):
+
+```bash
+deploy/release.sh v8              # deploys origin/main
+deploy/release.sh v8 <commit>     # a specific commit (it must be on origin)
+deploy/release.sh v8 --force      # v8 again, though it is the running release
+```
+
+It stops at the first error and prints `==>` lines as it goes:
+
+1. Fetches origin, resolves the commit and reads the VM's state. It
+   refuses, before building anything: the running tag (unless `--force`),
+   the tag in `deploy/.release.previous` (the rollback target), a tag the
+   VM already has an image for (the build would overwrite it), tracked
+   changes in the VM checkout, a release job still running there, and a
+   registry `API_IMAGE` whose running tag is not on the VM.
+2. In a temporary git worktree of the commit (removed at the end, failed or
+   not): `npm ci`, `npm run build:web` with `EXPO_PUBLIC_API_BASE_URL` and
+   `EXPO_PUBLIC_BRANDED_ASSETS` from `release.env` (no `.env.local`, no
+   `APP_*` variables), `npm run verify:prod-bundle`.
+3. With `APP_UPDATES_URL` set: writes `apps/app/.env.local` in the worktree
+   (the `APP_*`, `APPLE_*` and `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID` values of
+   `release.env`) and runs `npm run updates:publish` into a temporary folder
+   ([IOS.md](IOS.md#releases-to-production)). It fails if the update's
+   runtime version is not `APP_RUNTIME_VERSION`.
+4. rsyncs the web build to `~/release-<tag>.web/` and the update to
+   `~/release-<tag>.updates/` on the VM.
+5. Starts one job on the VM, detached from the ssh session (`setsid
+nohup`), logging to `~/release-<tag>.log`: `git checkout --detach
+<commit>` (deploy.sh comes from there), the API image built from a
+   clean `git archive` of the commit's `server/` (`BUILD_SRC`; untracked
+   files in the checkout never reach it), `NO_PULL=1 deploy.sh deploy
+<tag>` (backup, migrate, auto rollback; never pulls over the image just
+   built), `deploy.sh web`, and `deploy.sh updates`: it copies the update
+   into the api's `updates` volume through a throwaway busybox container
+   (the API image has no shell), readable by the api's nonroot user, and
+   keeps the newest 5 per runtime version. The API serves them only with
+   `UPDATES_DIR=/var/lib/mfp/updates` in `deploy/.env`. The job always
+   ends with the checkout on `main` (`git pull --ff-only` on success) and
+   writes its exit code to `~/release-<tag>.status`.
+6. Streams the job's log until it finishes. A Mac that sleeps, loses
+   Wi-Fi or gets Ctrl-C does not stop it: follow it with
+   `ssh <MFP_SSH> tail -f release-<tag>.log` (the script prints the exact
+   command).
+7. Checks that `https://<host>/healthz` answers 200 and that the served
+   `index.html` loads the new entry bundle, and prints the tag, commit,
+   web release and update id.
+
+`--force` rebuilds the running tag: the job first tags the running image
+`<tag>-prev-<UTC time>` and records it in `deploy/.release`, so a failed
+deploy rolls back to it and `deploy.sh rollback` returns to it later.
+
+If the job fails, the API stays as `deploy.sh deploy` left it (the new
+tag, or rolled back); `deploy.sh rollback` and `web-rollback` undo the
+rest by hand.
 
 ---
 
