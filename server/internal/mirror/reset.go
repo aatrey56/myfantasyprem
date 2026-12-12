@@ -68,8 +68,9 @@ func Reset(st *league.State, p *Plan, now time.Time) Cancelled {
 			imported[id] = true
 		}
 	}
-	// A league that makes its trades here keeps its open ones (docs/adr/0019).
-	keepOpen := st.League != nil && st.League.TradesInApp()
+	// A league that follows FPL Draft makes its trades here and keeps its
+	// open ones (docs/adr/0019).
+	keepOpen := st.League != nil && st.League.FollowsFPL()
 	for i := range st.Trades {
 		// A trade imported from FPL is FPL's: Apply keeps it as FPL says.
 		if tr := &st.Trades[i]; league.TradeOpen(tr.Status) && !imported[tr.ID] && !keepOpen {

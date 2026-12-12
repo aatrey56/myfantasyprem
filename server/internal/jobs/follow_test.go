@@ -1,7 +1,6 @@
 package jobs
 
 import (
-	"context"
 	"errors"
 	"testing"
 	"time"
@@ -23,25 +22,12 @@ func slugOf(err error) string {
 	return ""
 }
 
-// staleRepo reads each league as it was before it followed FPL Draft
-// (outside the transaction): a read that raced the switch.
-type staleRepo struct{ league.Repo }
-
-func (r staleRepo) State(ctx context.Context, leagueID string) (*league.State, error) {
-	st, err := r.Repo.State(ctx, leagueID)
-	if st != nil {
-		l := *st.League
-		l.Settings.FollowFPL = false
-		st.League = &l
-	}
-	return st, err
-}
-
 // An imported league that follows FPL Draft (docs/adr/0018) refuses every
-// move FPL Draft owns with league-follows-fpl, including on claims and
-// trades made here before it followed, and the tick leaves them for the
-// next re-sync: no waiver run, no trade window closed. Viewing and the
-// trade block still work, and turning follow mode off plays it here again.
+// move FPL Draft owns with league-follows-fpl, including on claims made
+// here before it followed, and the tick leaves them for the next re-sync:
+// no waiver run. Trades are made here (docs/adr/0019): their actions work
+// and the tick closes their windows. Viewing and the trade block still
+// work, and turning follow mode off plays it here again.
 func TestFollowingLeagueRefusesMovesAndTheTickLeavesIt(t *testing.T) {
 	leaguetest.Each(t, func(t *testing.T, e *leaguetest.Env) {
 		r := runner(e, &leaguetest.Notes{})
@@ -113,12 +99,6 @@ func TestFollowingLeagueRefusesMovesAndTheTickLeavesIt(t *testing.T) {
 		moves["cancel claim"] = r.Waivers().CancelClaim(e.Ctx, users[0], l.ID, claim.ID)
 		_, _, moves["reorder claims"] = r.Waivers().Reorder(e.Ctx, users[0], l.ID, []string{claim.ID})
 		_, _, moves["free agent"] = r.Waivers().AddFreeAgent(e.Ctx, users[0], l.ID, free, mine[1])
-		_, _, moves["propose"] = r.Trades().Propose(e.Ctx, users[1], l.ID, ta, theirs[1:2], mine[1:2], "")
-		_, _, moves["accept"] = r.Trades().Accept(e.Ctx, users[1], l.ID, offer.ID)
-		_, _, moves["decline"] = r.Trades().Decline(e.Ctx, users[1], l.ID, offer.ID)
-		_, _, moves["withdraw"] = r.Trades().Withdraw(e.Ctx, users[0], l.ID, offer.ID)
-		_, _, moves["vote"] = r.Trades().Vote(e.Ctx, users[0], l.ID, voted.ID, trades.VoteVeto)
-		_, _, moves["commissioner review"] = r.Trades().Review(e.Ctx, users[0], l.ID, voted.ID, trades.DecisionVeto, "")
 		_, moves["team name"] = e.Leagues.RenameTeam(e.Ctx, users[1], l.ID, tb, "New Name")
 		_, moves["league name"] = e.Leagues.Update(e.Ctx, users[0], l.ID, &name, league.SettingsInput{})
 		_, moves["trade review"] = e.Leagues.Update(e.Ctx, users[0], l.ID, nil, league.SettingsInput{TradeReview: &review})
@@ -137,42 +117,39 @@ func TestFollowingLeagueRefusesMovesAndTheTickLeavesIt(t *testing.T) {
 			t.Errorf("trade block while following: %v", err)
 		}
 		lg, _ := e.Repo.Get(e.Ctx, l.ID)
-		if acts := trades.Actions(voted, lg, users[0], ta); len(acts) != 0 {
-			t.Errorf("actions while following = %v", acts)
+		if acts := trades.Actions(voted, lg, users[0], ta); len(acts) == 0 {
+			t.Errorf("no actions while following")
+		}
+		if _, _, err := r.Trades().Withdraw(e.Ctx, users[0], l.ID, offer.ID); err != nil {
+			t.Errorf("withdraw while following: %v", err)
 		}
 
 		// Past the waiver deadline and the review window: the tick leaves
-		// the league to FPL Draft and the next re-sync.
+		// the waivers to FPL Draft and the next re-sync, and executes the
+		// trade whose vote is over.
 		e.Clock.Set(w.Gameweeks[8].WaiverDeadlineAt.Add(25 * time.Hour))
 		res, err := r.Tick(e.Ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if res.WaiverRuns != 0 || res.TradesClosed != 0 || res.Errors != 0 {
+		if res.WaiverRuns != 0 || res.TradesClosed != 1 || res.Errors != 0 {
 			t.Fatalf("tick on a following league = %+v", res)
 		}
 		after := e.State(t, l.ID)
 		if c := after.Claim(claim.ID); c == nil || c.Status != league.ClaimPending {
 			t.Errorf("claim after the tick = %+v", c)
 		}
-		if tr := after.Trade(voted.ID); tr == nil || tr.Status != league.TradeInReview {
-			t.Errorf("trade in review after the tick = %+v", tr)
+		if tr, err := e.Repo.Trade(e.Ctx, l.ID, voted.ID); err != nil || tr.Status != league.TradeProcessed || tr.FollowState != league.TradeExecutedInApp {
+			t.Errorf("trade after the tick = %+v %v", tr, err)
 		}
-		// The waiver run and the trade closing check follow mode again in
-		// their transaction: a run asked for directly, or a close whose
-		// first read predates the switch, does nothing.
+		// The waiver run checks follow mode again in its transaction: a run
+		// asked for directly does nothing.
 		if ran, err := r.Waivers().Run(e.Ctx, l.ID, w.UpcomingGW(e.Clock.Now())); err != nil || ran {
 			t.Errorf("waiver run of a following league = %v %v", ran, err)
-		}
-		if n, err := trades.New(staleRepo{e.Repo}, e.Stats, e.Clock.Now, nil).CloseDue(e.Ctx, l.ID); err != nil || n != 0 {
-			t.Errorf("trades closed in a following league = %d %v", n, err)
 		}
 		after = e.State(t, l.ID)
 		if c := after.Claim(claim.ID); c == nil || c.Status != league.ClaimPending {
 			t.Errorf("claim after a direct run = %+v", c)
-		}
-		if tr := after.Trade(voted.ID); tr == nil || tr.Status != league.TradeInReview {
-			t.Errorf("trade in review after a stale close = %+v", tr)
 		}
 
 		// Played here again: the moves work and the tick runs the waivers.

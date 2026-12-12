@@ -17,8 +17,8 @@ import (
 	"github.com/aatrey56/myfantasyprem/server/internal/trades"
 )
 
-// trial is the real league imported, seats 1 and 2 claimed, trades in the
-// app on (docs/adr/0019).
+// trial is the real league imported (it follows FPL Draft, so its trades
+// are made here, docs/adr/0019), seats 1 and 2 claimed.
 type trial struct {
 	lid, owner, m1, m2, t1, t2 string
 	imported                   *league.State
@@ -30,10 +30,6 @@ func newTrial(t *testing.T, e *env) *trial {
 	t.Helper()
 	owner, imported, _ := importReal(t, e)
 	l := imported.League
-	on := true
-	if _, err := league.NewService(e.leagues, e.now).Update(ctx, owner, l.ID, nil, league.SettingsInput{TradesInApp: &on}); err != nil {
-		t.Fatal(err)
-	}
 	return &trial{lid: l.ID, owner: owner, m1: claimSeat(t, e, l, 1), m2: claimSeat(t, e, l, 2), t1: l.Teams[1].ID, t2: l.Teams[2].ID,
 		imported: imported, ts: trades.New(e.leagues, e.stats, e.now, &leaguetest.Notes{})}
 }
@@ -79,7 +75,7 @@ func (tr *trial) execute(t *testing.T, offered, requested string) league.Trade {
 	return x
 }
 
-// The in-app trades trial (docs/adr/0019) against a re-sync: a trade made
+// Trades in the app (docs/adr/0019) against a re-sync: a trade made
 // and executed here that FPL Draft does not have is undone (FPL's rosters
 // come back, the trade is marked undone_by_sync, the feed says so once and
 // its two managers hear it), one whose players FPL Draft has where the
@@ -452,12 +448,8 @@ func TestResyncResendsUnsentNoticesOfUndoneTrades(t *testing.T) {
 // DaysAfterItsAcceptance).
 func TestFollowDoesNotAnnounceTheFPLTwinOfATradeMadeHere(t *testing.T) {
 	pendingEnvs(t, func(t *testing.T, e *env, stage *fplStage) {
-		owner, st, _ := importReal(t, e)
+		_, st, _ := importReal(t, e)
 		lid := st.League.ID
-		on := true
-		if _, err := league.NewService(e.leagues, e.now).Update(ctx, owner, lid, nil, league.SettingsInput{TradesInApp: &on}); err != nil {
-			t.Fatal(err)
-		}
 		fplTrade := importedTrade(t, e, lid, pendingTrade)
 		deadline := gameweek(t, e, 7).WaiverDeadlineAt
 		if fplTrade.RespondedAt == nil || !fplTrade.RespondedAt.Before(deadline.Add(-time.Hour)) {

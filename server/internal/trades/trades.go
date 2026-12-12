@@ -120,11 +120,11 @@ func Visible(t league.Trade, teamID string) bool {
 }
 
 // Actions is what the member (userID, owner of teamID) may do with the
-// trade now: nothing with a trade pending on FPL, nor in a league that
-// follows FPL Draft unless its trades are made here (docs/adr/0019).
+// trade now: nothing with a trade pending on FPL. A league that follows
+// FPL Draft makes its trades here too (docs/adr/0019).
 func Actions(t league.Trade, l *league.League, userID, teamID string) []string {
 	out := []string{}
-	if PendingOnFPL(t) || league.CheckTradeMoves(l) != nil {
+	if PendingOnFPL(t) {
 		return out
 	}
 	if teamID != "" && t.Status == league.TradeOffered {
@@ -319,9 +319,9 @@ func inSeason(st *league.State, actor string) (league.Team, error) {
 	if st.League.Status != league.StatusInSeason {
 		return t, league.ErrSeasonNotStarted
 	}
-	// A league that follows FPL Draft takes its moves from there
-	// (docs/adr/0018), its trades too unless they are made here (0019).
-	return t, league.CheckTradeMoves(st.League)
+	// A league that follows FPL Draft takes its other moves from there
+	// (docs/adr/0018) but makes its trades here (0019).
+	return t, nil
 }
 
 func positions(w *league.World, ids []string) string {
@@ -696,9 +696,6 @@ func (s *Service) Review(ctx context.Context, actor, leagueID, tradeID, decision
 		if st.League.Status != league.StatusInSeason {
 			return "", league.ErrSeasonNotStarted
 		}
-		if err := league.CheckTradeMoves(st.League); err != nil {
-			return "", err
-		}
 		if decision != DecisionApprove && decision != DecisionVeto {
 			return "", league.Errorf(league.KindInvalid, "invalid-request", "Invalid request", "decision must be approve or veto.")
 		}
@@ -759,11 +756,6 @@ func (s *Service) CloseDue(ctx context.Context, leagueID string) (int, error) {
 	n := 0
 	_, _, err = s.change(ctx, "", leagueID, func(_ league.Tx, st *league.State, w *league.World, now time.Time, ch *[]league.Change, known []league.Trade) (string, error) {
 		n = 0
-		// Checked again under the league's lock: the league may have
-		// started following FPL Draft since the read above.
-		if league.CheckTradeMoves(st.League) != nil {
-			return "", nil
-		}
 		// Oldest first, so an earlier trade wins over a later one with
 		// the same players.
 		idx := make([]int, len(st.Trades))
@@ -795,12 +787,8 @@ func (s *Service) CloseDue(ctx context.Context, leagueID string) (int, error) {
 }
 
 func (s *Service) due(st *league.State, now time.Time) bool {
-	// FPL Draft settles the trades of a league that follows it; open
-	// trades made here before wait for the next re-sync (docs/adr/0018).
-	// With trades in the app (docs/adr/0019) the league settles its own.
-	if league.CheckTradeMoves(st.League) != nil {
-		return false
-	}
+	// A league that follows FPL Draft settles its own trades too
+	// (docs/adr/0019); a sync then confirms or undoes them.
 	for i := range st.Trades {
 		if expired(&st.Trades[i], now) || reviewOver(&st.Trades[i], now) {
 			return true

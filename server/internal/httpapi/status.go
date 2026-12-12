@@ -135,8 +135,8 @@ func lastGameweekEnd(w *league.World) time.Time {
 // offers they can accept and their pending waiver claims. A league that
 // follows FPL Draft has none of them (docs/adr/0018): its lineups and
 // claims are made there, and our copy of a lineup is FPL's last locked
-// one, so a warning about it would be stale and not fixable here. With
-// trades in the app (docs/adr/0019) its trade offers still count.
+// one, so a warning about it would be stale and not fixable here. Its
+// trades are made here (docs/adr/0019), so its trade offers still count.
 func attentionInput(v *view, teamID, userID string, next int) statuspage.AttentionInput {
 	in := statuspage.AttentionInput{Gameweek: next}
 	if v.l.FollowsFPL() {

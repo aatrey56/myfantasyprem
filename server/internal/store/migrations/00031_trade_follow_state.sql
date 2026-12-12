@@ -1,5 +1,5 @@
--- A trade made and executed here while its league follows FPL Draft, with
--- trades in the app on (docs/adr/0019): executed_in_app, then what a sync
+-- A trade made and executed here while its league follows FPL Draft
+-- (docs/adr/0019): executed_in_app, then what a sync
 -- found (confirmed_in_fpl or undone_by_sync). NULL for every other trade.
 -- confirmed_by is the trade imported from FPL Draft that confirmed it (its
 -- twin, listed and announced once); follow_notified the verdict whose

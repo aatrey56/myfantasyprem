@@ -2,33 +2,23 @@ package jobs
 
 import (
 	"testing"
-	"time"
 
 	"github.com/aatrey56/myfantasyprem/server/internal/league"
 	"github.com/aatrey56/myfantasyprem/server/internal/leaguetest"
 	"github.com/aatrey56/myfantasyprem/server/internal/trades"
 )
 
-// The in-app trades trial (docs/adr/0019): a league that follows FPL Draft
-// with tradesInApp on makes and executes its trades here under its own
-// trade rules (offer, decline, withdraw, accept into the league vote, the
-// vote, the commissioner's review, the tick closing the window), marking
-// each executed trade and its feed entry executed_in_app. Every other move
-// stays refused, and turning the trial off refuses trades again.
-func TestTradesInAppTrial(t *testing.T) {
+// Trades in the app (docs/adr/0019): a league that follows FPL Draft
+// always makes and executes its trades here under its own trade rules
+// (offer, decline, withdraw, accept into the league vote, the vote, the
+// commissioner's review, the tick closing the window), marking each
+// executed trade and its feed entry executed_in_app. Every other move stays
+// refused.
+func TestTradesInAppInFollowLeague(t *testing.T) {
 	leaguetest.Each(t, func(t *testing.T, e *leaguetest.Env) {
 		r := runner(e, &leaguetest.Notes{})
 		w := e.World(t)
 		l, users := e.InSeason(t, 4, league.SettingsInput{})
-		on, off := true, false
-
-		// Imported leagues only.
-		if _, err := e.Leagues.Update(e.Ctx, users[0], l.ID, nil, league.SettingsInput{TradesInApp: &on}); slugOf(err) != "not-imported" {
-			t.Errorf("trial on a native league: %v", err)
-		}
-		if _, err := e.Leagues.Create(e.Ctx, e.User(t), "Another League", 4, "Mine", league.SettingsInput{TradesInApp: &on}); slugOf(err) != "not-imported" {
-			t.Errorf("create a native league with the trial: %v", err)
-		}
 		err := e.Repo.Tx(e.Ctx, func(tx league.Tx) error {
 			lg, err := tx.Load(e.Ctx, l.ID)
 			if err != nil {
@@ -53,24 +43,11 @@ func TestTradesInAppTrial(t *testing.T) {
 			return "", ""
 		}
 
-		// Off (the default): trades are FPL Draft's.
+		lg := st.League
+		if !lg.FollowsFPL() {
+			t.Fatalf("league = %+v", lg)
+		}
 		a1, b1 := pair(ta, tb, 1)
-		if _, _, err := r.Trades().Propose(e.Ctx, users[0], l.ID, tb, []string{a1}, []string{b1}, ""); slugOf(err) != "league-follows-fpl" {
-			t.Fatalf("propose before the trial: %v", err)
-		}
-
-		// Commissioner only; a commissioner move.
-		if _, err := e.Leagues.Update(e.Ctx, users[1], l.ID, nil, league.SettingsInput{TradesInApp: &on}); slugOf(err) != "not-commissioner" {
-			t.Errorf("member turns the trial on: %v", err)
-		}
-		lg, err := e.Leagues.Update(e.Ctx, users[0], l.ID, nil, league.SettingsInput{TradesInApp: &on})
-		if err != nil || !lg.TradesInApp() || !lg.FollowsFPL() {
-			t.Fatalf("trial on: %+v %v", lg, err)
-		}
-		if es, err := e.Repo.Audit(e.Ctx, l.ID, 0, 10); err != nil || len(es) == 0 || es[0].Action != league.AuditSettingsChanged ||
-			es[0].Summary != "Changed the league to allow trades in the app (trial; FPL Draft stays the source of truth)." {
-			t.Errorf("log = %+v %v", es, err)
-		}
 
 		// Offer, decline and withdraw.
 		_, declined, err := r.Trades().Propose(e.Ctx, users[0], l.ID, tb, []string{a1}, []string{b1}, "")
@@ -136,7 +113,7 @@ func TestTradesInAppTrial(t *testing.T) {
 		_, moves["trade review"] = e.Leagues.Update(e.Ctx, users[0], l.ID, nil, league.SettingsInput{TradeReview: &review})
 		for what, err := range moves {
 			if slugOf(err) != "league-follows-fpl" {
-				t.Errorf("%s in the trial: %v", what, err)
+				t.Errorf("%s in a following league: %v", what, err)
 			}
 		}
 
@@ -167,16 +144,6 @@ func TestTradesInAppTrial(t *testing.T) {
 		}
 		if n != 2 {
 			t.Errorf("%d feed entries for the trades", n)
-		}
-
-		// Off again: trades are FPL Draft's.
-		if _, err := e.Leagues.Update(e.Ctx, users[0], l.ID, nil, league.SettingsInput{TradesInApp: &off}); err != nil {
-			t.Fatal(err)
-		}
-		e.Clock.Set(e.Clock.Now().Add(time.Hour))
-		a2, b2 := pair(ta, tb, 3)
-		if _, _, err := r.Trades().Propose(e.Ctx, users[0], l.ID, tb, []string{a2}, []string{b2}, ""); slugOf(err) != "league-follows-fpl" {
-			t.Errorf("propose after the trial: %v", err)
 		}
 	})
 }

@@ -2073,7 +2073,7 @@ export interface paths {
          *     `player-in-trade` (a player is in a processed trade that counts from
          *     the next gameweek). Unanswered
          *     offers expire at the next waiver run.
-         *     409 `league-follows-fpl` while the league follows FPL Draft (`settings.followFpl`, ADR 0018): the move is made in FPL Draft and arrives with the next sync. Not while `settings.tradesInApp` is on (trial, ADR 0019): the trade is made and executed here.
+         *     In a league that follows FPL Draft (`settings.followFpl`, ADR 0018) trades are made and executed here (ADR 0019); a sync confirms or undoes them (`Trade.followState`).
          */
         post: operations["proposeTrade"];
         delete?: never;
@@ -2116,7 +2116,7 @@ export interface paths {
          *     409 `trade-not-open`, `trade-expired` (at or after `expiresAt`),
          *     `player-no-longer-available`,
          *     `player-in-trade-review`, `player-in-trade`.
-         *     409 `league-follows-fpl` while the league follows FPL Draft (`settings.followFpl`, ADR 0018): the move is made in FPL Draft and arrives with the next sync. Not while `settings.tradesInApp` is on (trial, ADR 0019): the trade is made and executed here.
+         *     In a league that follows FPL Draft (`settings.followFpl`, ADR 0018) trades are made and executed here (ADR 0019); a sync confirms or undoes them (`Trade.followState`).
          */
         post: operations["acceptTrade"];
         delete?: never;
@@ -2137,7 +2137,7 @@ export interface paths {
         /**
          * Decline a trade (receiving team)
          * @description Receiving team only. 409 `trade-not-open`, `trade-expired`.
-         *     409 `league-follows-fpl` while the league follows FPL Draft (`settings.followFpl`, ADR 0018): the move is made in FPL Draft and arrives with the next sync. Not while `settings.tradesInApp` is on (trial, ADR 0019): the trade is made and executed here.
+         *     In a league that follows FPL Draft (`settings.followFpl`, ADR 0018) trades are made and executed here (ADR 0019); a sync confirms or undoes them (`Trade.followState`).
          */
         post: operations["declineTrade"];
         delete?: never;
@@ -2159,7 +2159,7 @@ export interface paths {
          * Withdraw a trade (offering team)
          * @description Offering team only, while `offered`. 409 `trade-not-open`,
          *     `trade-expired`.
-         *     409 `league-follows-fpl` while the league follows FPL Draft (`settings.followFpl`, ADR 0018): the move is made in FPL Draft and arrives with the next sync. Not while `settings.tradesInApp` is on (trial, ADR 0019): the trade is made and executed here.
+         *     In a league that follows FPL Draft (`settings.followFpl`, ADR 0018) trades are made and executed here (ADR 0019); a sync confirms or undoes them (`Trade.followState`).
          */
         post: operations["withdrawTrade"];
         delete?: never;
@@ -2185,7 +2185,7 @@ export interface paths {
          *     `review.votesNeeded`, otherwise it processes at `review.endsAt`.
          *     409 `trade-not-in-review`, `trade-review-closed` (at or after
          *     `review.endsAt`); 403 for the two teams in the trade.
-         *     409 `league-follows-fpl` while the league follows FPL Draft (`settings.followFpl`, ADR 0018): the move is made in FPL Draft and arrives with the next sync. Not while `settings.tradesInApp` is on (trial, ADR 0019): the trade is made and executed here.
+         *     In a league that follows FPL Draft (`settings.followFpl`, ADR 0018) trades are made and executed here (ADR 0019); a sync confirms or undoes them (`Trade.followState`).
          */
         post: operations["voteOnTrade"];
         delete?: never;
@@ -2214,7 +2214,7 @@ export interface paths {
          *     `trade-not-in-review`, `trade-review-closed` (at or after
          *     `review.endsAt`), `pending-on-fpl` (a trade FPL accepted and has
          *     not processed or vetoed yet, `review.endsAt` null: FPL decides it).
-         *     409 `league-follows-fpl` while the league follows FPL Draft (`settings.followFpl`, ADR 0018): the move is made in FPL Draft and arrives with the next sync. Not while `settings.tradesInApp` is on (trial, ADR 0019): the trade is made and executed here.
+         *     In a league that follows FPL Draft (`settings.followFpl`, ADR 0018) trades are made and executed here (ADR 0019); a sync confirms or undoes them (`Trade.followState`).
          */
         post: operations["reviewTrade"];
         delete?: never;
@@ -3019,27 +3019,19 @@ export interface components {
             /**
              * @description `true`: the league follows FPL Draft (ADR 0018). It is a live
              *     mirror of a league still played on FPL Draft: lineups, waiver
-             *     claims, free agents, trades and the commissioner's trade review
-             *     are made there, and the server answers them here with 409
-             *     `league-follows-fpl`; automatic re-syncs keep the league up to
-             *     date (`GET /v1/leagues/{leagueId}/sync`). The trade review
-             *     settings do not apply: FPL Draft reviews its own trades. On by
+             *     claims and free agents are made there, and the server answers
+             *     them here with 409 `league-follows-fpl`; automatic re-syncs keep
+             *     the league up to date (`GET /v1/leagues/{leagueId}/sync`).
+             *     Trades (propose, accept, decline, withdraw, the review and the
+             *     veto vote) are always made and executed here under the league's
+             *     trade settings (ADR 0019); FPL Draft is still the source of
+             *     truth: a sync that replaces rosters undoes a trade FPL Draft
+             *     does not have and confirms one it does (`Trade.followState`). On by
              *     default for an imported league; always `false` for a league
              *     created here. The commissioner can turn it off to play the
              *     league here.
              */
             followFpl: boolean;
-            /**
-             * @description Trial (ADR 0019). `true` in a league that follows FPL Draft:
-             *     trades (propose, accept, decline, withdraw, the review and the
-             *     veto vote) are made here and execute here under the league's
-             *     trade settings, while every other move stays with FPL Draft.
-             *     FPL Draft is still the source of truth: a sync that replaces
-             *     rosters undoes a trade FPL Draft does not have
-             *     (`Trade.followState`). Ignored while the league does not follow
-             *     FPL Draft. Always `false` for a league created here.
-             */
-            tradesInApp: boolean;
         };
         /**
          * @description Open enum. `pre_draft`: inviting managers. `drafting`: the draft is
@@ -4253,11 +4245,6 @@ export interface components {
              *     `LeagueSettings.followFpl`.
              */
             followFpl?: boolean;
-            /**
-             * @description Imported leagues only (409 `not-imported` otherwise). See
-             *     `LeagueSettings.tradesInApp`.
-             */
-            tradesInApp?: boolean;
         };
         CommissionerTransfer: {
             userId: components["schemas"]["UserId"];
@@ -5094,7 +5081,7 @@ export interface components {
         TradeFailure: "player_no_longer_on_roster" | "roster_invalid" | "league_resynced";
         /**
          * @description Open enum (ADR 0019). A trade made and executed here while its league
-         *     follows FPL Draft with `tradesInApp` on. `executed_in_app`: the
+         *     follows FPL Draft. `executed_in_app`: the
          *     players moved here; FPL Draft does not show the trade yet.
          *     `confirmed_in_fpl`: a sync found the same players moved in FPL Draft.
          *     `undone_by_sync`: a sync replaced the rosters with FPL Draft's, which
@@ -5130,7 +5117,7 @@ export interface components {
             failureReason: components["schemas"]["TradeFailure"] | null;
             /**
              * @description Null unless the trade was executed here in a league that follows
-             *     FPL Draft (`LeagueSettings.tradesInApp`).
+             *     FPL Draft (`LeagueSettings.followFpl`, ADR 0019).
              */
             followState: components["schemas"]["TradeFollowState"] | null;
             viewerActions: components["schemas"]["TradeAction"][];
