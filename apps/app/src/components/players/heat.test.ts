@@ -220,6 +220,36 @@ describe('heatGroups and heatCell', () => {
     const minutes = heatGroups('FWD')[0]!.columns[1]!;
     expect(heatCell(blank(1), minutes, 'FWD')).toEqual({ text: '–', quality: 'none' });
   });
+
+  it("shows DC as FPL's count, lit when it scored DC points", () => {
+    const dc = heatGroups('MID')[0]!.columns.find((c) => c.label === 'DC')!;
+    expect(dc.key).toBe('defensiveContribution');
+    const stats = (over: Partial<Schemas['PlayerGameStats']>) =>
+      gw(1, { stats: { ...zeros(), ...over } });
+    // 13 actions reached the threshold (12 for a midfielder): +2 points.
+    expect(
+      heatCell(stats({ defensiveContribution: 13, defensiveContributionPoints: 2 }), dc, 'MID'),
+    ).toEqual({ text: '13', quality: 'good' });
+    // 11 fell short: no points, a plain tile.
+    expect(heatCell(stats({ defensiveContribution: 11 }), dc, 'MID')).toEqual({
+      text: '11',
+      quality: 'neutral',
+    });
+    // No count sent: CBIT 7 + recoveries 5 for a midfielder, CBIT only for a defender.
+    const old = stats({ defensiveContribution: null, cbit: 7, recoveries: 5 });
+    expect(heatCell(old, dc, 'MID').text).toBe('12');
+    expect(heatCell(old, dc, 'DEF').text).toBe('7');
+    expect(heatCell(blank(1), dc, 'MID')).toEqual({ text: '–', quality: 'none' });
+  });
+
+  it("gives a keeper DC's count in the defence group, never lit", () => {
+    const dc = heatGroups('GKP')
+      .find((g) => g.id === 'defence')!
+      .columns.find((c) => c.label === 'DC')!;
+    expect(dc.key).toBe('defensiveContribution');
+    const g = gw(1, { stats: { ...zeros(), defensiveContribution: 4, cbit: 4 } });
+    expect(heatCell(g, dc, 'GKP')).toEqual({ text: '4', quality: 'neutral' });
+  });
 });
 
 describe('the ICT group', () => {

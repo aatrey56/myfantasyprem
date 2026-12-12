@@ -5,6 +5,7 @@ import {
   GROUP_DETAILS,
   MISSING,
   cardsText,
+  defensiveCount,
   detailSections,
   eventChips,
   formatStat,
@@ -60,14 +61,40 @@ describe('game log columns', () => {
   });
 
   it('lists every stat in a phone row, defensive last', () => {
-    const sections = detailSections(gw(90, stats({ cbit: 11, recoveries: 3, tackles: 2 })));
+    const line = { cbit: 11, recoveries: 3, tackles: 2, defensiveContribution: 14 };
+    const sections = detailSections(
+      gw(90, stats({ ...line, defensiveContributionPoints: 2 })),
+      'MID',
+    );
     expect(sections.map((s) => s.title)).toEqual(['Scoring', 'Underlying', 'Defensive']);
     expect(sections[0]!.stats).toHaveLength(GROUP_DETAILS.scoring.length);
+    expect(sections[0]!.stats.find((s) => s.label === 'DC points')!.text).toBe('+2');
     expect(sections[2]!.stats.map((s) => [s.label, s.text])).toEqual([
+      ['Def. contributions', '14'],
       ['CBIT', '11'],
       ['Recoveries', '3'],
       ['Tackles', '2'],
     ]);
+  });
+});
+
+describe('defensiveCount', () => {
+  const line = { cbit: 9, recoveries: 4 };
+  it("is FPL's count when sent", () => {
+    expect(defensiveCount({ ...line, defensiveContribution: 15 }, 'DEF')).toBe(15);
+    expect(defensiveCount({ ...line, defensiveContribution: 0 }, 'MID')).toBe(0);
+  });
+  it('falls back to CBIT, plus recoveries for midfielders and forwards', () => {
+    expect(defensiveCount({ ...line, defensiveContribution: null }, 'DEF')).toBe(9);
+    expect(defensiveCount({ ...line, defensiveContribution: null }, 'GKP')).toBe(9);
+    expect(defensiveCount({ ...line, defensiveContribution: null }, 'MID')).toBe(13); // 9 + 4
+    expect(defensiveCount({ ...line, defensiveContribution: null }, 'FWD')).toBe(13);
+    expect(defensiveCount(line)).toBe(9); // unknown position: CBIT
+  });
+  it('is null when nothing is known', () => {
+    expect(
+      defensiveCount({ cbit: null, recoveries: null, defensiveContribution: null }),
+    ).toBeNull();
   });
 });
 

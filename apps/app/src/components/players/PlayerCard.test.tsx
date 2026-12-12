@@ -201,6 +201,23 @@ describe('GameLog', () => {
     );
   });
 
+  it('shows the DC count, lit when it scored, with the points in the detail', async () => {
+    await log('DEF', [
+      week(2, { defensiveContribution: 8, cbit: 8 }),
+      week(1, { defensiveContribution: 11, cbit: 11, defensiveContributionPoints: 2 }),
+    ]);
+    const cell = (gw: number) =>
+      within(screen.getByTestId(`log-row-${gw}`)).getByTestId('log-defensiveContribution');
+    expect(cell(1)).toHaveTextContent('11');
+    expect(tileFill(cell(1))).toBe(tint(darkColors.win, darkColors.surface));
+    expect(cell(2)).toHaveTextContent('8');
+    expect(tileFill(cell(2))).toBe(darkColors.surfaceRaised);
+    await fireEvent.press(screen.getByTestId('log-row-1'));
+    const detail = screen.getByTestId('log-detail-1');
+    expect(within(detail).getByText('DC points')).toBeTruthy();
+    expect(within(detail).getByText('Def. contributions')).toBeTruthy();
+  });
+
   it('greys a blank gameweek (given or missing) with dashes, and it does not expand', async () => {
     await log('DEF', [week(4), blankWeek(2), week(1)]);
     for (const gw of [2, 3]) {
@@ -313,7 +330,7 @@ describe('GameLog dates', () => {
       'goalsScored',
       'assists',
       'cleanSheets',
-      'defensiveContributionPoints',
+      'defensiveContribution',
       'bonus',
       'expectedGoals',
     ];
@@ -692,9 +709,9 @@ describe('CareerTable', () => {
     // Career: 57 + 69 = 126 points; ICT only from 2022/23 (103.0); DC never tracked.
     expect(screen.getByTestId('career-row-total-points')).toHaveTextContent('126');
     expect(screen.getByTestId('career-row-total-ictIndex')).toHaveTextContent('103.0');
-    // DC is games with DC points: none known for finished seasons.
-    expect(screen.getByTestId('career-row-2022/23-dcGames')).toHaveTextContent('—');
-    expect(screen.getByTestId('career-row-total-dcGames')).toHaveTextContent('—');
+    // DC is FPL's count, not tracked before 2024/25.
+    expect(screen.getByTestId('career-row-2022/23-defensiveContribution')).toHaveTextContent('—');
+    expect(screen.getByTestId('career-row-total-defensiveContribution')).toHaveTextContent('—');
     expect(screen.queryByTestId('career-head-saves', { includeHiddenElements: true })).toBeNull();
     expect(
       screen.getByTestId('career-head-assists', { includeHiddenElements: true }).props[
@@ -702,7 +719,7 @@ describe('CareerTable', () => {
       ],
     ).toBe('FPL assists');
     expect(screen.getByTestId('career-note')).toHaveTextContent(
-      'A: FPL assists (FPL also credits e.g. winning a penalty or a deflected shot, so more than Opta). ST: starts, recorded by FPL from 2022/23. DC: matches with full defensive-contribution points. —: not recorded that season.',
+      'A: FPL assists (FPL also credits e.g. winning a penalty or a deflected shot, so more than Opta). ST: starts, recorded by FPL from 2022/23. DC: defensive contributions (clearances, blocks, interceptions, tackles; plus recoveries for midfielders and forwards). —: not recorded that season.',
     );
   });
 
@@ -714,27 +731,30 @@ describe('CareerTable', () => {
       points: 40,
       minutes: 900,
       goalsScored: 1,
-      dcGames: 3,
+      defensiveContribution: 84,
     };
-    await render(<CareerTable seasons={seasons} current={current} position="DEF" />);
+    const s2526 = { ...blank, season: '2025/26', points: 120, defensiveContribution: 230 };
+    await render(<CareerTable seasons={[...seasons, s2526]} current={current} position="DEF" />);
     const ids = screen.getAllByTestId(/^career-row-[^-]+$/).map((n) => n.props.testID);
     expect(ids[0]).toBe('career-row-2026/27');
     expect(within(screen.getByTestId('career-row-2026/27')).getByText('In progress')).toBeTruthy();
-    expect(screen.getByTestId('career-row-2026/27-dcGames')).toHaveTextContent('3');
-    // 40 + 69 + 57 points; goals 1 + 0 + 2; DC games from this season only.
-    expect(screen.getByTestId('career-row-total-points')).toHaveTextContent('166');
+    expect(screen.getByTestId('career-row-2026/27-defensiveContribution')).toHaveTextContent('84');
+    expect(screen.getByTestId('career-row-2025/26-defensiveContribution')).toHaveTextContent('230');
+    expect(screen.getByTestId('career-row-2022/23-defensiveContribution')).toHaveTextContent('—');
+    // 40 + 120 + 69 + 57 points; goals 1 + 0 + 2; DC 84 + 230 (none before).
+    expect(screen.getByTestId('career-row-total-points')).toHaveTextContent('286');
     expect(screen.getByTestId('career-row-total-goalsScored')).toHaveTextContent('3');
-    expect(screen.getByTestId('career-row-total-dcGames')).toHaveTextContent('3');
+    expect(screen.getByTestId('career-row-total-defensiveContribution')).toHaveTextContent('314');
   });
 
-  it('shows saves and pens saved for a goalkeeper, without DC', async () => {
+  it('shows saves, pens saved and the DC count for a goalkeeper', async () => {
     await render(<CareerTable seasons={seasons} position="GKP" />);
     const head = (k: string) =>
       screen.queryByTestId(`career-head-${k}`, { includeHiddenElements: true });
     expect(head('saves')).toBeTruthy();
     expect(head('penaltiesSaved')).toBeTruthy();
-    expect(head('dcGames')).toBeNull();
-    expect(screen.getByTestId('career-note')).not.toHaveTextContent(/DC:/);
+    expect(head('defensiveContribution')).toBeTruthy();
+    expect(screen.getByTestId('career-note')).toHaveTextContent(/DC: defensive contributions/);
   });
 
   it('says so when there are no seasons at all', async () => {
