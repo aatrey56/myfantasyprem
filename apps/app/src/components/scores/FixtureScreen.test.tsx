@@ -291,6 +291,16 @@ describe('box-score row long press', () => {
     expect(actionKeys()).toEqual(['row-action-matchup']);
   });
 
+  it('this gameweek: no Trade once he has moved on mid-week, the matchup stays', async () => {
+    ownerNow.plr_scorer = 'tm_01k7m2xq800000000000000003';
+    await renderReady();
+    await longPress('plr_scorer');
+    await waitFor(() =>
+      expect(client.getQueryData(['league', LG, 'player', 'plr_scorer'])).toBeDefined(),
+    );
+    expect(actionKeys()).toEqual(['row-action-matchup']);
+  });
+
   it('no Trade past the trade deadline or once the season is over', async () => {
     leagueNow.deadlineGameweek = 6;
     await renderReady();

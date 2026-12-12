@@ -114,49 +114,41 @@ export function FixtureScreen({ fixtureId }: { fixtureId: string }) {
       sides &&
       [...sides.home.players, ...sides.away.players].find((p) => p.player.id === pointsId)) ||
     null;
-  // Another manager's player: a trade goes by the league now. In the
-  // fixture's gameweek its owners are today's; otherwise his league card says.
+  // Another manager's player: a trade goes by who owns him now, which his
+  // league card says (the box score's owners are as of the fixture's
+  // gameweek, and a trade can move him mid-week).
   const other = menu?.own.kind === 'other' ? menu.own : null;
   const tradeHome = useQuery({
     ...leagueHomeQuery(other?.leagueId ?? ''),
     enabled: other !== null,
   });
   const home = other ? tradeHome.data?.data : undefined;
-  const sameWeek =
-    home !== undefined && f !== undefined && home.currentGameweek.number === f.gameweek;
   const tradeCard = useQuery({
     ...leaguePlayerQuery(other?.leagueId ?? '', menu?.player.player.id ?? ''),
-    enabled: other !== null && home !== undefined && !sameWeek,
+    enabled: other !== null && home !== undefined,
   });
   const canTrade =
     other !== null &&
     home !== undefined &&
     home.viewer.team != null &&
     leagueAllowsTrades(home) &&
-    (sameWeek ||
-      (tradeCard.data !== undefined && currentOwnerId(tradeCard.data.data) === other.teamId));
+    tradeCard.data !== undefined &&
+    currentOwnerId(tradeCard.data.data) === other.teamId;
   const closeMenu = () => {
     pickSeq.current++;
     setBusy(null);
     setMenu(null);
   };
   /**
-   * A free agent in the fixture's gameweek: if he still is (or that is this
-   * week), the Players tab focused on him; signed since, his card.
+   * A free agent in the fixture's gameweek: if he still is, the Players tab
+   * focused on him; signed since, his card.
    */
-  const focusFree = async (leagueId: string, p: Player, gw: number) => {
+  const focusFree = async (leagueId: string, p: Player) => {
     const n = ++pickSeq.current;
-    const homeNow = await queryClient.ensureQueryData(leagueHomeQuery(leagueId)).then(
+    const card = await queryClient.ensureQueryData(leaguePlayerQuery(leagueId, p.player.id)).then(
       (r) => r.data,
       () => undefined,
     );
-    const card =
-      homeNow && homeNow.currentGameweek.number === gw
-        ? undefined
-        : await queryClient.ensureQueryData(leaguePlayerQuery(leagueId, p.player.id)).then(
-            (r) => r.data,
-            () => undefined,
-          );
     if (pickSeq.current !== n) return;
     if (card && currentOwnerId(card) !== null) setCard({ playerId: p.player.id, leagueId });
     else router.push(playersFocusHref(leagueId, p.player.id));
@@ -171,7 +163,7 @@ export function FixtureScreen({ fixtureId }: { fixtureId: string }) {
     return () => {
       haptics.light();
       if (own.kind === 'free') {
-        if (f) void focusFree(own.leagueId, p, f.gameweek);
+        void focusFree(own.leagueId, p);
       } else setMenu({ player: p, own });
     };
   };
