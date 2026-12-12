@@ -150,6 +150,15 @@ export function settingsChange(
       before.followFpl,
       after.followFpl,
     );
+  if (before.tradesInApp !== after.tradesInApp)
+    note(
+      'tradesInApp',
+      after.tradesInApp
+        ? 'league to allow trades in the app (trial; FPL Draft stays the source of truth)'
+        : 'league to stop allowing trades in the app',
+      before.tradesInApp,
+      after.tradesInApp,
+    );
   if (parts.length === 0) return null;
   return { summary: `Changed the ${parts.join(', ')}.`, before: from, after: to };
 }

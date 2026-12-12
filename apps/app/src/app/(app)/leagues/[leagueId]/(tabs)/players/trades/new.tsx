@@ -21,7 +21,7 @@ import { TextField } from '@/components/TextField';
 import { useToast } from '@/components/Toast';
 import { useLayout } from '@/hooks/useLayout';
 import { describeError, moveErrorText, problemErrors } from '@/lib/errors';
-import { FOLLOW_FPL_NOTE, followsFpl } from '@/lib/follow-fpl';
+import { FOLLOW_FPL_NOTE, tradesFollowFpl } from '@/lib/follow-fpl';
 import { ordinal } from '@/lib/leagues';
 import { parseOrigin, withOrigin } from '@/lib/navigation';
 import { MAX_TRADE_MESSAGE, checkTrade, positionSummary, togglePlayer } from '@/lib/trade';
@@ -89,8 +89,9 @@ export default function NewTradeScreen() {
   const check = checkTrade(give, getList, message);
   const deadline = h?.settings.trades.deadlineGameweek ?? null;
   const pastDeadline = h && deadline !== null && h.currentGameweek.number > deadline;
-  // A league that follows FPL Draft makes its trades there (ADR 0018): no builder here.
-  const following = followsFpl(h);
+  // A league that follows FPL Draft makes its trades there (ADR 0018): no
+  // builder here, unless its trades are made here (the trial of ADR 0019).
+  const following = tradesFollowFpl(h);
   const closed = pastDeadline || following;
   const other = h?.standings.find((r) => r.team.id === teamId)?.team ?? theirs.data?.data.team;
 

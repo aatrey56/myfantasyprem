@@ -1,5 +1,7 @@
 import type { Schemas } from '@myfantasyprem/api-client';
 
+import { tradeUndoneText } from '@/lib/follow-fpl';
+
 type Txn = Schemas['Transaction'];
 
 export type ActivityFilter = 'all' | 'waiver' | 'free_agent' | 'trade';
@@ -96,6 +98,9 @@ export function describeTransaction(t: Txn): string {
       return `${t.team.name} ${how} ${t.playerIn.displayName} and dropped ${t.playerOut.displayName}`;
     }
     case 'trade': {
+      if (t.followState === 'undone_by_sync') {
+        return tradeUndoneText(t.offeringTeam.name, t.receivingTeam.name);
+      }
       const verb = t.status === 'vetoed' ? 'trade was vetoed' : 'traded';
       const give = t.offered.map((p) => p.displayName).join(', ');
       const get = t.requested.map((p) => p.displayName).join(', ');

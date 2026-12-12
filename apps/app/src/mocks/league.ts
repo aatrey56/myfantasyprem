@@ -116,6 +116,8 @@ export function leagueSettings(opts: {
     endGameweek: 38,
     // A league created here never follows FPL Draft; an imported one sets it (imported.ts).
     followFpl: false,
+    // The in-app trades trial (ADR 0019): imported leagues only (imported.ts).
+    tradesInApp: false,
   };
 }
 
@@ -1333,6 +1335,7 @@ export function createInSeasonLeague(cfg: InSeasonConfig) {
           status === 'processed' ? new Date(NOW - (hoursAgo - 26) * HOUR).toISOString() : null,
         effectiveGameweek: status === 'processed' ? CURRENT_GW : null,
         failureReason: null,
+        followState: null,
         ...extra,
       },
       votes: new Map(votes.map(([i, v]) => [TEAMS[i]!.id, v])),
@@ -1496,6 +1499,7 @@ export function createInSeasonLeague(cfg: InSeasonConfig) {
         processedAt: null,
         effectiveGameweek: null,
         failureReason: null,
+        followState: null,
       },
       votes: new Map(),
       respondAt: Date.now() + OTHER_MANAGER_RESPONSE_MS,
@@ -1542,7 +1546,11 @@ export function createInSeasonLeague(cfg: InSeasonConfig) {
     s.trade.status = 'processed';
     s.trade.processedAt = new Date().toISOString();
     s.trade.effectiveGameweek = CURRENT_GW + 1;
+    // Executed here while the league follows FPL Draft (ADR 0019): the next
+    // sync confirms or undoes it.
+    if (settings.followFpl) s.trade.followState = 'executed_in_app';
     transactions.unshift({
+      followState: s.trade.followState,
       id: mockId('txn', off + ++txnSeq),
       kind: 'trade',
       occurredAt: s.trade.processedAt,
