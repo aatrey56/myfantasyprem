@@ -1,11 +1,14 @@
 package stats
 
 import (
+	"context"
 	"crypto/sha256"
 	"fmt"
+	"io"
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -148,31 +151,147 @@ func TestSnapshotsStoredOnce(t *testing.T) {
 	})
 }
 
-// The Archiver stores what the ingest does not, in the background: the
-// ingest's kinds and non-JSON bodies are not stored, a repeated payload
-// costs no write, and Close waits for the queue.
+// The Archiver stores every FPL payload in the background, the ingest's
+// kinds too (a bootstrap fetched for fixtures is kept; one the ingest
+// stored as well is one row): non-JSON bodies are not stored, a repeated
+// payload is one row, and Close waits for the queue.
 func TestArchiver(t *testing.T) {
 	repo := NewMemory()
 	var logs strings.Builder
 	a := NewArchiver(repo, slog.New(slog.NewTextHandler(&logs, nil)))
 	go a.Run()
 	now := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
-	a.Add(Snapshot{Kind: "bootstrap", FetchedAt: now, Payload: payload("A")})
+	at := func(i int) time.Time { return now.Add(time.Duration(i) * time.Minute) }
+	// The ingest stored bootstrap A; the Archiver sees the same A later,
+	// then B (a fetch outside the ingest).
+	if err := repo.Apply(ctx, Batch{Snapshots: []Snapshot{{Kind: "bootstrap", FetchedAt: now, Payload: payload("A")}}}); err != nil {
+		t.Fatal(err)
+	}
+	a.Add(Snapshot{Kind: "bootstrap", FetchedAt: at(1), Payload: payload("A")})
+	a.Add(Snapshot{Kind: "bootstrap", FetchedAt: at(2), Payload: payload("B")})
 	a.Add(Snapshot{Kind: "live", Gameweek: 3, FetchedAt: now, Payload: payload("A")})
 	for i := range 3 {
-		a.Add(Snapshot{Kind: "game", FetchedAt: now.Add(time.Duration(i) * time.Minute), Payload: payload("A")})
+		a.Add(Snapshot{Kind: "game", FetchedAt: at(i), Payload: payload("A")})
 	}
 	a.Add(Snapshot{Kind: "entry_picks", Gameweek: 3, Ref: "42", FetchedAt: now, Payload: payload("B")})
 	a.Add(Snapshot{Kind: "element_summary", Ref: "7", FetchedAt: now, Payload: []byte("<html>")})
 	a.Close()
 	a.Add(Snapshot{Kind: "game", FetchedAt: now, Payload: payload("C")}) // after Close: dropped, no panic
-	if repo.SnapshotCount != 2 {
-		t.Fatalf("stored %d snapshots, want 2 (game, entry_picks)", repo.SnapshotCount)
+	// bootstrap A, bootstrap B, live A, game A, entry_picks B.
+	if repo.SnapshotCount != 5 {
+		t.Fatalf("stored %d snapshots, want 5", repo.SnapshotCount)
 	}
-	if got := timeline(t, repo, "entry_picks", 3, "42"); fmt.Sprint(got) != "[B]" {
-		t.Fatalf("entry picks: %v", got)
+	for _, c := range []struct {
+		kind string
+		gw   int
+		ref  string
+		want string
+	}{
+		{"bootstrap", 0, "", "[A B]"},
+		{"live", 3, "", "[A]"},
+		{"game", 0, "", "[A]"},
+		{"entry_picks", 3, "42", "[B]"},
+		{"element_summary", 0, "7", "[]"},
+	} {
+		if got := fmt.Sprint(timeline(t, repo, c.kind, c.gw, c.ref)); got != c.want {
+			t.Errorf("%s: %s, want %s", c.kind, got, c.want)
+		}
 	}
 	if !strings.Contains(logs.String(), "not JSON") {
 		t.Fatalf("logs %q: want the non-JSON body reported", logs.String())
 	}
+}
+
+// Two API instances archive into one store: what one Archiver wrote last
+// is no proof the payload is still the latest, so A by the first, B by
+// the second, A again by the first is a sighting.
+func TestArchiversShareStore(t *testing.T) {
+	repo := NewMemory()
+	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
+	one, two := NewArchiver(repo, quiet), NewArchiver(repo, quiet)
+	go one.Run()
+	go two.Run()
+	now := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
+	add := func(a *Archiver, i int, name string) {
+		a.Add(Snapshot{Kind: "league_details", Ref: "111", FetchedAt: now.Add(time.Duration(i) * time.Minute), Payload: payload(name)})
+		// Wait for the write: the order across Archivers is the test.
+		deadline := time.Now().Add(5 * time.Second)
+		for len(timeline(t, repo, "league_details", 0, "111")) < i+1 && time.Now().Before(deadline) {
+			time.Sleep(time.Millisecond)
+		}
+	}
+	add(one, 0, "A")
+	add(two, 1, "B")
+	add(one, 2, "A")
+	one.Close()
+	two.Close()
+	if got := fmt.Sprint(timeline(t, repo, "league_details", 0, "111")); got != "[A B A again]" {
+		t.Fatalf("timeline %s, want [A B A again]", got)
+	}
+}
+
+// blockingArchive holds every write until its context ends.
+type blockingArchive struct{ started chan struct{} }
+
+func (b blockingArchive) Archive(ctx context.Context, _ Snapshot) error {
+	select {
+	case b.started <- struct{}{}:
+	default:
+	}
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+// Close waits at most Drain: a store that hangs cancels the write in
+// flight, drops the queue and logs how many payloads were lost.
+func TestArchiverDrainDeadline(t *testing.T) {
+	var logs strings.Builder
+	store := blockingArchive{started: make(chan struct{}, 1)}
+	a := NewArchiver(store, slog.New(slog.NewTextHandler(&logs, nil)))
+	a.Drain = 50 * time.Millisecond
+	go a.Run()
+	now := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
+	for i := range 3 {
+		a.Add(Snapshot{Kind: "game", FetchedAt: now, Payload: payload(fmt.Sprint(i))})
+	}
+	<-store.started
+	start := time.Now()
+	a.Close()
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("Close took %v, want about Drain (50ms)", d)
+	}
+	// One cancelled in flight, two never started.
+	if !strings.Contains(logs.String(), "dropped=3") {
+		t.Fatalf("logs %q: want dropped=3", logs.String())
+	}
+	if strings.Contains(logs.String(), "write failed") {
+		t.Fatalf("logs %q: a cancelled write is a drop, not a failure", logs.String())
+	}
+}
+
+// No unique index backs the dedupe (an older image must still write after
+// a rollback): concurrent writers of one new payload still store one row.
+func TestSnapshotsStoredOnceConcurrently(t *testing.T) {
+	impls(t, func(t *testing.T, repo Repo) {
+		at := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
+		var wg sync.WaitGroup
+		errs := make(chan error, 8)
+		for range 8 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				errs <- repo.(Archive).Archive(ctx, Snapshot{Kind: "game", FetchedAt: at, Payload: payload("A")})
+			}()
+		}
+		wg.Wait()
+		close(errs)
+		for err := range errs {
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := fmt.Sprint(timeline(t, repo, "game", 0, "")); got != "[A]" {
+			t.Fatalf("timeline %s, want one row", got)
+		}
+	})
 }

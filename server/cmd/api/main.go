@@ -181,10 +181,11 @@ func run(ctx context.Context, getenv func(string) string, logOut io.Writer, read
 			}
 		}
 	}
-	// Every FPL answer the ingest does not store (league endpoints, classic
-	// FPL, gameweek status) is archived raw, deduplicated, off the fetching
-	// goroutine; collected FPL data is never pruned unless SNAPSHOTS_KEEP
-	// is set. Closed (drained) after the poller and jobs stop, before the
+	// Every FPL answer (league endpoints, classic FPL, gameweek status, and
+	// bootstrap or live fetched outside an ingest) is archived raw,
+	// deduplicated, off the fetching goroutine; collected FPL data is never
+	// pruned unless SNAPSHOTS_KEEP is set. Closed (drained, at most
+	// stats.DefaultArchiveDrain) after the poller and jobs stop, before the
 	// pool closes.
 	var archive func(fpl.Response)
 	if st, ok := opts.Stats.(stats.Archive); ok {
