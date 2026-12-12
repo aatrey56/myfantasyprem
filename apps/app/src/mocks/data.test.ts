@@ -193,9 +193,13 @@ describe('mock data invariants', () => {
         expect(s.bonus).toBe(sum('bonus'));
         expect(s.expectedGoalInvolvements).toBeCloseTo(s.expectedGoals! + s.expectedAssists!, 2);
         expect(s.tackles!).toBeLessThanOrEqual(s.cbit!);
-        // FPL's DC count: CBIT for DEF and GKP, CBIRT for MID and FWD.
+        // FPL's DC count: CBIT for DEF, CBIRT for MID and FWD, always 0 for GKP.
         expect(s.defensiveContribution).toBe(
-          p.position === 'MID' || p.position === 'FWD' ? s.cbit! + s.recoveries! : s.cbit,
+          p.position === 'GKP'
+            ? 0
+            : p.position === 'MID' || p.position === 'FWD'
+              ? s.cbit! + s.recoveries!
+              : s.cbit,
         );
         if (p.position === 'DEF' && s.defensiveContributionPoints)
           expect(s.cbit!).toBeGreaterThanOrEqual(10);
