@@ -393,6 +393,7 @@ export function useProposeTrade(leagueId: string) {
                 processedAt: null,
                 effectiveGameweek: null,
                 failureReason: null,
+                followState: null,
                 viewerActions: [],
               },
               ...trades,

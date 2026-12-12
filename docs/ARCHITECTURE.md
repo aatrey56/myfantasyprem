@@ -265,7 +265,7 @@ league_refs        (league_id, entity team|match|transaction|trade, provider, ex
 trades             (id trd_ PK, league_id, offering_team_id, receiving_team_id, status, message,
                     created_at, expires_at, responded_at, review_ends_at, processed_at,
                     review_mode NULL, decided_by NULL, decision_reason NULL, failure_reason NULL,
-                    effective_gw NULL)
+                    effective_gw NULL, follow_state NULL)  -- follow_state: ADR 0019
 trade_items        (trade_id → trades, player_id → players, from_team_id, ord)  PK(trade_id, player_id)
 trade_votes        (trade_id → trades, team_id → teams, vote)  PK(trade_id, team_id)  -- a withdrawn veto deletes its row
 commissioner_moves (seq identity, id cmv_, league_id, actor_id NULL, action, summary, team_ids text[],
@@ -826,6 +826,11 @@ following: `mirror_sync.follow_since`). The commissioner can turn follow mode of
 commissioner move); the league is then playable here exactly like a
 native league (owner decision 2026-10-14) and is re-synced only on
 request, which replaces every move made here since the last one.
+As a trial (ADR 0019, `settings.tradesInApp`) the commissioner of a
+following league can let trades be made and executed here; FPL Draft still
+wins: a re-sync keeps those trades and marks each `confirmed_in_fpl` (FPL
+Draft has the players where the trade put them) or `undone_by_sync` (a feed
+entry and a notification), `mirror.SettleAppTrades`.
 
 - **Plan, reset, apply, verify** (`internal/mirror`). `Build` turns FPL's
   snapshot into a plan: seats, settings, the draft, rosters replayed from

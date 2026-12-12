@@ -10,7 +10,7 @@ import { ArrowDown, ArrowLeftRight, ArrowUp, Check, Clock, Shield } from '../ico
 import { PlayerName } from '../players/PlayerCardContext';
 import { PlayerAvatar } from '../PlayerRow';
 import { useLayout } from '@/hooks/useLayout';
-import { FOLLOW_FPL_REVIEW } from '@/lib/follow-fpl';
+import { FOLLOW_FPL_REVIEW, tradeFollowStatus } from '@/lib/follow-fpl';
 import { formatAgo, formatDateTime, formatRelative } from '@/lib/time';
 import {
   pendingOnFPL,
@@ -108,6 +108,8 @@ export function TradeCard({ trade, myTeamId, now, onAction, busy, following }: P
   const { isWide } = useLayout();
   const onFPL = pendingOnFPL(trade);
   const st = tradeStatusLabel(trade.status, onFPL);
+  // A trade executed here while the league follows FPL Draft (ADR 0019).
+  const follow = tradeFollowStatus(trade.followState);
   const involved =
     myTeamId !== undefined &&
     (trade.offeringTeam.id === myTeamId || trade.receivingTeam.id === myTeamId);
@@ -275,6 +277,17 @@ export function TradeCard({ trade, myTeamId, now, onAction, busy, following }: P
       ) : null}
       {trade.status === 'vetoed' && review?.decidedBy ? (
         <AppText variant="meta" muted>{`Vetoed by ${review.decidedBy.displayName}`}</AppText>
+      ) : null}
+      {follow ? (
+        <View
+          testID="trade-follow-state"
+          style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flexWrap: 'wrap' }}
+        >
+          <Pill label={follow.label} tone={follow.tone} testID="trade-follow-label" />
+          <AppText variant="meta" muted style={{ flex: 1, minWidth: 160 }}>
+            {follow.text}
+          </AppText>
+        </View>
       ) : null}
       {trade.status === 'processed' && trade.effectiveGameweek ? (
         <AppText

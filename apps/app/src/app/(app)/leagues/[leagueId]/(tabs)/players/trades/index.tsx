@@ -21,7 +21,7 @@ import { useToast } from '@/components/Toast';
 import { TradeBlockCarousel } from '@/components/trades/TradeBlock';
 import { confirmCopy, TradeCard } from '@/components/trades/TradeCard';
 import { moveErrorText } from '@/lib/errors';
-import { followsFpl } from '@/lib/follow-fpl';
+import { TRADES_IN_APP_NOTE, tradesFollowFpl, tradesInApp } from '@/lib/follow-fpl';
 import { splitTrades, tradeStatusLabel } from '@/lib/trade';
 import { useTheme } from '@/theme';
 import { flattenUnique } from '@/lib/pages';
@@ -63,8 +63,10 @@ export default function TradesScreen() {
   const now = useNow(30_000);
   const home = useLeagueContext(leagueId);
   const myTeamId = home.data?.data.viewer.team?.id;
-  // Trades are proposed, answered and reviewed in FPL Draft (ADR 0018).
-  const following = followsFpl(home.data?.data);
+  // Trades are proposed, answered and reviewed in FPL Draft (ADR 0018),
+  // unless the league makes them here (the trial of ADR 0019).
+  const following = tradesFollowFpl(home.data?.data);
+  const inApp = tradesInApp(home.data?.data);
   const trades = useTrades(leagueId);
   const respond = useRespondToTrade(leagueId);
   const [list, setList] = useState<Tab>(parseTab(tab));
@@ -87,6 +89,7 @@ export default function TradesScreen() {
         onTrades={() => setList('active')}
       />
       {following ? <FollowFplNote /> : null}
+      {inApp ? <FollowFplNote text={TRADES_IN_APP_NOTE} testID="trades-in-app-note" /> : null}
       <TradeBlockCarousel leagueId={leagueId} myTeamId={myTeamId} />
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
         <AppText

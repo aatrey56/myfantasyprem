@@ -168,6 +168,10 @@ func (t memTx) LoadState(_ context.Context, leagueID string) (*State, error) {
 	return t.m.stateLocked(leagueID), nil
 }
 
+func (t memTx) Trades(_ context.Context, leagueID string) ([]Trade, error) {
+	return t.m.tradesLocked(leagueID), nil
+}
+
 func (t memTx) SaveState(_ context.Context, s *State) error {
 	if s.orig == nil {
 		return errors.New("league: SaveState without LoadState")
@@ -199,6 +203,13 @@ func (t memTx) SaveState(_ context.Context, s *State) error {
 			}
 		}
 		x.claims = slices.DeleteFunc(x.claims, func(cl Claim) bool { return cl.Status != ClaimPending })
+		// A trade made here while the league follows FPL Draft stays, with
+		// its feed entries (docs/adr/0019).
+		for _, tr := range x.trades {
+			if tr.FollowState != "" {
+				named[tr.ID] = true
+			}
+		}
 		x.trades = slices.DeleteFunc(x.trades, func(tr Trade) bool { return !TradeOpen(tr.Status) && !named[tr.ID] })
 		x.txns = slices.DeleteFunc(x.txns, func(tx Txn) bool { return !named[tx.ID] && (tx.TradeID == "" || !named[tx.TradeID]) })
 	}
@@ -216,6 +227,14 @@ func (t memTx) SaveState(_ context.Context, s *State) error {
 			x.trades[i] = tr
 		} else {
 			x.trades = append(x.trades, tr)
+		}
+	}
+	for id, mk := range c.TradeFollow {
+		if i := slices.IndexFunc(x.trades, func(o Trade) bool { return o.ID == id }); i >= 0 {
+			tr := &x.trades[i]
+			tr.FollowState = cmp.Or(mk.State, tr.FollowState)
+			tr.ConfirmedBy = cmp.Or(mk.ConfirmedBy, tr.ConfirmedBy)
+			tr.FollowNotified = cmp.Or(mk.Notified, tr.FollowNotified)
 		}
 	}
 	x.txns = append(x.txns, c.NewTxns[len(s.orig.NewTxns):]...)

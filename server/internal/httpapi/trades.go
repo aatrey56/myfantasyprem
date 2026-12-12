@@ -40,6 +40,7 @@ func tradeBody(l *league.League, w *league.World, n names, t league.Trade, userI
 		f := TradeFailure(t.FailureReason)
 		body.FailureReason = &f
 	}
+	body.FollowState = followState(t.FollowState)
 	if t.ReviewMode != "" {
 		veto, allow := trades.Tally(l, t)
 		r := TradeReviewState{Mode: TradeReview(t.ReviewMode), EndsAt: t.ReviewEndsAt, VetoVotes: veto, AllowVotes: allow}
@@ -89,8 +90,14 @@ func (s *Server) ListTrades(ctx context.Context, r ListTradesRequestObject) (Lis
 	if err != nil {
 		return failLeague[ListTradesdefaultApplicationProblemPlusJSONResponse](ctx, err)
 	}
+	// An FPL Draft trade that confirmed one made here is listed once, as
+	// that one (docs/adr/0019).
+	twins := league.ConfirmedTwins(v.Trades)
 	var items []league.Trade
 	for _, t := range v.Trades {
+		if twins[t.ID] {
+			continue
+		}
 		if q.Status != nil {
 			if *q.Status == ListTradesParamsStatusOpen {
 				if !league.TradeOpen(t.Status) {
@@ -253,4 +260,14 @@ func (s *Server) ReviewTrade(ctx context.Context, r ReviewTradeRequestObject) (R
 		return fail[ReviewTradedefaultApplicationProblemPlusJSONResponse](deref(p)), err
 	}
 	return ReviewTrade200JSONResponse(body), nil
+}
+
+// followState is a trade's verdict in a league that follows FPL Draft
+// (docs/adr/0019), or nil.
+func followState(s string) *TradeFollowState {
+	if s == "" {
+		return nil
+	}
+	f := TradeFollowState(s)
+	return &f
 }

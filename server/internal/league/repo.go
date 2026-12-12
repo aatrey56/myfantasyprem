@@ -82,6 +82,10 @@ type Tx interface {
 	// LoadState returns the league's State with the league locked for
 	// update, or nil when it does not exist.
 	LoadState(ctx context.Context, leagueID string) (*State, error)
+	// Trades lists every trade of the league, closed ones included,
+	// newest first, read in this transaction (after LoadState: under the
+	// league's lock).
+	Trades(ctx context.Context, leagueID string) ([]Trade, error)
 	// SaveState writes what changed since LoadState.
 	SaveState(ctx context.Context, s *State) error
 	// Schedule runs a job at a time, committed with this transaction on
