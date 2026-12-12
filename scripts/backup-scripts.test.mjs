@@ -88,6 +88,7 @@ test('local-only: dumps, verifies, writes the checksum, never uploads, pings the
   assert.equal(r.stdout.trim(), sb.dumps()[0]);
   assert.ok(existsSync(join(sb.local, `${sb.dumps()[0]}.sha256`)));
   assert.match(sb.calls(), /pg_restore --list/);
+  assert.match(sb.calls(), /pg_dump --format=custom --compress=zstd:level=9,long /);
   assert.doesNotMatch(sb.calls(), /rclone/);
   assert.match(sb.calls(), /wget .* http:\/\/hc\/x$/m);
 });

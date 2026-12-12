@@ -686,7 +686,8 @@ in. Browser devtools show no CSP errors.
 
 - Nightly at 03:15 UTC (`systemctl list-timers myfantasyprem-backup.timer`)
   plus one before every `deploy` (named `<db>-<time>-predeploy.dump`):
-  `pg_dump` custom format, compressed, checked with `pg_restore --list`,
+  `pg_dump` custom format, zstd-compressed (`zstd:level=9,long`; far smaller
+  than gzip on the repetitive FPL snapshot JSON, and `pg_restore` detects it), checked with `pg_restore --list`,
   with a SHA-256 file. The newest `BACKUP_LOCAL_KEEP` (default 7, tagged
   predeploy dumps included) stay on the VM (volume `backups`; this replaces
   the old 3-day rule). With R2 configured (`BACKUP_S3_ACCESS_KEY_ID` and
