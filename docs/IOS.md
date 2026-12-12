@@ -258,7 +258,8 @@ agree on it:
 
 1. In `release.env`, set `APP_UPDATES_URL`, `APP_BUNDLE_ID`,
    `APPLE_SIGN_IN` and `APP_RUNTIME_VERSION` (any `APP_*` the build needs,
-   such as `APP_HTTP_HOSTS`, too). The script writes them to the worktree's
+   such as `APP_HTTP_HOSTS`, too, and `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID`
+   when the phone build has Google sign-in). The script writes them to the worktree's
    `apps/app/.env.local` with `EXPO_PUBLIC_API_BASE_URL` and
    `EXPO_PUBLIC_BRANDED_ASSETS`, after the web build so the web never sees
    them.
