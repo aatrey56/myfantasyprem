@@ -637,9 +637,12 @@ read-only (ADR 0016): nothing in the league changes.
 
 ## Leagues that follow FPL Draft (automatic re-syncs)
 
-An imported league follows FPL Draft by default (ADR 0018): moves are made
-on FPL Draft, refused here (409 `league-follows-fpl`), and automatic
-re-syncs keep the league up to date.
+An imported league follows FPL Draft by default (ADR 0018): it is played
+here (every move, ADR 0019) and automatic re-syncs make it match FPL
+Draft, undoing moves made only here (feed entries and trades marked
+`undone_by_sync`, `follow_sync_undone` and `trade_failed` notices; logs
+`re-sync: moves made here not checked` / `trades made here` on a
+settlement panic, which never fails the sync).
 
 - Which leagues follow: `SELECT l.id, l.name FROM leagues l JOIN LATERAL
 (SELECT settings FROM league_settings WHERE league_id = l.id ORDER BY

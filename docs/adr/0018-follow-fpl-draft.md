@@ -56,6 +56,11 @@ at the moments FPL Draft changes it.
 
 ### What follow mode switches off
 
+> Superseded by ADR 0019 (2026-12-12): every move is made here in a
+> following league; only the league name and the settings FPL Draft owns
+> are still refused, and the tick runs its waivers and trades. Each applied
+> sync settles the moves made here. The rest of this section is history.
+
 FPL Draft owns these, so a following league answers them with 409
 `league-follows-fpl` ("This league follows FPL Draft: make this move in FPL
 Draft. It shows here after the next sync."), checked by `league.CheckMoves`
