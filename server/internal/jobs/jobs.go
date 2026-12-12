@@ -62,7 +62,8 @@ type Runner struct {
 	// PruneSnapshots keeps the newest n stat snapshots per kind and
 	// gameweek plus every final one; nil skips.
 	PruneSnapshots func(ctx context.Context, keep int) (int, error)
-	// KeepSnapshots is n for PruneSnapshots (default 50).
+	// KeepSnapshots is n for PruneSnapshots. 0 (the default) keeps every
+	// snapshot: collected FPL data is never pruned unless configured.
 	KeepSnapshots int
 	// PruneAuth drops expired or used magic links and expired sessions
 	// (auth.Service.Prune); nil skips.
@@ -181,7 +182,7 @@ func (r *Runner) remind(ctx context.Context, leagueID string) {
 
 // Prune is the housekeeping: realtime events older than five minutes,
 // stat snapshots beyond the newest KeepSnapshots per kind and gameweek
-// (final ones are kept), expired or used magic links, expired sessions,
+// when KeepSnapshots is set (final ones are kept), expired or used magic links, expired sessions,
 // and idempotency records over a day old.
 func (r *Runner) Prune(ctx context.Context) error {
 	var errs []error
@@ -190,11 +191,8 @@ func (r *Runner) Prune(ctx context.Context) error {
 		errs = append(errs, err)
 		r.log().DebugContext(ctx, "pruned realtime events", "count", n)
 	}
-	if r.PruneSnapshots != nil {
+	if r.PruneSnapshots != nil && r.KeepSnapshots > 0 {
 		keep := r.KeepSnapshots
-		if keep <= 0 {
-			keep = 50
-		}
 		n, err := r.PruneSnapshots(ctx, keep)
 		errs = append(errs, err)
 		if n > 0 {

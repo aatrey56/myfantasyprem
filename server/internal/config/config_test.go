@@ -56,7 +56,8 @@ func TestLoadRejectsBadValues(t *testing.T) {
 		{"POLLER_SOURCE": "scraper"},
 		{"JOBS_ENABLED": "sometimes"},
 		{"JOBS_TICK": "100ms"},
-		{"SNAPSHOTS_KEEP": "0"},
+		{"SNAPSHOTS_KEEP": "-1"},
+		{"SNAPSHOTS_KEEP": "all"},
 		{"DATABASE_MAX_CONNS": "0"},
 		{"DATABASE_MAX_CONNS": "ten"},
 		{"APP_URL": "app.example"},
@@ -231,7 +232,7 @@ func TestLoadDatabaseMaxConns(t *testing.T) {
 
 func TestLoadJobsAndRealtime(t *testing.T) {
 	cfg, err := Load(env(nil))
-	if err != nil || !cfg.JobsEnabled || cfg.JobsTick != 15*time.Second || cfg.SnapshotsKeep != 50 || cfg.RealtimeURL != "" {
+	if err != nil || !cfg.JobsEnabled || cfg.JobsTick != 15*time.Second || cfg.SnapshotsKeep != 0 || cfg.RealtimeURL != "" {
 		t.Fatalf("defaults: %+v %v", cfg, err)
 	}
 	cfg, err = Load(env(map[string]string{"JOBS_ENABLED": "false", "JOBS_TICK": "5s", "SNAPSHOTS_KEEP": "10",
@@ -240,6 +241,16 @@ func TestLoadJobsAndRealtime(t *testing.T) {
 	if err != nil || cfg.JobsEnabled || cfg.JobsTick != 5*time.Second || cfg.SnapshotsKeep != 10 || cfg.RealtimeURL != "wss://api.example/v1/realtime" ||
 		len(cfg.AppleClientIDs) != 2 || cfg.AppleClientIDs[1] != "com.example.web" || len(cfg.GoogleClientIDs) != 1 {
 		t.Fatalf("overrides: %+v %v", cfg, err)
+	}
+	// Compose's default, which the image before keep-all reads as "keep
+	// a billion": no pruning here either.
+	for _, v := range []string{"1000000000", "2000000000", "0"} {
+		if cfg, err := Load(env(map[string]string{"SNAPSHOTS_KEEP": v})); err != nil || cfg.SnapshotsKeep != 0 {
+			t.Fatalf("SNAPSHOTS_KEEP=%s: keep %d, %v; want 0 (keep all)", v, cfg.SnapshotsKeep, err)
+		}
+	}
+	if cfg, err := Load(env(map[string]string{"SNAPSHOTS_KEEP": "999999999"})); err != nil || cfg.SnapshotsKeep != 999999999 {
+		t.Fatalf("SNAPSHOTS_KEEP=999999999: keep %d, %v", cfg.SnapshotsKeep, err)
 	}
 }
 

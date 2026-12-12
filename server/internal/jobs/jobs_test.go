@@ -120,6 +120,28 @@ func TestPruneClearsAuthAndIdempotency(t *testing.T) {
 	}
 }
 
+// Stat snapshots are kept forever unless KeepSnapshots is set: the prune
+// job only calls PruneSnapshots with an explicit keep.
+func TestPruneKeepsSnapshotsByDefault(t *testing.T) {
+	e := leaguetest.New(t, nil)
+	r := runner(e, nil)
+	calls, kept := 0, 0
+	r.PruneSnapshots = func(_ context.Context, keep int) (int, error) { calls++; kept = keep; return 0, nil }
+	if err := r.Run(e.Ctx, PruneArgs{}); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 0 {
+		t.Fatalf("PruneSnapshots called %d times with keep %d, want never by default", calls, kept)
+	}
+	r.KeepSnapshots = 7
+	if err := r.Run(e.Ctx, PruneArgs{}); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 || kept != 7 {
+		t.Fatalf("with KeepSnapshots 7: calls %d, keep %d", calls, kept)
+	}
+}
+
 // The memory scheduler runs a job at its time, outside the transaction
 // that scheduled it.
 func TestMemorySchedulerRunsClockJobs(t *testing.T) {

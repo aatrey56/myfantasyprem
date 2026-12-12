@@ -233,10 +233,15 @@ type Mapping struct {
 	ID         string
 }
 
-// Snapshot is a raw upstream payload for the audit log.
+// Snapshot is a raw upstream payload for the audit log (stat_snapshots).
+// Collected payloads are kept forever and stored once per kind, gameweek
+// and ref.
 type Snapshot struct {
-	Kind      string // bootstrap | live
-	Gameweek  int    // 0 when not per gameweek
+	Kind     string // bootstrap | live (ingest); others from the Archiver
+	Gameweek int    // 0 when not per gameweek
+	// Ref keys payloads per league, entry or player (an FPL id); "" for
+	// the rest.
+	Ref       string
 	FetchedAt time.Time
 	Payload   []byte
 }

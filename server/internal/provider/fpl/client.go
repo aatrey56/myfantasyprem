@@ -81,6 +81,24 @@ type Options struct {
 	Sleep func(ctx context.Context, d time.Duration) error
 	// Now is the clock; tests replace it.
 	Now func() time.Time
+	// Archive, if set, receives every successful response, raw, for the
+	// archive of collected FPL data (stats.Archiver). It must not block:
+	// it runs on the fetching goroutine. A 304 passes the previous body.
+	Archive func(Response)
+}
+
+// Response is one successful FPL answer for Options.Archive.
+type Response struct {
+	// Kind names the endpoint (see classify): bootstrap, live, game,
+	// event_status, league_details, league_element_status, draft_choices,
+	// league_transactions, league_trades, entry_picks, classic_bootstrap,
+	// element_summary; other for a path it does not know.
+	Kind     string
+	Gameweek int    // for live and entry_picks; 0 otherwise
+	Ref      string // the FPL league, entry or classic element id; the path for other
+	// FetchedAt is when the answer arrived.
+	FetchedAt time.Time
+	Body      []byte
 }
 
 // Client is a provider.StatsSource on FPL Draft. Safe for concurrent use.
@@ -186,12 +204,12 @@ func retryableStatus(code int) bool {
 // retries and returns the body. A 404 is provider.ErrNotFound; other
 // failures wrap provider.ErrUpstream.
 func (c *Client) get(ctx context.Context, path string) ([]byte, error) {
-	return c.getFrom(ctx, c.opts.BaseURL, path)
+	return c.getFrom(ctx, false, path)
 }
 
 // getClassic is get on classic FPL, with the same pacing and User-Agent.
 func (c *Client) getClassic(ctx context.Context, path string) ([]byte, error) {
-	return c.getFrom(ctx, c.opts.ClassicBaseURL, path)
+	return c.getFrom(ctx, true, path)
 }
 
 // getClassicOnce is one attempt at path on classic FPL, bounded by
@@ -203,14 +221,69 @@ func (c *Client) getClassicOnce(ctx context.Context, path string) ([]byte, error
 	if err != nil {
 		return nil, fmt.Errorf("fpl: GET %s: %w: %w", path, provider.ErrUpstream, err)
 	}
+	c.archive(true, path, body)
 	return body, nil
 }
 
-func (c *Client) getFrom(ctx context.Context, base, path string) ([]byte, error) {
+// archive hands a successful answer to Options.Archive.
+func (c *Client) archive(classic bool, path string, body []byte) {
+	if c.opts.Archive == nil {
+		return
+	}
+	kind, gw, ref := classify(classic, path)
+	c.opts.Archive(Response{Kind: kind, Gameweek: gw, Ref: ref, FetchedAt: c.opts.Now().UTC(), Body: body})
+}
+
+// classify names the endpoint of path, with its gameweek and FPL id.
+func classify(classic bool, path string) (kind string, gameweek int, ref string) {
+	p := strings.Split(strings.Trim(path, "/"), "/")
+	switch {
+	case classic && len(p) == 1 && p[0] == "bootstrap-static":
+		return "classic_bootstrap", 0, ""
+	case classic && len(p) == 2 && p[0] == "element-summary":
+		return "element_summary", 0, p[1]
+	case classic:
+	case len(p) == 1 && p[0] == "bootstrap-static":
+		return "bootstrap", 0, ""
+	case len(p) == 1 && p[0] == "game":
+		return "game", 0, ""
+	case len(p) == 2 && p[0] == "pl" && p[1] == "event-status":
+		return "event_status", 0, ""
+	case len(p) == 3 && p[0] == "event" && p[2] == "live":
+		if gw, err := strconv.Atoi(p[1]); err == nil {
+			return "live", gw, ""
+		}
+	case len(p) == 3 && p[0] == "league" && p[2] == "details":
+		return "league_details", 0, p[1]
+	case len(p) == 3 && p[0] == "league" && p[2] == "element-status":
+		return "league_element_status", 0, p[1]
+	case len(p) == 3 && p[0] == "draft" && p[2] == "choices":
+		return "draft_choices", 0, p[1]
+	case len(p) == 4 && p[0] == "draft" && p[1] == "league" && p[3] == "transactions":
+		return "league_transactions", 0, p[2]
+	case len(p) == 4 && p[0] == "draft" && p[1] == "league" && p[3] == "trades":
+		return "league_trades", 0, p[2]
+	case len(p) == 4 && p[0] == "entry" && p[2] == "event":
+		if gw, err := strconv.Atoi(p[3]); err == nil {
+			return "entry_picks", gw, p[1]
+		}
+	}
+	if classic {
+		return "other", 0, "classic:" + path
+	}
+	return "other", 0, path
+}
+
+func (c *Client) getFrom(ctx context.Context, classic bool, path string) ([]byte, error) {
+	base := c.opts.BaseURL
+	if classic {
+		base = c.opts.ClassicBaseURL
+	}
 	var lastErr error
 	for attempt := 1; attempt <= c.opts.MaxAttempts; attempt++ {
 		body, err := c.once(ctx, base+path)
 		if err == nil {
+			c.archive(classic, path, body)
 			return body, nil
 		}
 		lastErr = err
