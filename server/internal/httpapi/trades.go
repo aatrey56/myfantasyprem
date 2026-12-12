@@ -90,8 +90,14 @@ func (s *Server) ListTrades(ctx context.Context, r ListTradesRequestObject) (Lis
 	if err != nil {
 		return failLeague[ListTradesdefaultApplicationProblemPlusJSONResponse](ctx, err)
 	}
+	// An FPL Draft trade that confirmed one made here is listed once, as
+	// that one (docs/adr/0019).
+	twins := league.ConfirmedTwins(v.Trades)
 	var items []league.Trade
 	for _, t := range v.Trades {
+		if twins[t.ID] {
+			continue
+		}
 		if q.Status != nil {
 			if *q.Status == ListTradesParamsStatusOpen {
 				if !league.TradeOpen(t.Status) {

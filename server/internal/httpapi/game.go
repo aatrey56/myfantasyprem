@@ -1347,8 +1347,21 @@ func (s *Server) ListTransactions(ctx context.Context, req ListTransactionsReque
 	if err != nil {
 		return nil, err
 	}
+	// An FPL Draft trade that confirmed one made here shows once, as that
+	// one (docs/adr/0019).
+	twins := map[string]bool{}
+	if l.Source == league.SourceFPL {
+		trs, err := s.leagues.Repo().Trades(ctx, req.LeagueId)
+		if err != nil {
+			return nil, err
+		}
+		twins = league.ConfirmedTwins(trs)
+	}
 	var items []league.Txn
 	for _, x := range all {
+		if x.TradeID != "" && twins[x.TradeID] {
+			continue
+		}
 		if q.Kind == nil || string(*q.Kind) == x.Kind {
 			items = append(items, x)
 		}

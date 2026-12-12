@@ -29,31 +29,45 @@ here, while FPL Draft stays the ultimate truth.
   are refused again; open ones wait for the next re-sync as in 0018.
 - A trade executed here while the league follows FPL Draft is marked
   `executed_in_app` (`Trade.FollowState`, column `trades.follow_state`,
-  migration 31), and so is its feed entry.
+  migration 31 with `confirmed_by` and `follow_notified`), and so is its
+  feed entry.
 - Syncs are unchanged: FPL Draft wins. A re-sync keeps these trades and
   their feed entries instead of dropping them as local moves, and keeps
   open trades made here open while the trial is on (they are checked
   against the rosters when they execute). After it applies FPL's rosters,
   `mirror.SettleAppTrades` decides each `executed_in_app` (or earlier
-  undone) trade, comparing player sets per team:
-  - `confirmed_in_fpl` when each team holds every player the trade gave it,
-    or FPL Draft lists a processed trade between the two teams with the
-    same players (either team offering). Final.
+  undone) trade, comparing player sets per team. It reads the league's
+  trades in the sync's transaction, under the league's lock, so a trade
+  executed while the sync fetched FPL Draft is settled by that sync.
+  - `confirmed_in_fpl` when FPL Draft lists a processed trade between the
+    two teams with the same players (either team offering), processed (at
+    the waiver deadline after its acceptance) at or after the trade was
+    made here, and not already paired: each FPL trade confirms one trade
+    made here, the oldest first, and is recorded on it
+    (`trades.confirmed_by`). Without one, when each team holds every
+    player the trade gave it. Final. The paired FPL trade is the same
+    trade: it is not announced ("Trade processed", "Trade in your
+    league"), and the trade list and the feed hide it and its entry,
+    showing the trade made here as confirmed.
   - left as is while FPL Draft lists that trade as accepted and not yet
     processed;
   - otherwise `undone_by_sync`, once: a feed entry (a trade entry with
     `followState: undone_by_sync`, "Trade between X and Y was undone by the
     FPL Draft sync — it wasn't made in FPL Draft") and a `trade_failed`
     notification to both managers (key `trade:<id>:undone_by_sync`).
-    It never fails the sync: a failed read of the trades only delays the
-    verdicts, a panic is logged and leaves them as they were.
+    The notices go right after the verdicts commit; the trade records
+    which verdict's notice went out (`trades.follow_notified`), so a sync
+    (an unchanged one too) sends any an earlier sync failed to send or
+    died before sending, and the key sends each once.
+    It never fails the sync: a panic is logged and leaves the verdicts as
+    they were.
 
 ## Consequences
 
 - An automatic re-sync only applies when FPL's fingerprint changes (0018),
   so a trade made here only in the app stays until FPL Draft next changes
   the league (at the latest its next waiver run).
-- Rolling back to an API older than this ADR ignores the column: its
+- Rolling back to an API older than this ADR ignores the columns: its
   re-syncs drop these trades like any other local move.
 - If the trial ends, turn the setting off; the verdicts and feed entries
   stay as history.
