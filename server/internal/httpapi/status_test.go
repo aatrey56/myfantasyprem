@@ -396,6 +396,7 @@ func TestPlayerGameStatsOnTheDemoWorld(t *testing.T) {
 				"goals_conceded": s.GoalsConceded, "own_goals": s.OwnGoals, "penalties_saved": s.PenaltiesSaved,
 				"penalties_missed": s.PenaltiesMissed, "yellow_cards": s.YellowCards, "red_cards": s.RedCards,
 				"saves": s.Saves, "bps": s.Bps, "recoveries": s.Recoveries, "tackles": s.Tackles,
+				"defensive_contribution": s.DefensiveContribution,
 			}
 			for k, v := range ints {
 				if v == nil || float64(*v) != num(k) {

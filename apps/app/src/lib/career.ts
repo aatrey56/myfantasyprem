@@ -1,5 +1,7 @@
 import type { Schemas } from '@myfantasyprem/api-client';
 
+import { defensiveCount } from '@/lib/gamelog';
+
 /**
  * The player card's "Seasons" table: the season in progress on
  * top, then one row per finished season, newest first, and a career row. A
@@ -9,12 +11,8 @@ import type { Schemas } from '@myfantasyprem/api-client';
  */
 export type PastSeason = Schemas['PlayerSeasonTotals'];
 
-/**
- * A table row: a season's totals plus `dcGames`, the matches with full
- * defensive-contribution points. That needs per-gameweek points, so only
- * the current season has it; finished seasons have totals only (null).
- */
-export type CareerSeason = PastSeason & { dcGames: number | null; current?: boolean };
+/** A table row: a season's totals; `current` marks the season in progress. */
+export type CareerSeason = PastSeason & { current?: boolean };
 export type CareerKey = Exclude<keyof CareerSeason, 'season' | 'current'>;
 
 export type CareerColumn = {
@@ -27,8 +25,6 @@ export type CareerColumn = {
   positions?: readonly string[];
 };
 
-const OUTFIELD = ['DEF', 'MID', 'FWD'] as const;
-
 export const CAREER_COLUMNS: readonly CareerColumn[] = [
   { key: 'points', label: 'PTS', title: 'Points', decimals: 0 },
   { key: 'minutes', label: 'MIN', title: 'Minutes', decimals: 0 },
@@ -39,11 +35,11 @@ export const CAREER_COLUMNS: readonly CareerColumn[] = [
   { key: 'saves', label: 'SV', title: 'Saves', decimals: 0, positions: ['GKP'] },
   { key: 'penaltiesSaved', label: 'PS', title: 'Penalties saved', decimals: 0, positions: ['GKP'] },
   {
-    key: 'dcGames',
+    key: 'defensiveContribution',
     label: 'DC',
-    title: 'Matches with full defensive-contribution points',
+    title: 'Defensive contributions',
     decimals: 0,
-    positions: OUTFIELD,
+    positions: ['DEF', 'MID', 'FWD'],
   },
   { key: 'goalsConceded', label: 'GC', title: 'Goals conceded', decimals: 0 },
   { key: 'bonus', label: 'B', title: 'Bonus', decimals: 0 },
@@ -63,7 +59,7 @@ export const CAREER_COLUMNS: readonly CareerColumn[] = [
   { key: 'ownGoals', label: 'OG', title: 'Own goals', decimals: 0 },
 ];
 
-/** The columns for a position: saves and pens saved for goalkeepers, DC for outfield players. */
+/** The columns for a position: saves and pens saved for goalkeepers only. */
 export function careerColumns(position: string): CareerColumn[] {
   return CAREER_COLUMNS.filter((c) => !c.positions || c.positions.includes(position));
 }
@@ -77,14 +73,14 @@ export function seasonLabel(season: string): string {
 
 type Stats = Schemas['PlayerGameStats'];
 type Current = Pick<Schemas['PlayerDetail'], 'season' | 'totalPoints' | 'minutes' | 'gameweeks'> &
-  Partial<Pick<Schemas['PlayerDetail'], 'starts'>>;
+  Partial<Pick<Schemas['PlayerDetail'], 'starts'>> & { player?: { position: string } };
 
 /**
  * The season in progress as a row, from the card's per-gameweek stats:
  * each stat summed over the gameweeks that sent it (null when none did),
- * points and minutes from the season totals, and `dcGames` the gameweeks
- * with defensive-contribution points (two in a double where both earned
- * them). Null before the player's first game.
+ * points and minutes from the season totals, and DC the sum of each
+ * gameweek's defensive contribution count (defensiveCount). Null before the
+ * player's first game.
  */
 export function currentSeasonRow(d: Current): CareerSeason | null {
   if (d.gameweeks.length === 0) return null;
@@ -96,7 +92,11 @@ export function currentSeasonRow(d: Current): CareerSeason | null {
     }
     return out === null ? null : Number(out.toFixed(decimals));
   };
-  const dc = d.gameweeks.filter((g) => g.stats.defensiveContributionPoints !== null);
+  let dc: number | null = null;
+  for (const g of d.gameweeks) {
+    const v = defensiveCount(g.stats, d.player?.position);
+    if (v !== null) dc = (dc ?? 0) + v;
+  }
   return {
     season: seasonLabel(d.season),
     current: true,
@@ -119,23 +119,8 @@ export function currentSeasonRow(d: Current): CareerSeason | null {
     expectedGoalInvolvements: sum('expectedGoalInvolvements', 2),
     expectedGoalsConceded: sum('expectedGoalsConceded', 2),
     ictIndex: sum('ictIndex', 1),
-    // FPL's action count; the table shows dcGames instead.
-    defensiveContribution: null,
-    dcGames: dc.length ? dc.reduce((n, g) => n + dcMatches(g), 0) : null,
+    defensiveContribution: dc,
   };
-}
-
-/** FPL's defensive-contribution award: 2 points, at most once per fixture. */
-const DC_POINTS = 2;
-
-/**
- * A gameweek's matches with DC points: one per award, so two in a double
- * where both earned it; capped at its fixtures (at least one).
- */
-function dcMatches(g: Schemas['PlayerGameweek']): number {
-  const pts = g.stats.defensiveContributionPoints ?? 0;
-  if (pts <= 0) return 0;
-  return Math.min(Math.max(1, Math.round(pts / DC_POINTS)), Math.max(1, g.fixtures.length));
 }
 
 /**
@@ -149,15 +134,12 @@ export function careerRows(
 ): CareerSeason[] {
   const past = seasons
     .filter((s) => s.season !== current?.season)
-    .map((s) => ({ ...s, dcGames: null }))
     .sort((a, b) => b.season.localeCompare(a.season));
   return current ? [current, ...past] : past;
 }
 
 /** The career row: per stat, the sum over the given rows that tracked it; null if none. */
-export function careerTotals(
-  rows: readonly (PastSeason & { dcGames?: number | null })[],
-): Record<CareerKey, number | null> {
+export function careerTotals(rows: readonly PastSeason[]): Record<CareerKey, number | null> {
   const out = {} as Record<CareerKey, number | null>;
   for (const c of CAREER_COLUMNS) {
     let sum: number | null = null;

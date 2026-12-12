@@ -20,8 +20,8 @@ func TestGameStatsFromBreakdown(t *testing.T) {
 	if err := json.Unmarshal(blank, &fields); err != nil {
 		t.Fatal(err)
 	}
-	if len(fields) != 24 {
-		t.Fatalf("blank gameweek has %d fields, want all 24", len(fields))
+	if len(fields) != 25 {
+		t.Fatalf("blank gameweek has %d fields, want all 25", len(fields))
 	}
 	for k, v := range fields {
 		if v != nil {
@@ -50,7 +50,7 @@ func TestGameStatsFromBreakdown(t *testing.T) {
 			t.Errorf("%s = %v, want %d", name, got, want)
 		}
 	}
-	if s.CleanSheets != nil || s.Bps != nil || s.ExpectedGoals != nil || s.Cbit != nil {
+	if s.CleanSheets != nil || s.Bps != nil || s.ExpectedGoals != nil || s.Cbit != nil || s.DefensiveContribution != nil {
 		t.Error("stats the breakdown cannot tell should stay null")
 	}
 }
@@ -78,7 +78,7 @@ func TestGameStats(t *testing.T) {
 	want := `{"goalsScored":1,"assists":2,"cleanSheets":1,"goalsConceded":3,"ownGoals":1,"penaltiesSaved":1,` +
 		`"penaltiesMissed":1,"yellowCards":1,"redCards":0,"saves":4,"defensiveContributionPoints":2,"bonus":2,"bps":31,` +
 		`"influence":40.2,"creativity":12.5,"threat":9,"ictIndex":6.2,"expectedGoals":0.42,"expectedAssists":0.31,` +
-		`"expectedGoalInvolvements":0.73,"expectedGoalsConceded":null,"cbit":11,"recoveries":6,"tackles":4}`
+		`"expectedGoalInvolvements":0.73,"expectedGoalsConceded":null,"cbit":11,"recoveries":6,"tackles":4,"defensiveContribution":11}`
 	if !jsonEqual(t, got, want) {
 		t.Errorf("stats = %s\nwant    %s", got, want)
 	}
@@ -97,7 +97,7 @@ func TestGameStats(t *testing.T) {
 
 	// Started but no line stored: what the breakdown can tell.
 	s = gameStats(played, nil, true)
-	if s.GoalsScored == nil || *s.GoalsScored != 1 || s.Bonus == nil || *s.Bonus != 2 || s.Bps != nil || s.Influence != nil {
+	if s.GoalsScored == nil || *s.GoalsScored != 1 || s.Bonus == nil || *s.Bonus != 2 || s.Bps != nil || s.Influence != nil || s.DefensiveContribution != nil {
 		t.Errorf("without a line = %+v", s)
 	}
 }

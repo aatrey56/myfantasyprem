@@ -1,6 +1,6 @@
 import type { Schemas } from '@myfantasyprem/api-client';
 
-import { formatStat } from '@/lib/gamelog';
+import { defensiveCount, formatStat } from '@/lib/gamelog';
 import { tint, type ColorTokens } from '@/theme';
 
 type Gameweek = Schemas['PlayerGameweek'];
@@ -42,7 +42,7 @@ const MP = c('minutes', 'MP', 'Minutes played');
 const GS = c('goalsScored', 'GS', 'Goals scored');
 const A = c('assists', 'A', 'Assists');
 const CS = c('cleanSheets', 'CS', 'Clean sheet');
-const DC = c('defensiveContributionPoints', 'DC', 'Defensive contribution points');
+const DC = c('defensiveContribution', 'DC', 'Defensive contributions');
 const BON = c('bonus', 'BON', 'Bonus');
 const SV = c('saves', 'SV', 'Saves');
 const PS = c('penaltiesSaved', 'PS', 'Penalties saved');
@@ -83,8 +83,8 @@ const ICT: HeatGroup = {
  * it. Outfield players lead with what scores (points, minutes, goals,
  * assists, clean sheet, DC, bonus), then attack, defence, cards and ICT.
  * Goalkeepers lead with points, minutes, saves, bonus and pens saved, then
- * cards, goals and assists, attack, defence (clean sheet and DC there) and
- * ICT. No keeping group for outfield players.
+ * cards, goals and assists, attack, defence (clean sheet there) and
+ * ICT. No DC for keepers: FPL reports 0 for them. No keeping group for outfield players.
  */
 export function heatGroups(position: string): HeatGroup[] {
   if (position === 'GKP') {
@@ -93,7 +93,7 @@ export function heatGroups(position: string): HeatGroup[] {
       CARDS,
       { id: 'returns', label: '', columns: [GS, A] },
       ATTACK,
-      { id: 'defence', label: 'Defence', columns: [CS, GC, XGC, DC, CBIT, REC, TKL] },
+      { id: 'defence', label: 'Defence', columns: [CS, GC, XGC, CBIT, REC, TKL] },
       ICT,
     ];
   }
@@ -232,12 +232,22 @@ export function ictPending(
   return ICT_KEYS.every((k) => (g.stats[k as keyof Stats] ?? 0) === 0);
 }
 
-/** One heat-map cell: its text and quality; ICT not out yet is a dash. */
+/**
+ * One heat-map cell: its text and quality; ICT not out yet is a dash. DC is
+ * the match's defensive contribution count (defensiveCount), good when it
+ * reached the threshold (DC points scored), else neutral.
+ */
 export function heatCell(
   g: Pick<Gameweek, 'points' | 'minutes' | 'stats'> & { fixtures?: Gameweek['fixtures'] },
   col: HeatColumn,
   position: string,
 ): { text: string; quality: HeatQuality } {
+  if (col.key === 'defensiveContribution') {
+    const v = defensiveCount(g.stats, position);
+    const quality: HeatQuality =
+      v === null ? 'none' : (g.stats.defensiveContributionPoints ?? 0) > 0 ? 'good' : 'neutral';
+    return { text: formatStat(v, col.format), quality };
+  }
   const v = ICT_KEYS.includes(col.key) && ictPending(g) ? null : heatValue(g, col.key);
   return { text: formatStat(v, col.format), quality: heatQuality(col.key, v, position) };
 }

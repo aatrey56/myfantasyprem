@@ -82,7 +82,7 @@ export const GROUP_DETAILS: Record<StatGroup, readonly (StatDef & { label: strin
     { key: 'yellowCards', label: 'Yellow cards' },
     { key: 'redCards', label: 'Red cards' },
     { key: 'saves', label: 'Saves' },
-    { key: 'defensiveContributionPoints', label: 'Def. contribution', format: 'plus' },
+    { key: 'defensiveContributionPoints', label: 'DC points', format: 'plus' },
     { key: 'bonus', label: 'Bonus' },
     { key: 'bps', label: 'BPS' },
   ],
@@ -97,11 +97,38 @@ export const GROUP_DETAILS: Record<StatGroup, readonly (StatDef & { label: strin
     { key: 'expectedGoalsConceded', label: 'xGC', format: 'dec2' },
   ],
   defensive: [
+    { key: 'defensiveContribution', label: 'Def. contributions' },
     { key: 'cbit', label: 'CBIT' },
     { key: 'recoveries', label: 'Recoveries' },
     { key: 'tackles', label: 'Tackles' },
   ],
 };
+
+/** Positions whose DC count adds recoveries to CBIT (FPL's CBIRT). */
+const DC_WITH_RECOVERIES: Record<string, boolean> = {
+  DEF: false,
+  MID: true,
+  FWD: true,
+};
+
+/**
+ * A gameweek's defensive contribution count, the total FPL measures against
+ * the DC threshold: its own `defensiveContribution` when sent, else CBIT,
+ * plus recoveries for midfielders and forwards. Null when neither is known.
+ * For outfield players: FPL reports 0 for goalkeepers, who cannot earn DC,
+ * so a keeper has no count (null).
+ */
+export function defensiveCount(
+  s: Pick<Stats, 'cbit' | 'recoveries'> & { defensiveContribution?: number | null },
+  position?: string,
+): number | null {
+  if (position === 'GKP') return null;
+  if (s.defensiveContribution !== null && s.defensiveContribution !== undefined) {
+    return s.defensiveContribution;
+  }
+  if (s.cbit === null) return null;
+  return DC_WITH_RECOVERIES[position ?? ''] ? s.cbit + (s.recoveries ?? 0) : s.cbit;
+}
 
 /** A stat as text: a dash when missing, fixed decimals, `+2` for DC points. */
 export function formatStat(value: number | null | undefined, format: Format = 'int'): string {
@@ -141,19 +168,24 @@ export function cardsText({ yellow, red }: Cards): string {
 /** No stats at all: a blank gameweek, or a source without them. */
 const noStats = (s: Stats) => Object.values(s).every((v) => v === null);
 
-function valueOf(gw: Pick<Gameweek, 'minutes' | 'stats'>, key: StatDef['key']): number | null {
+function valueOf(
+  gw: Pick<Gameweek, 'minutes' | 'stats'>,
+  key: StatDef['key'],
+  position?: string,
+): number | null {
   // A blank gameweek's 0 minutes is no game, not a benching.
   if (key === 'minutes') return gw.minutes === 0 && noStats(gw.stats) ? null : gw.minutes;
   if (key === 'cards') return null;
+  if (key === 'defensiveContribution') return defensiveCount(gw.stats, position);
   return gw.stats[key];
 }
 
-function cell(gw: Pick<Gameweek, 'minutes' | 'stats'>, def: StatDef): StatCell {
+function cell(gw: Pick<Gameweek, 'minutes' | 'stats'>, def: StatDef, position?: string): StatCell {
   if (def.key === 'cards') {
     const cards = { yellow: gw.stats.yellowCards, red: gw.stats.redCards };
     return { kind: 'cards', key: def.key, cards, text: cardsText(cards) };
   }
-  const v = valueOf(gw, def.key);
+  const v = valueOf(gw, def.key, position);
   return { kind: 'text', key: def.key, text: formatStat(v, def.format), zero: v === 0 };
 }
 
@@ -162,12 +194,15 @@ export function rowCells(gw: Pick<Gameweek, 'minutes' | 'stats'>, group: StatGro
   return GROUP_COLUMNS[group].map((c) => cell(gw, c));
 }
 
-/** A phone row's expanded sections: all three groups with every stat. */
-export function detailSections(gw: Pick<Gameweek, 'minutes' | 'stats'>) {
+/**
+ * A phone row's expanded sections: all three groups with every stat. The
+ * position picks the DC count's fallback (defensiveCount).
+ */
+export function detailSections(gw: Pick<Gameweek, 'minutes' | 'stats'>, position?: string) {
   return STAT_GROUPS.map((g) => ({
     group: g.value,
     title: g.label,
-    stats: GROUP_DETAILS[g.value].map((d) => ({ label: d.label, ...cell(gw, d) })),
+    stats: GROUP_DETAILS[g.value].map((d) => ({ label: d.label, ...cell(gw, d, position) })),
   }));
 }
 

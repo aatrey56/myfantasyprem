@@ -3806,6 +3806,16 @@ export interface components {
             recoveries: number | null;
             /** @description Tackles. */
             tackles: number | null;
+            /**
+             * @description The source's defensive contribution count, the total measured
+             *     against the DC threshold: CBIT for defenders, CBIT plus
+             *     recoveries (CBIRT) for midfielders and forwards. FPL reports 0 for
+             *     goalkeepers, who cannot earn DC points, so clients hide DC for
+             *     them. Null when the gameweek's
+             *     line is missing; clients fall back to `cbit` (plus `recoveries`
+             *     outside defence and goal).
+             */
+            defensiveContribution: number | null;
         };
         PlayerDetail: {
             player: components["schemas"]["PlayerRef"];
