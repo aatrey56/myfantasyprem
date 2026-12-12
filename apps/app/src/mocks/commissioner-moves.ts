@@ -22,7 +22,22 @@ export interface MoveInput {
   createdAt: string;
 }
 
-export function createMovesLog(viewerId: string, idSeed: number) {
+/**
+ * Seat and link admin: in the log, but only the commissioner sees it, as on
+ * the server (league.CommissionerOnlyAudit).
+ */
+export const COMMISSIONER_ONLY_ACTIONS: readonly string[] = [
+  'invite_created',
+  'invite_revoked',
+  'seat_link_issued',
+  'signin_link_issued',
+];
+
+export function createMovesLog(
+  viewerId: string,
+  idSeed: number,
+  viewerIsCommissioner: () => boolean = () => false,
+) {
   // Oldest first, so the index is the order the server's seq gives.
   const moves: Omit<Move, 'unseen'>[] = [];
   let seenThrough = -1;
@@ -40,20 +55,22 @@ export function createMovesLog(viewerId: string, idSeed: number) {
     });
   }
 
+  const shown = (i: number) =>
+    viewerIsCommissioner() || !COMMISSIONER_ONLY_ACTIONS.includes(moves[i]!.action);
   const unseen = (i: number) => i > seenThrough && moves[i]!.actor?.id !== viewerId;
   const view = (i: number): Move => ({ ...moves[i]!, unseen: unseen(i) });
 
   function list(offset: number, limit: number) {
-    const newestFirst = moves.map((_, i) => moves.length - 1 - i);
+    const newestFirst = moves.map((_, i) => moves.length - 1 - i).filter(shown);
     const slice = newestFirst.slice(offset, offset + limit).map(view);
-    return { slice, next: offset + limit < moves.length ? offset + limit : null };
+    return { slice, next: offset + limit < newestFirst.length ? offset + limit : null };
   }
 
   function summary(): Schemas['CommissionerMovesSummary'] {
     let count = 0;
     let latest: Move | null = null;
     for (let i = moves.length - 1; i >= 0; i--) {
-      if (!unseen(i)) continue;
+      if (!unseen(i) || !shown(i)) continue;
       count++;
       latest ??= view(i);
     }

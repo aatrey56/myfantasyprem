@@ -66,14 +66,16 @@ for (const vp of [
   { name: 'phone', width: 390, height: 844 },
   { name: 'desktop', width: 1280, height: 800 },
 ]) {
-  test.describe(`import card on the leagues hub (${vp.name})`, () => {
+  test.describe(`import entry on the leagues hub (${vp.name})`, () => {
     test.use({ viewport: { width: vp.width, height: vp.height } });
 
-    test('the card opens the import screen and back returns to the hub', async ({ page }) => {
+    test('the entry opens the import screen and back returns to the hub', async ({ page }) => {
       await page.goto('/leagues');
+      // The demo user is already in leagues: create/join/import are one quiet row.
+      await expect(page.getByTestId('more-leagues')).toBeVisible();
+      await expect(page.getByText('Get playing')).toHaveCount(0);
       const card = page.getByTestId('import-league-card');
-      await expect(card).toContainText('Import a league');
-      await expect(card).toContainText('Bring your FPL Draft league over.');
+      await expect(card).toHaveAccessibleName('Import a league');
       await card.click();
       await expect(page).toHaveURL(/\/import$/);
       await expect(page.getByTestId('league-input')).toBeVisible();

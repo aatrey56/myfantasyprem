@@ -18,7 +18,7 @@ import { QueryStatus } from '@/components/QueryStatus';
 import { Screen } from '@/components/Screen';
 import { SkeletonRows } from '@/components/Skeleton';
 import { pressFeedback, type PressState } from '@/components/pressable';
-import { mergeLeagueFeeds } from '@/lib/feed';
+import { mergeLeagueFeeds, namesLeagues } from '@/lib/feed';
 import { useTheme } from '@/theme';
 
 export { RouteError as ErrorBoundary } from '@/components/RouteError';
@@ -55,6 +55,7 @@ export default function FeedScreen() {
       txns: feeds[i]?.data?.data ?? [],
     })),
   );
+  const showLeague = namesLeagues(items);
   const loadingFeeds = feeds.some((f) => f.isPending && f.fetchStatus !== 'idle');
 
   return (
@@ -86,19 +87,25 @@ export default function FeedScreen() {
             <View style={{ gap: spacing.md }} testID="feed-list">
               {items.map(({ league, txn }) => (
                 <View key={`${league.id}/${txn.id}`} style={{ gap: spacing.xs }}>
-                  <PressableLink
-                    href={`/leagues/${league.id}/activity`}
-                    accessibilityLabel={`${league.name} activity`}
-                    testID="feed-league"
-                    style={(state: PressState) => [
-                      { alignSelf: 'flex-start', borderRadius: radii.sm, paddingRight: spacing.xs },
-                      ...pressFeedback(colors, state),
-                    ]}
-                  >
-                    <AppText variant="eyebrow" accent numberOfLines={1}>
-                      {league.name}
-                    </AppText>
-                  </PressableLink>
+                  {showLeague ? (
+                    <PressableLink
+                      href={`/leagues/${league.id}/activity`}
+                      accessibilityLabel={`${league.name} activity`}
+                      testID="feed-league"
+                      style={(state: PressState) => [
+                        {
+                          alignSelf: 'flex-start',
+                          borderRadius: radii.sm,
+                          paddingRight: spacing.xs,
+                        },
+                        ...pressFeedback(colors, state),
+                      ]}
+                    >
+                      <AppText variant="eyebrow" accent numberOfLines={1}>
+                        {league.name}
+                      </AppText>
+                    </PressableLink>
+                  ) : null}
                   <ActivityEntry
                     entry={{
                       kind: 'transaction',

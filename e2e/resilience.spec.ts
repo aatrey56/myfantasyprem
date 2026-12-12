@@ -22,7 +22,7 @@ test.describe('league home failures (MSW overrides)', () => {
     await page.goto(`${LEAGUE}/league`);
     const card = page.getByTestId('query-error');
     await expect(card).toBeVisible({ timeout: 20_000 });
-    await expect(card).toContainText('The server had a problem');
+    await expect(card).toContainText('Something went wrong on our side');
     expect(requests).toBe(4); // the first try and three retries
     await useScenario(page, null);
     await card.getByTestId('retry').click();
@@ -68,16 +68,20 @@ test.describe('league home failures (MSW overrides)', () => {
       await expect(strip).toBeVisible({ timeout: 100 });
     }).toPass({ timeout: 20_000 });
     await expect(strip).toContainText(/Couldn't refresh · last updated \d\d:\d\d ·\s*Retry/);
-    await expect(page.getByTestId('unreachable-banner')).toContainText(
-      /Can't reach the server · showing data from \d\d:\d\d/,
+    // One strip, even with the Status page's queries nested.
+    await expect(strip).toHaveCount(1);
+    // A 500 is the server failing, not the server out of reach.
+    await expect(page.getByTestId('server-error-banner')).toContainText(
+      /Something went wrong on our side · showing data from \d\d:\d\d/,
     );
+    await expect(page.getByTestId('unreachable-banner')).toHaveCount(0);
     await expectLeagueTab(page);
     await expect(page.getByTestId('query-error')).toHaveCount(0);
     // Recovery from the strip.
     await useScenario(page, null);
     await page.getByTestId('refresh-retry').click();
     await expect(page.getByTestId('refresh-error')).toHaveCount(0);
-    await expect(page.getByTestId('unreachable-banner')).toHaveCount(0);
+    await expect(page.getByTestId('server-error-banner')).toHaveCount(0);
   });
 
   test('stale upstream data shows the delayed banner over the data', async ({ page }) => {

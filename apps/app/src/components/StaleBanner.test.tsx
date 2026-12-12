@@ -28,3 +28,14 @@ describe('StaleBanner', () => {
     expect(screen.getByTestId('stale-banner')).toBeTruthy();
   });
 });
+
+describe('StaleBanner server failures', () => {
+  it('tells a server error from an unreachable server', async () => {
+    const at = Date.now() - 60_000;
+    await render(wrap(<StaleBanner freshness={{ kind: 'serverError', lastUpdatedAt: at }} />));
+    expect(screen.getByTestId('server-error-banner')).toHaveTextContent(
+      /^Something went wrong on our side · showing data from/,
+    );
+    expect(screen.queryByTestId('unreachable-banner')).toBeNull();
+  });
+});

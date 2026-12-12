@@ -1726,7 +1726,7 @@ type ClaimSignInRequest struct {
 	// Examples: K7QM2XRP4D
 	Code InviteCode `json:"code"`
 
-	// DisplayName The new account's display name (trimmed; 1 to 32 characters).
+	// DisplayName The new account's display name (saved trimmed, without trailing hyphens or other separators; 1 to 32 characters).
 	DisplayName string `json:"displayName"`
 }
 
@@ -3439,8 +3439,10 @@ type Notification struct {
 	// opponent_defensive_contribution, opponent_clean_sheet,
 	// opponent_news. Extras: lineup_invalid (1 hour before lock with an
 	// empty or invalid XI), draft_starting, draft_your_pick. Commissioner
-	// of an imported league only, with no switch: fpl_check_mismatch (a
-	// shadow check found finalized data that differs from FPL).
+	// (group `commissioner`): seat_claimed (a manager took a seat with a
+	// claim link or an invite). Commissioner of an imported league only,
+	// with no switch: fpl_check_mismatch (a shadow check found finalized
+	// data that differs from FPL).
 	//
 	//
 	// Examples: player_goal
@@ -3450,7 +3452,7 @@ type Notification struct {
 	Url *string `json:"url,omitempty"`
 }
 
-// NotificationGroup Open enum: personal, league.
+// NotificationGroup Open enum: personal, league, commissioner.
 //
 // Examples: personal
 type NotificationGroup = string
@@ -3521,8 +3523,10 @@ type NotificationSetting struct {
 	// opponent_defensive_contribution, opponent_clean_sheet,
 	// opponent_news. Extras: lineup_invalid (1 hour before lock with an
 	// empty or invalid XI), draft_starting, draft_your_pick. Commissioner
-	// of an imported league only, with no switch: fpl_check_mismatch (a
-	// shadow check found finalized data that differs from FPL).
+	// (group `commissioner`): seat_claimed (a manager took a seat with a
+	// claim link or an invite). Commissioner of an imported league only,
+	// with no switch: fpl_check_mismatch (a shadow check found finalized
+	// data that differs from FPL).
 	//
 	//
 	// Examples: player_goal
@@ -3543,15 +3547,17 @@ type NotificationSetting struct {
 // opponent_defensive_contribution, opponent_clean_sheet,
 // opponent_news. Extras: lineup_invalid (1 hour before lock with an
 // empty or invalid XI), draft_starting, draft_your_pick. Commissioner
-// of an imported league only, with no switch: fpl_check_mismatch (a
-// shadow check found finalized data that differs from FPL).
+// (group `commissioner`): seat_claimed (a manager took a seat with a
+// claim link or an invite). Commissioner of an imported league only,
+// with no switch: fpl_check_mismatch (a shadow check found finalized
+// data that differs from FPL).
 //
 // Examples: player_goal
 type NotificationType = string
 
 // NotificationTypeInfo defines model for NotificationTypeInfo.
 type NotificationTypeInfo struct {
-	// Group Open enum: personal, league.
+	// Group Open enum: personal, league, commissioner.
 	//
 	// Examples: personal
 	Group NotificationGroup `json:"group"`
@@ -3573,8 +3579,10 @@ type NotificationTypeInfo struct {
 	// opponent_defensive_contribution, opponent_clean_sheet,
 	// opponent_news. Extras: lineup_invalid (1 hour before lock with an
 	// empty or invalid XI), draft_starting, draft_your_pick. Commissioner
-	// of an imported league only, with no switch: fpl_check_mismatch (a
-	// shadow check found finalized data that differs from FPL).
+	// (group `commissioner`): seat_claimed (a manager took a seat with a
+	// claim link or an invite). Commissioner of an imported league only,
+	// with no switch: fpl_check_mismatch (a shadow check found finalized
+	// data that differs from FPL).
 	//
 	//
 	// Examples: player_goal

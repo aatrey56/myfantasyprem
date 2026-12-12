@@ -1250,7 +1250,7 @@ export function createInSeasonLeague(cfg: InSeasonConfig) {
           'Former manager'),
   });
   /** What the signed-in user sees: the commissioner's moves, newest first (docs/adr/0017). */
-  const moves = createMovesLog(DEMO_USER_ID, off + 7_000);
+  const moves = createMovesLog(DEMO_USER_ID, off + 7_000, isCommissioner);
   {
     const [a, b] = TEAMS.filter((t) => t.id !== myTeam.id && t.id !== commissionerTeam.id) as [
       TeamRef,

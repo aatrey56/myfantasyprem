@@ -1,6 +1,7 @@
 package notifications
 
 import (
+	"context"
 	"slices"
 	"testing"
 	"time"
@@ -273,5 +274,65 @@ func TestWaiverTxnEvents(t *testing.T) {
 	if n := ns[1]; n.UserID != "uB" || n.Title != "Waiver claim lost" ||
 		n.Body != "You missed out on Ayo: the player was already taken." || n.Key != "txn:txn_2" {
 		t.Errorf("lost = %+v", n)
+	}
+}
+
+func TestSeatClaimedTellsTheCommissioner(t *testing.T) {
+	l := fourTeams()
+	l.CommissionerID = "uA"
+	ns := SeatClaimedEvent(l, "tmD", "uD", "Jordan K.", "clm1")
+	if len(ns) != 1 || ns[0].UserID != "uA" || ns[0].Type != SeatClaimed || ns[0].LeagueID != league1 ||
+		ns[0].Body != "Jordan K. is now the manager of D FC in Lads." || ns[0].URL != "/leagues/"+league1+"/settings" {
+		t.Fatalf("event = %+v", ns)
+	}
+	// The commissioner taking a seat themselves is no news.
+	if ns := SeatClaimedEvent(l, "tmA", "uA", "Me", "clm1"); len(ns) != 0 {
+		t.Fatalf("own seat = %+v", ns)
+	}
+	// It has a switch (Commissioner group), so it can be turned off.
+	if !Known(SeatClaimed) {
+		t.Fatal("seat_claimed is not in the Catalog")
+	}
+}
+
+// Each real claim notifies once: the same claim twice is deduped, but the
+// same user claiming the same seat again (after leaving) is new news.
+func TestSeatClaimedKeyIsPerClaim(t *testing.T) {
+	ctx := context.Background()
+	st := NewMemory(time.Now)
+	l := fourTeams()
+	l.CommissionerID = "uA"
+	n := NewNotifier(st)
+	for _, claim := range []string{"clm1", "clm1", "clm2"} {
+		if _, err := n.Send(ctx, SeatClaimedEvent(l, "tmD", "uD", "Jo", claim)...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// clm1 twice is one item; clm2 is a second: 2, not 1 (old key) or 3.
+	if items, _, _ := st.List(ctx, "uA", 10, false); len(items) != 2 {
+		t.Fatalf("inbox has %d items, want 2", len(items))
+	}
+}
+
+// Switched off, it still lands in the inbox but queues no push.
+func TestSeatClaimedSwitchOffSkipsPush(t *testing.T) {
+	ctx := context.Background()
+	st := NewMemory(time.Now)
+	l := fourTeams()
+	l.CommissionerID = "uA"
+	if err := st.SetPreferences(ctx, "uA", league1, nil, map[Type]bool{SeatClaimed: false}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Subscribe(ctx, Subscription{UserID: "uA", Kind: KindWebPush, Endpoint: "https://push.example/1"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewNotifier(st).Send(ctx, SeatClaimedEvent(l, "tmD", "uD", "Jo", "clm1")...); err != nil {
+		t.Fatal(err)
+	}
+	if items, _, _ := st.List(ctx, "uA", 10, false); len(items) != 1 {
+		t.Fatalf("inbox = %+v", items)
+	}
+	if due, _ := st.Due(ctx, time.Now().Add(time.Hour), time.Minute, 10); len(due) != 0 {
+		t.Fatalf("pushed while off: %+v", due)
 	}
 }

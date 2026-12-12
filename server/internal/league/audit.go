@@ -31,6 +31,19 @@ const (
 	AuditLeagueResynced    = "league_resynced"
 )
 
+// CommissionerOnlyAudit are the actions only the commissioner sees in the
+// log: seat and link admin (invite links, claim links, sign-in links). They
+// stay in the log; members are not told about them as commissioner moves.
+var CommissionerOnlyAudit = []string{AuditInviteCreated, AuditInviteRevoked, AuditSeatLinkIssued, AuditSignInLinkIssued}
+
+// hiddenAudit is what userID does not see in l's log.
+func hiddenAudit(l *League, userID string) []string {
+	if l.CommissionerID == userID {
+		return nil
+	}
+	return CommissionerOnlyAudit
+}
+
 // AuditEntry is one commissioner move (docs/adr/0017).
 type AuditEntry struct {
 	ID       string
@@ -192,14 +205,16 @@ func sameTime(a, b *time.Time) bool {
 // AuditRepo is the read side of the commissioner log; Repo includes it. The
 // write side, Tx.AddAudit, commits with the action it records.
 type AuditRepo interface {
-	// Audit returns a page of the league's entries, newest first.
-	Audit(ctx context.Context, leagueID string, offset, limit int) ([]AuditEntry, error)
+	// Audit returns a page of the league's entries, newest first, leaving
+	// out the hidden actions.
+	Audit(ctx context.Context, leagueID string, offset, limit int, hidden ...string) ([]AuditEntry, error)
 	// AuditSeenSeq is the highest Seq userID has seen in the league (0 when
 	// they have seen none).
 	AuditSeenSeq(ctx context.Context, leagueID, userID string) (int64, error)
 	// AuditSummary counts what userID has not seen: entries after their
-	// marker, made since they joined (since) by someone else.
-	AuditSummary(ctx context.Context, leagueID, userID string, since time.Time) (AuditSummary, error)
+	// marker, made since they joined (since) by someone else, leaving out
+	// the hidden actions.
+	AuditSummary(ctx context.Context, leagueID, userID string, since time.Time, hidden ...string) (AuditSummary, error)
 	// MarkAuditSeen moves userID's seen-up-to marker to the entry throughID
 	// (the league's newest when ""), never backwards. It returns false when
 	// throughID is not an entry of the league.

@@ -21,6 +21,7 @@ import { TextField } from '@/components/TextField';
 import { useToast } from '@/components/Toast';
 import { useOwnerLabelMode } from '@/hooks/useOwnerLabelMode';
 import { describeError, fieldErrors } from '@/lib/errors';
+import { cleanName, NAME_MAX } from '@/lib/names';
 import { formatMonthYear } from '@/lib/time';
 import { useTheme } from '@/theme';
 
@@ -60,7 +61,7 @@ export default function AccountScreen() {
       >
         {({ data: user }) => {
           const draft = name ?? user.displayName;
-          const dirty = draft.trim() !== user.displayName;
+          const dirty = cleanName(draft) !== user.displayName;
           return (
             <>
               <Card style={{ gap: spacing.lg }}>
@@ -82,18 +83,19 @@ export default function AccountScreen() {
                   label="Display name"
                   value={draft}
                   onChangeText={setName}
-                  maxLength={32}
+                  maxLength={NAME_MAX}
+                  counter
                   hint="Shown to the other managers in your leagues."
                   error={fieldErrors(update.error, '/displayName')}
                   testID="account-display-name"
                 />
                 <Button
                   label="Save"
-                  disabled={!dirty || draft.trim().length === 0}
+                  disabled={!dirty || cleanName(draft).length === 0}
                   loading={update.isPending}
                   onPress={() =>
                     update.mutate(
-                      { displayName: draft.trim() },
+                      { displayName: cleanName(draft) },
                       {
                         onSuccess: () => {
                           setName(null);

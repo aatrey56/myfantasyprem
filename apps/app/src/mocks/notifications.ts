@@ -46,6 +46,7 @@ export const NOTIFICATION_TYPES: Schemas['NotificationTypeInfo'][] = [
   },
   { type: 'opponent_clean_sheet', group: 'league', label: "Opponent's players: clean sheets" },
   { type: 'opponent_news', group: 'league', label: "Opponent's players: injury and status news" },
+  { type: 'seat_claimed', group: 'commissioner', label: 'A manager claims a seat in my league' },
 ];
 
 /** League id → the types switched off there (everything starts on). */

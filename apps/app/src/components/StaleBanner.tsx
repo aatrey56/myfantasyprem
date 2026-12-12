@@ -10,6 +10,7 @@ import { useTheme } from '@/theme';
 const TEST_IDS = {
   offline: 'offline-banner',
   serverUnreachable: 'unreachable-banner',
+  serverError: 'server-error-banner',
   upstreamStale: 'stale-banner',
 } as const;
 
@@ -19,6 +20,8 @@ export function freshnessText(f: Exclude<Freshness, { kind: 'fresh' }>): string 
       return "You're offline";
     case 'serverUnreachable':
       return `Can't reach the server · showing data from ${formatAsOf(f.lastUpdatedAt)}`;
+    case 'serverError':
+      return `Something went wrong on our side · showing data from ${formatAsOf(f.lastUpdatedAt)}`;
     case 'upstreamStale':
       return `Player data delayed since ${formatAsOf(f.since)}`;
   }
@@ -36,7 +39,11 @@ export function StaleBanner({ freshness }: { freshness: Freshness }) {
   if (freshness.kind === 'fresh') return null;
   // No epoch-0 dates: a banner without a real timestamp has nothing to say.
   if (freshness.kind === 'upstreamStale' && !(freshness.since > 0)) return null;
-  if (freshness.kind === 'serverUnreachable' && !(freshness.lastUpdatedAt > 0)) return null;
+  if (
+    (freshness.kind === 'serverUnreachable' || freshness.kind === 'serverError') &&
+    !(freshness.lastUpdatedAt > 0)
+  )
+    return null;
   return (
     <View
       accessibilityLiveRegion="polite"

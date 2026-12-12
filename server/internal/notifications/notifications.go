@@ -24,6 +24,8 @@ type Group string
 const (
 	Personal Group = "personal"
 	League   Group = "league"
+	// Commissioner: types only a league's commissioner receives.
+	Commissioner Group = "commissioner"
 )
 
 const (
@@ -65,6 +67,10 @@ const (
 	LineupInvalid Type = "lineup_invalid"
 	DraftStarting Type = "draft_starting"
 	DraftYourPick Type = "draft_your_pick"
+
+	// SeatClaimed goes to the commissioner when a manager takes a seat: a
+	// claim link or an invite.
+	SeatClaimed Type = "seat_claimed"
 
 	// FPLCheckMismatch goes to an imported league's commissioner when a
 	// shadow check finds finalized data that differs from FPL (package
@@ -110,6 +116,7 @@ var Catalog = []Info{
 	{OpponentDC, League, "Opponent's players: defensive contribution points"},
 	{OpponentCleanSheet, League, "Opponent's players: clean sheet"},
 	{OpponentNews, League, "Opponent's players: injury and status news"},
+	{SeatClaimed, Commissioner, "A manager claims a seat in my league"},
 }
 
 // Known reports whether t is in the Catalog.

@@ -156,21 +156,21 @@ func TestCommissionerMovesPaging(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		all := moves(t, m, usrB, l.ID)
-		if len(all) != 6 { // five changes and the invite
+		all := moves(t, m, usrA, l.ID)
+		if len(all) != 6 { // five changes and the invite (the commissioner's to see)
 			t.Fatalf("%d entries", len(all))
 		}
 		if !slices.IsSortedFunc(all, func(a, b AuditEntry) int { return b.At.Compare(a.At) }) {
 			t.Fatalf("not newest first")
 		}
-		p, err := m.CommissionerMoves(ctx, usrB, l.ID, 2, 2)
+		p, err := m.CommissionerMoves(ctx, usrA, l.ID, 2, 2)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if len(p.Entries) != 3 || p.Entries[0].ID != all[2].ID || p.Entries[1].ID != all[3].ID {
 			t.Fatalf("page = %v", p.Entries)
 		}
-		p, _ = m.CommissionerMoves(ctx, usrB, l.ID, 5, 2)
+		p, _ = m.CommissionerMoves(ctx, usrA, l.ID, 5, 2)
 		if len(p.Entries) != 1 || p.Entries[0].ID != all[5].ID {
 			t.Fatalf("last page = %v", p.Entries)
 		}
@@ -313,6 +313,10 @@ func TestNewManagerOfASeatInheritsNoMoves(t *testing.T) {
 			}
 		}
 		step()
+		if _, err := m.Update(ctx, usrA, l.ID, nil, SettingsInput{ReviewHours: ptr(37)}); err != nil {
+			t.Fatal(err)
+		}
+		step()
 		claim, err := m.ClaimInvite(ctx, usrA, l.ID, open)
 		if err != nil {
 			t.Fatal(err)
@@ -321,7 +325,8 @@ func TestNewManagerOfASeatInheritsNoMoves(t *testing.T) {
 		if _, _, err := m.ClaimSeat(ctx, claim.Code, func() (string, error) { return usrE, nil }); err != nil {
 			t.Fatal(err)
 		}
-		// E arrived last; D has seen nothing since arriving, the claim link.
+		// E arrived last; D has not seen the settings change since arriving (the
+		// claim link is the commissioner's own admin, not shown to members).
 		for u, want := range map[string]int{usrD: 1, usrE: 0} {
 			if n := unseen(u); n != want {
 				t.Fatalf("%s: %d moves unseen, want %d", u, n, want)
@@ -406,6 +411,60 @@ func TestTradeReviewChangesAfterTheDraft(t *testing.T) {
 		got, err = m.Update(ctx, usrA, l.ID, nil, SettingsInput{TradeReview: ptr(ReviewNone)})
 		if err != nil || got.Settings.TradeReview != ReviewNone || got.Settings.ReviewHours != 0 {
 			t.Fatalf("to none: %+v %v", got, err)
+		}
+	})
+}
+
+// Seat and link admin is the commissioner's: it stays in the log, but a
+// member's list, unseen count and paging leave it out.
+func TestLinkAdminIsCommissionerOnly(t *testing.T) {
+	impls(t, func(t *testing.T, m *Service, c *clock) {
+		l := joined(t, m, c, usrB)
+		step := func() { c.t = c.t.Add(time.Minute) }
+		step()
+		if _, err := m.Update(ctx, usrA, l.ID, nil, SettingsInput{ReviewHours: ptr(30)}); err != nil {
+			t.Fatal(err)
+		}
+		step()
+		inv, err := m.CreateInvite(ctx, usrA, l.ID, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		step()
+		if err := m.RevokeInvite(ctx, usrA, l.ID, inv.ID); err != nil {
+			t.Fatal(err)
+		}
+		step()
+		if _, err := m.Update(ctx, usrA, l.ID, nil, SettingsInput{ReviewHours: ptr(31)}); err != nil {
+			t.Fatal(err)
+		}
+
+		if got := actions(moves(t, m, usrA, l.ID)); !slices.Equal(got[:4],
+			[]string{AuditSettingsChanged, AuditInviteRevoked, AuditInviteCreated, AuditSettingsChanged}) {
+			t.Fatalf("commissioner sees %v", got)
+		}
+		if got := actions(moves(t, m, usrB, l.ID)); !slices.Equal(got, []string{AuditSettingsChanged, AuditSettingsChanged}) {
+			t.Fatalf("member sees %v", got)
+		}
+		// Paging counts what the member sees.
+		p, err := m.CommissionerMoves(ctx, usrB, l.ID, 1, 1)
+		if err != nil || len(p.Entries) != 1 || p.Entries[0].After["reviewHours"] != float64(30) && p.Entries[0].After["reviewHours"] != 30 {
+			t.Fatalf("member page 2 = %+v %v", p, err)
+		}
+		s, _, err := m.CommissionerMovesSummary(ctx, usrB, l.ID)
+		if err != nil || s.Unseen != 2 || s.Latest == nil || s.Latest.Action != AuditSettingsChanged {
+			t.Fatalf("member summary = %+v %v", s, err)
+		}
+		// Only link admin since the marker: nothing unseen.
+		if _, _, err := m.MarkCommissionerMovesSeen(ctx, usrB, l.ID, ""); err != nil {
+			t.Fatal(err)
+		}
+		step()
+		if _, err := m.CreateInvite(ctx, usrA, l.ID, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+		if s, _, _ := m.CommissionerMovesSummary(ctx, usrB, l.ID); s.Unseen != 0 || s.Latest != nil {
+			t.Fatalf("link admin counted as unseen: %+v", s)
 		}
 	})
 }

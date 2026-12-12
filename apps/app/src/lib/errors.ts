@@ -4,7 +4,7 @@ import { ApiError, MalformedResponseError } from '@myfantasyprem/api-client';
 export function describeError(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.status === 404) return error.problem?.detail ?? 'Not found.';
-    if (error.status >= 500) return 'The server had a problem. Try again in a moment.';
+    if (error.status >= 500) return 'Something went wrong on our side. Try again in a moment.';
     return error.problem?.detail ?? error.message;
   }
   if (error instanceof MalformedResponseError) return error.message;

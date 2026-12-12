@@ -32,3 +32,8 @@ export function mergeLeagueFeeds(
   );
   return out.slice(0, limit);
 }
+
+/** Name each card's league only when the feed mixes leagues: one league's name on every card is noise. */
+export function namesLeagues(items: readonly FeedItem[]): boolean {
+  return new Set(items.map((i) => i.league.id)).size > 1;
+}

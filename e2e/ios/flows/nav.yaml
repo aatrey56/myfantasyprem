@@ -135,7 +135,8 @@ name: Navigation
 # The list's wrapper is not in the iOS accessibility tree; its rows are.
 - extendedWaitUntil:
     visible:
-      id: 'feed-league'
+      # A card on every feed; the league name shows only on a mixed-league feed.
+      id: 'txn-.*'
     timeout: 10000
 - assertVisible:
     id: 'app-tab-feed'
