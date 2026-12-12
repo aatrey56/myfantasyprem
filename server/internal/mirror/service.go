@@ -692,8 +692,22 @@ func (s *Service) refresh(ctx context.Context, leagueID string, o refreshOpts) (
 		return nil, err
 	}
 
-	var cancelled Cancelled
+	// The trades made here while the league follows FPL Draft, for their
+	// verdict once FPL's rosters are applied (docs/adr/0019). Best effort:
+	// a failed read only delays the verdicts to the next sync.
+	var prior []league.Trade
+	if create == nil {
+		if prior, err = s.Leagues.Trades(ctx, leagueID); err != nil {
+			s.log().WarnContext(ctx, "re-sync: trades made here not checked", "league", leagueID, "err", err)
+			prior = nil
+		}
+	}
+	var (
+		cancelled Cancelled
+		settled   []league.Change
+	)
 	err = s.Leagues.Tx(ctx, func(tx league.Tx) error {
+		settled = nil
 		st, err := tx.LoadState(ctx, leagueID)
 		if err != nil {
 			return err
@@ -723,6 +737,7 @@ func (s *Service) refresh(ctx context.Context, leagueID string, o refreshOpts) (
 		}
 		cancelled = Reset(st, plan, now)
 		Apply(st, plan, w, now)
+		settled = s.settleAppTrades(ctx, st, prior, now)
 		if create != nil {
 			if _, owns := st.League.TeamOf(create.UserID); !owns {
 				mine := Seats(st)[plan.Seats[create.Seat-1].ExternalID]
@@ -794,6 +809,9 @@ func (s *Service) refresh(ctx context.Context, leagueID string, o refreshOpts) (
 	}
 	if s.Notify != nil {
 		s.Notify.Notify(ctx, league.Change{LeagueID: leagueID, Kind: league.ChangeLeague})
+		if len(settled) > 0 {
+			s.Notify.Notify(ctx, settled...)
+		}
 	}
 	if create == nil {
 		s.announce(ctx, st, w, now, since)

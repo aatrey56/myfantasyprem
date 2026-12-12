@@ -141,6 +141,18 @@ func TradeEvents(l *league.League, tr league.Trade, name Names) []Notification {
 				add(t.OwnerID, LeagueTradeProcessed, "Trade in your league", body)
 			}
 		}
+		// Executed here, then undone by an FPL Draft sync (docs/adr/0019):
+		// the two managers hear it once, as a trade that did not go through.
+		if tr.FollowState == league.TradeUndoneBySync {
+			for _, user := range []string{from, to} {
+				if user != "" {
+					out = append(out, Notification{UserID: user, LeagueID: l.ID, Type: TradeFailed,
+						Title: "Trade undone by the FPL Draft sync",
+						Body:  "Your trade (" + summary + ") was undone by the FPL Draft sync: it wasn't made in FPL Draft.",
+						URL:   url, Key: fmt.Sprintf("trade:%s:undone_by_sync", tr.ID)})
+				}
+			}
+		}
 	}
 	return out
 }

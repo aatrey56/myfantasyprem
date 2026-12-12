@@ -43,7 +43,9 @@ func (c Cancelled) Note() string {
 
 // Reset clears what was played here since FPL's state was last applied,
 // so that Apply then puts FPL's state back exactly (a re-sync,
-// docs/adr/0012). Open trades made here fail (TradeFailResynced) and
+// docs/adr/0012). Open trades made here fail (TradeFailResynced), except
+// in a league that makes its trades here (docs/adr/0019), where they stay
+// open and are checked against FPL's rosters when they execute; and
 // pending claims are cancelled, and both stay listed as the notice; open
 // trades imported from FPL stay as FPL has them. The moves made here
 // (closed claims and trades, their feed entries) are dropped when the
@@ -66,9 +68,11 @@ func Reset(st *league.State, p *Plan, now time.Time) Cancelled {
 			imported[id] = true
 		}
 	}
+	// A league that makes its trades here keeps its open ones (docs/adr/0019).
+	keepOpen := st.League != nil && st.League.TradesInApp()
 	for i := range st.Trades {
 		// A trade imported from FPL is FPL's: Apply keeps it as FPL says.
-		if tr := &st.Trades[i]; league.TradeOpen(tr.Status) && !imported[tr.ID] {
+		if tr := &st.Trades[i]; league.TradeOpen(tr.Status) && !imported[tr.ID] && !keepOpen {
 			tr.Status, tr.FailureReason = league.TradeFailed, league.TradeFailResynced
 			c.Trades++
 		}
