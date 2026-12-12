@@ -106,6 +106,10 @@ func TestAdminCommands(t *testing.T) {
 		t.Fatalf("backfill of unfinished gameweek 8: err %v, out %q", err, refused.String())
 	}
 	env = plainEnv
+	if err := run(ctx, []string{"prune-snapshots"}, env, io.Discard, io.Discard); err == nil ||
+		!strings.Contains(err.Error(), "-keep N") {
+		t.Fatalf("prune-snapshots without -keep: err %v, want it refused", err)
+	}
 	if out := admin("prune-snapshots", "-keep", "1"); !strings.Contains(out, "Deleted") {
 		t.Fatalf("prune = %q", out)
 	}
@@ -229,7 +233,7 @@ func TestBackfillPollerNotifiesLikeTheAPIPoller(t *testing.T) {
 			return "demo"
 		}
 		return ""
-	}, league.NewMemory(), stats.NewMemory(), nil, n, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	}, league.NewMemory(), stats.NewMemory(), nil, n, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	sc, ok := p.Scorer.(*league.Scorer)
 	if !ok {
 		t.Fatalf("scorer %T, want *league.Scorer", p.Scorer)

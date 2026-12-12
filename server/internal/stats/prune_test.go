@@ -40,6 +40,9 @@ func TestPruneSnapshots(t *testing.T) {
 	if err := repo.Apply(ctx, Batch{Snapshots: []Snapshot{snap(1, 9)}}); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := repo.PruneSnapshots(ctx, 0); err == nil {
+		t.Fatal("PruneSnapshots(0) deleted; want it refused (keep everything is the default)")
+	}
 	n, err := repo.PruneSnapshots(ctx, 2)
 	if err != nil {
 		t.Fatal(err)

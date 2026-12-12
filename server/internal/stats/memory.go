@@ -1,13 +1,14 @@
 package stats
 
 import (
-	"bytes"
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"maps"
 	"reflect"
 	"slices"
 	"sync"
+	"time"
 )
 
 // Memory is the in-memory Repo, for unit tests and the database-less dev
@@ -26,11 +27,31 @@ type Memory struct {
 	checked   map[int]bool         // StartsChecked
 	version   int64                // the last mark version
 	external  map[[3]string]string // provider, entity, external id -> id
-	snapshots map[[2]any][]byte    // kind, gameweek -> last payload
+	snapshots []memSnapshot        // stored payloads, oldest first
+	snapIndex map[memSnapKey]int   // key and payload hash -> index in snapshots
+	seen      []memSeen            // later sightings (stat_snapshot_seen)
 	issued    map[int]int64        // gameweek -> last live ticket issued (Memory holds one season)
 	ingested  map[int]int64        // gameweek -> highest live ticket applied
 	// SnapshotCount counts stored (deduplicated) snapshots, for tests.
 	SnapshotCount int
+}
+
+// memSnapKey is a payload's identity: kind, gameweek, ref and hash.
+type memSnapKey struct {
+	kind, ref string
+	gameweek  int
+	hash      [sha256.Size]byte
+}
+
+type memSnapshot struct {
+	key       memSnapKey
+	fetchedAt time.Time
+	final     bool
+}
+
+type memSeen struct {
+	snapshot  int // index in snapshots
+	fetchedAt time.Time
 }
 
 var _ Repo = (*Memory)(nil)
@@ -47,7 +68,7 @@ func NewMemory() *Memory {
 		rescore:   map[int]int64{},
 		checked:   map[int]bool{},
 		external:  map[[3]string]string{},
-		snapshots: map[[2]any][]byte{},
+		snapIndex: map[memSnapKey]int{},
 	}
 }
 
@@ -331,11 +352,47 @@ func (m *Memory) Apply(_ context.Context, b Batch) error {
 		m.rescore[g] = m.version
 	}
 	for _, s := range b.Snapshots {
-		k := [2]any{s.Kind, s.Gameweek}
-		if !bytes.Equal(m.snapshots[k], s.Payload) {
-			m.snapshots[k] = s.Payload
-			m.SnapshotCount++
-		}
+		m.saveSnapshot(s)
 	}
 	return nil
+}
+
+// Archive is Postgres.Archive.
+func (m *Memory) Archive(_ context.Context, s Snapshot) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.saveSnapshot(s)
+	return nil
+}
+
+// saveSnapshot is the Postgres saveSnapshot: once per key and payload, a
+// sighting when it comes back after another payload. Under m.mu.
+func (m *Memory) saveSnapshot(s Snapshot) {
+	k := memSnapKey{kind: s.Kind, ref: s.Ref, gameweek: s.Gameweek, hash: sha256.Sum256(s.Payload)}
+	checked := s.Gameweek != 0 && m.gameweeks[s.Gameweek].DataChecked
+	i, ok := m.snapIndex[k]
+	if !ok {
+		m.snapIndex[k] = len(m.snapshots)
+		m.snapshots = append(m.snapshots, memSnapshot{key: k, fetchedAt: s.FetchedAt, final: checked})
+		m.SnapshotCount++
+		return
+	}
+	if checked {
+		m.snapshots[i].final = true
+	}
+	same := func(o memSnapKey) bool { return o.kind == k.kind && o.gameweek == k.gameweek && o.ref == k.ref }
+	latest, at := -1, time.Time{}
+	for j, x := range m.snapshots {
+		if same(x.key) && !x.fetchedAt.Before(at) {
+			latest, at = j, x.fetchedAt
+		}
+	}
+	for _, x := range m.seen {
+		if same(m.snapshots[x.snapshot].key) && x.fetchedAt.After(at) {
+			latest, at = x.snapshot, x.fetchedAt
+		}
+	}
+	if latest != i && !slices.Contains(m.seen, memSeen{snapshot: i, fetchedAt: s.FetchedAt}) {
+		m.seen = append(m.seen, memSeen{snapshot: i, fetchedAt: s.FetchedAt})
+	}
 }

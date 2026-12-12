@@ -36,6 +36,19 @@ type Options struct {
 	// (injuries, suspensions) notifications.
 	Notifier *notifications.Notifier
 	Log      *slog.Logger
+	// Archive, if set, keeps the FPL client's raw answers (ArchiveFPL).
+	Archive func(fpl.Response)
+}
+
+// ArchiveFPL is an fpl.Options.Archive that queues each answer on a.
+// Nil a: nil.
+func ArchiveFPL(a *stats.Archiver) func(fpl.Response) {
+	if a == nil {
+		return nil
+	}
+	return func(r fpl.Response) {
+		a.Add(stats.Snapshot{Kind: r.Kind, Gameweek: r.Gameweek, Ref: r.Ref, FetchedAt: r.FetchedAt, Payload: r.Body})
+	}
 }
 
 // New returns the poller: its scorer carries Notify and the Live hook, and
@@ -52,7 +65,7 @@ func New(o Options) *poller.Poller {
 		src = demo.Source(o.Log)
 		providerName = demo.ProviderName
 	} else {
-		src = fpl.New(fpl.Options{BaseURL: o.FPLBaseURL, UserAgent: o.FPLUserAgent, Logger: o.Log})
+		src = fpl.New(fpl.Options{BaseURL: o.FPLBaseURL, UserAgent: o.FPLUserAgent, Logger: o.Log, Archive: o.Archive})
 	}
 	scorer := &league.Scorer{Leagues: o.Leagues, Stats: o.Stats, Rules: scoring.StandardLineup(), Log: o.Log, Notify: o.Notify,
 		Live: notifications.NewLive(o.Notifier, o.Log)}

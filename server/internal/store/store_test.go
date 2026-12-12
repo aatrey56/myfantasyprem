@@ -446,3 +446,78 @@ func TestMigrationForgetsEmptyHistoryFetches(t *testing.T) {
 		t.Fatalf("fetches after down: %s, want 154561", got)
 	}
 }
+
+// Migration 30 makes snapshots unique per kind, gameweek, ref and payload:
+// existing duplicates (an A, B, A flip stored A twice) keep their earliest
+// row, the later copies become sightings in stat_snapshot_seen, and a
+// final copy makes the kept row final. Nothing else is touched.
+func TestMigrationDedupesSnapshots(t *testing.T) {
+	pool, url := storetest.NewWithURL(t)
+	ctx := context.Background()
+	if err := store.MigrateDown(ctx, url, 29); err != nil {
+		t.Fatal(err)
+	}
+	t0 := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
+	ins := func(kind string, gw *int, min int, payload string, final bool) {
+		t.Helper()
+		if _, err := pool.Exec(ctx,
+			`INSERT INTO stat_snapshots (kind, gameweek, fetched_at, payload_sha256, payload, final)
+			 VALUES ($1, $2, $3, md5($4), $4::jsonb, $5)`, kind, gw, t0.Add(time.Duration(min)*time.Minute), payload, final); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ins("live", ptr(3), 0, `{"a":1}`, false)
+	ins("live", ptr(3), 1, `{"b":1}`, false)
+	ins("live", ptr(3), 2, `{"a":1}`, false)
+	ins("live", ptr(3), 3, `{"b":1}`, false)
+	ins("live", ptr(3), 4, `{"a":1}`, true)
+	ins("live", ptr(4), 0, `{"a":1}`, false) // another gameweek: not a duplicate
+	ins("bootstrap", nil, 0, `{"x":1}`, false)
+	ins("bootstrap", nil, 5, `{"x":1}`, false)
+	if err := store.Migrate(ctx, url); err != nil {
+		t.Fatal(err)
+	}
+	type row struct {
+		kind  string
+		gw    int
+		min   int
+		final bool
+		seen  string
+	}
+	rows, err := pool.Query(ctx,
+		`SELECT s.kind, coalesce(s.gameweek, 0), extract(epoch FROM s.fetched_at - $1)::int / 60, s.final,
+		        coalesce((SELECT string_agg((extract(epoch FROM v.fetched_at - $1)::int / 60)::text, ',' ORDER BY v.fetched_at)
+		                  FROM stat_snapshot_seen v WHERE v.snapshot_id = s.id), '')
+		 FROM stat_snapshots s ORDER BY s.kind, s.gameweek, s.fetched_at`, t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (row, error) {
+		var x row
+		return x, r.Scan(&x.kind, &x.gw, &x.min, &x.final, &x.seen)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []row{
+		{"bootstrap", 0, 0, false, "5"},
+		{"live", 3, 0, true, "2,4"},
+		{"live", 3, 1, false, "3"},
+		{"live", 4, 0, false, ""},
+	}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("after migration:\n got %v\nwant %v", got, want)
+	}
+	// The index refuses a duplicate.
+	_, err = pool.Exec(ctx, `INSERT INTO stat_snapshots (kind, gameweek, fetched_at, payload_sha256, payload)
+		SELECT kind, gameweek, now(), payload_sha256, payload FROM stat_snapshots WHERE kind = 'bootstrap'`)
+	if !store.IsUniqueViolation(err) {
+		t.Fatalf("duplicate insert: %v, want a unique violation", err)
+	}
+	if err := store.MigrateDown(ctx, url, 29); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Migrate(ctx, url); err != nil {
+		t.Fatal(err)
+	}
+}
