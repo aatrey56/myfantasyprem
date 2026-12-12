@@ -1227,8 +1227,10 @@ export interface paths {
          *     settings changes, removing a manager, handing over the role, invite
          *     and sign-in links, re-syncing an imported league. Moves on the
          *     commissioner's own team as a manager are not logged. Any member of
-         *     the league may read it. `unseen` is per caller, from their
-         *     seen-up-to marker (`markCommissionerMovesSeen`).
+         *     the league may read it, but seat and link admin (`invite_created`,
+         *     `invite_revoked`, `seat_link_issued`, `signin_link_issued`) is listed
+         *     and counted for the commissioner only. `unseen` is per caller, from
+         *     their seen-up-to marker (`markCommissionerMovesSeen`).
          */
         get: operations["listCommissionerMoves"];
         put?: never;

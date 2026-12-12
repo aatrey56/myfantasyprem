@@ -26,14 +26,15 @@ func (p AuditPage) Unseen(e AuditEntry) bool {
 }
 
 // CommissionerMoves returns a page of the league's commissioner log, newest
-// first, to a member of the league.
+// first, to a member of the league. Seat and link admin
+// (CommissionerOnlyAudit) is the commissioner's to see.
 func (m *Service) CommissionerMoves(ctx context.Context, actor, leagueID string, offset, limit int) (*AuditPage, error) {
 	l, err := m.Get(ctx, actor, leagueID)
 	if err != nil {
 		return nil, err
 	}
 	limit = min(max(limit, 1), MaxAuditPage)
-	entries, err := m.repo.Audit(ctx, leagueID, offset, limit+1)
+	entries, err := m.repo.Audit(ctx, leagueID, offset, limit+1, hiddenAudit(l, actor)...)
 	if err != nil {
 		return nil, err
 	}
@@ -50,7 +51,7 @@ func (m *Service) CommissionerMovesSummary(ctx context.Context, actor, leagueID 
 	if err != nil {
 		return AuditSummary{}, nil, err
 	}
-	s, err := m.repo.AuditSummary(ctx, leagueID, actor, joinedAt(l, actor))
+	s, err := m.repo.AuditSummary(ctx, leagueID, actor, joinedAt(l, actor), hiddenAudit(l, actor)...)
 	return s, l, err
 }
 
@@ -76,6 +77,6 @@ func (m *Service) MarkCommissionerMovesSeen(ctx context.Context, actor, leagueID
 	if !ok {
 		return AuditSummary{}, nil, errorf(KindNotFound, "not-found", "Not found", "Commissioner move not found.")
 	}
-	s, err := m.repo.AuditSummary(ctx, leagueID, actor, joinedAt(l, actor))
+	s, err := m.repo.AuditSummary(ctx, leagueID, actor, joinedAt(l, actor), hiddenAudit(l, actor)...)
 	return s, l, err
 }

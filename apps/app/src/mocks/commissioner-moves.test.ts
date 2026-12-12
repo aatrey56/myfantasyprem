@@ -6,6 +6,21 @@ const ME = 'usr_me';
 const JO = { id: 'usr_jo', displayName: 'Jo T.' };
 const at = (h: number) => new Date(Date.UTC(2026, 9, 13, h)).toISOString();
 
+describe('link admin in the mock log', () => {
+  it('is the commissioner’s alone, as on the server', () => {
+    let commish = false;
+    const l = createMovesLog(ME, 1, () => commish);
+    l.add({ action: 'settings_changed', summary: 'seen', actor: JO, createdAt: at(1) });
+    l.add({ action: 'signin_link_issued', summary: 'admin', actor: JO, createdAt: at(2) });
+    l.add({ action: 'seat_link_issued', summary: 'admin 2', actor: JO, createdAt: at(3) });
+    expect(l.list(0, 10).slice.map((m) => m.summary)).toEqual(['seen']);
+    expect(l.list(0, 1).next).toBeNull();
+    expect(l.summary()).toMatchObject({ unseenCount: 1, latest: { summary: 'seen' } });
+    commish = true;
+    expect(l.list(0, 10).slice.map((m) => m.summary)).toEqual(['admin 2', 'admin', 'seen']);
+  });
+});
+
 describe('the mock commissioner log', () => {
   const log = () => {
     const l = createMovesLog(ME, 1);
