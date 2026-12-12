@@ -118,4 +118,9 @@ describe('transaction phase labels', () => {
     expect(transactionPhaseLabel({ phase: 'later' as never, until: null }, now)).toBeNull();
     expect(transactionPhaseLabel(undefined, now)).toBeNull();
   });
+
+  it('says nothing in a league following FPL Draft, where the window runs', () => {
+    expect(transactionPhaseLabel({ phase: 'free_agency', until: run }, now, true)).toBeNull();
+    expect(transactionPhaseLabel({ phase: 'locked', until: run }, now, true)).toBeNull();
+  });
 });

@@ -250,3 +250,19 @@ export function vetoThresholdText(threshold: number, teams: number, managers?: n
     ? `In a full league of ${teams}, ${needed} of the ${outside} managers outside a trade must veto it to block it.`
     : `With ${managers} ${managers === 1 ? 'manager' : 'managers'}, ${needed} of the ${outside} outside a trade must veto it to block it.`;
 }
+
+/** The Trades list's empty copy; a league following FPL Draft points there instead of at Trade. */
+export function emptyTradesCopy(
+  tab: 'active' | 'history',
+  following: boolean,
+): { title: string; body: string } {
+  if (tab === 'history') {
+    return { title: 'No past trades', body: 'Processed, declined, expired and vetoed trades.' };
+  }
+  return {
+    title: 'No active trades',
+    body: following
+      ? 'Trades are made in FPL Draft and show up here after the next sync.'
+      : 'Offers to you and from you, and trades in review, show up here. Propose one with Trade.',
+  };
+}

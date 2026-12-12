@@ -22,20 +22,12 @@ import { TradeBlockCarousel } from '@/components/trades/TradeBlock';
 import { confirmCopy, TradeCard } from '@/components/trades/TradeCard';
 import { moveErrorText } from '@/lib/errors';
 import { followsFpl } from '@/lib/follow-fpl';
-import { splitTrades, tradeStatusLabel } from '@/lib/trade';
+import { emptyTradesCopy, splitTrades, tradeStatusLabel } from '@/lib/trade';
 import { useTheme } from '@/theme';
 import { flattenUnique } from '@/lib/pages';
 import { parseOrigin, withOrigin } from '@/lib/navigation';
 
 export { RouteError as ErrorBoundary } from '@/components/RouteError';
-
-const EMPTY: Record<Tab, { title: string; body: string }> = {
-  active: {
-    title: 'No active trades',
-    body: 'Offers to you and from you, and trades in review, show up here. Propose one with Trade.',
-  },
-  history: { title: 'No past trades', body: 'Processed, declined, expired and vetoed trades.' },
-};
 
 /** The two lists: everything still open (newest first), and decided trades. */
 type Tab = 'active' | 'history';
@@ -159,8 +151,8 @@ export default function TradesScreen() {
             <Card>
               <EmptyState
                 icon={ArrowLeftRight}
-                title={EMPTY[list].title}
-                body={EMPTY[list].body}
+                title={emptyTradesCopy(list, following).title}
+                body={emptyTradesCopy(list, following).body}
                 testID="trades-empty"
               />
             </Card>

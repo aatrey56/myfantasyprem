@@ -1,6 +1,7 @@
 import type { Schemas } from '@myfantasyprem/api-client';
 
 import {
+  draftCompleteDetail,
   buildBoard,
   clockRemaining,
   hasRoomFor,
@@ -223,5 +224,12 @@ describe('missedClockNotice', () => {
       missedClockNotice(picks(missed(1), pick(2), pick(3), pick(4), pick(5)), null, false),
     ).toBeNull();
     expect(missedClockNotice(picks(pick(1), pick(2)), null, false)).toBeNull();
+  });
+});
+
+describe('draftCompleteDetail', () => {
+  it('points at the Team tab only where lineups are set here', () => {
+    expect(draftCompleteDetail(false)).toMatch(/Set your lineup from the Team tab/);
+    expect(draftCompleteDetail(true)).toBe('Every squad is full.');
   });
 });

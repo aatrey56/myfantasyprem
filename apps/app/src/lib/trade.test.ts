@@ -2,6 +2,7 @@ import type { Schemas } from '@myfantasyprem/api-client';
 
 import {
   checkTrade,
+  emptyTradesCopy,
   pendingOnFPL,
   positionSummary,
   sidesFor,
@@ -245,5 +246,15 @@ describe('splitTrades', () => {
     const { active, past } = splitTrades(trades, 'me');
     expect(active.map((t) => t.id)).toEqual(['t3', 't4', 't1']);
     expect(past.map((t) => t.id)).toEqual(['t2', 't5']);
+  });
+});
+
+describe('emptyTradesCopy', () => {
+  it('asks for a proposal only where trades are made here', () => {
+    expect(emptyTradesCopy('active', false).body).toMatch(/Propose one with Trade/);
+    const follow = emptyTradesCopy('active', true).body;
+    expect(follow).not.toMatch(/Propose/);
+    expect(follow).toMatch(/made in FPL Draft/);
+    expect(emptyTradesCopy('history', true).title).toBe('No past trades');
   });
 });
