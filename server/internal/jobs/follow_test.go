@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -22,13 +23,13 @@ func slugOf(err error) string {
 	return ""
 }
 
-// An imported league that follows FPL Draft (docs/adr/0018) refuses every
-// move FPL Draft owns with league-follows-fpl, including on claims made
-// here before it followed, and the tick leaves them for the next re-sync:
-// no waiver run. Trades are made here (docs/adr/0019): their actions work
-// and the tick closes their windows. Viewing and the trade block still
-// work, and turning follow mode off plays it here again.
-func TestFollowingLeagueRefusesMovesAndTheTickLeavesIt(t *testing.T) {
+// An imported league that follows FPL Draft is played here too
+// (docs/adr/0019): every move works, claims made before it followed
+// included, and the tick runs its waivers and closes its trade windows
+// (once the locked gameweek is over). Only the league name and the
+// settings FPL Draft owns answer league-follows-fpl. Turning follow mode
+// off allows those again.
+func TestFollowingLeaguePlaysHereAndTheTickRunsIt(t *testing.T) {
 	leaguetest.Each(t, func(t *testing.T, e *leaguetest.Env) {
 		r := runner(e, &leaguetest.Notes{})
 		w := e.World(t)
@@ -94,16 +95,19 @@ func TestFollowingLeagueRefusesMovesAndTheTickLeavesIt(t *testing.T) {
 		moves := map[string]error{
 			"lineup": r.Lineups().Set(e.Ctx, users[0], l.ID, ta, 8, lu.Slots[:11], lu.Slots[11:]),
 		}
-		_, _, moves["claim"] = r.Waivers().CreateClaim(e.Ctx, users[0], l.ID, free, mine[2])
 		_, _, moves["update claim"] = r.Waivers().UpdateClaim(e.Ctx, users[0], l.ID, claim.ID, mine[1])
-		moves["cancel claim"] = r.Waivers().CancelClaim(e.Ctx, users[0], l.ID, claim.ID)
 		_, _, moves["reorder claims"] = r.Waivers().Reorder(e.Ctx, users[0], l.ID, []string{claim.ID})
-		_, _, moves["free agent"] = r.Waivers().AddFreeAgent(e.Ctx, users[0], l.ID, free, mine[1])
 		_, moves["team name"] = e.Leagues.RenameTeam(e.Ctx, users[1], l.ID, tb, "New Name")
-		_, moves["league name"] = e.Leagues.Update(e.Ctx, users[0], l.ID, &name, league.SettingsInput{})
-		_, moves["trade review"] = e.Leagues.Update(e.Ctx, users[0], l.ID, nil, league.SettingsInput{TradeReview: &review})
-		_, moves["waiver order"] = e.Leagues.Update(e.Ctx, users[0], l.ID, nil, league.SettingsInput{WaiverOrder: &order})
 		for what, err := range moves {
+			if err != nil {
+				t.Errorf("%s while following: %v", what, err)
+			}
+		}
+		refused := map[string]error{}
+		_, refused["league name"] = e.Leagues.Update(e.Ctx, users[0], l.ID, &name, league.SettingsInput{})
+		_, refused["trade review"] = e.Leagues.Update(e.Ctx, users[0], l.ID, nil, league.SettingsInput{TradeReview: &review})
+		_, refused["waiver order"] = e.Leagues.Update(e.Ctx, users[0], l.ID, nil, league.SettingsInput{WaiverOrder: &order})
+		for what, err := range refused {
 			if slugOf(err) != "league-follows-fpl" {
 				t.Errorf("%s while following: %v", what, err)
 			}
@@ -124,44 +128,41 @@ func TestFollowingLeagueRefusesMovesAndTheTickLeavesIt(t *testing.T) {
 			t.Errorf("withdraw while following: %v", err)
 		}
 
-		// Past the waiver deadline and the review window: the tick leaves
-		// the waivers to FPL Draft and the next re-sync, and executes the
-		// trade whose vote is over.
-		e.Clock.Set(w.Gameweeks[8].WaiverDeadlineAt.Add(25 * time.Hour))
+		// Past the waiver deadline: the tick runs the waivers (the claim
+		// wins, marked as made here) and, the gameweek being locked, the
+		// trade whose vote is over waits for it to end.
+		e.Clock.Set(w.Gameweeks[8].WaiverDeadlineAt.Add(time.Minute))
 		res, err := r.Tick(e.Ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if res.WaiverRuns != 0 || res.TradesClosed != 1 || res.Errors != 0 {
+		if res.WaiverRuns != 1 || res.Errors != 0 {
 			t.Fatalf("tick on a following league = %+v", res)
 		}
-		after := e.State(t, l.ID)
-		if c := after.Claim(claim.ID); c == nil || c.Status != league.ClaimPending {
-			t.Errorf("claim after the tick = %+v", c)
+		if c, _ := e.Repo.Claims(e.Ctx, l.ID, ta); len(c) != 1 || c[0].Status != league.ClaimWon {
+			t.Errorf("claims after the tick = %+v", c)
+		}
+		txns, _ := e.Repo.Transactions(e.Ctx, l.ID)
+		if i := slices.IndexFunc(txns, func(x league.Txn) bool { return x.Kind == league.TxnWaiver }); i < 0 ||
+			txns[i].FollowState != league.TradeExecutedInApp {
+			t.Errorf("feed after the waiver run = %+v", txns)
+		}
+		e.Clock.Set(w.Gameweeks[8].DeadlineAt.Add(time.Hour))
+		if res, err := r.Tick(e.Ctx); err != nil || res.TradesClosed != 0 {
+			t.Fatalf("tick while gameweek 8 is locked = %+v %v", res, err)
+		}
+		finishGW(t, e, 8)
+		if res, err := r.Tick(e.Ctx); err != nil || res.TradesClosed != 1 {
+			t.Fatalf("tick once gameweek 8 is over = %+v %v", res, err)
 		}
 		if tr, err := e.Repo.Trade(e.Ctx, l.ID, voted.ID); err != nil || tr.Status != league.TradeProcessed || tr.FollowState != league.TradeExecutedInApp {
 			t.Errorf("trade after the tick = %+v %v", tr, err)
 		}
-		// The waiver run checks follow mode again in its transaction: a run
-		// asked for directly does nothing.
-		if ran, err := r.Waivers().Run(e.Ctx, l.ID, w.UpcomingGW(e.Clock.Now())); err != nil || ran {
-			t.Errorf("waiver run of a following league = %v %v", ran, err)
-		}
-		after = e.State(t, l.ID)
-		if c := after.Claim(claim.ID); c == nil || c.Status != league.ClaimPending {
-			t.Errorf("claim after a direct run = %+v", c)
-		}
 
-		// Played here again: the moves work and the tick runs the waivers.
+		// Played here only: the settings FPL Draft owns can change.
 		off := false
 		if _, err := e.Leagues.Update(e.Ctx, users[0], l.ID, &name, league.SettingsInput{FollowFPL: &off, TradeReview: &review}); err != nil {
 			t.Fatalf("stop following and rename at once: %v", err)
-		}
-		if _, err := e.Leagues.RenameTeam(e.Ctx, users[1], l.ID, tb, "New Name"); err != nil {
-			t.Errorf("team name after following: %v", err)
-		}
-		if res, err := r.Tick(e.Ctx); err != nil || res.WaiverRuns != 1 {
-			t.Errorf("tick after following = %+v %v", res, err)
 		}
 	})
 }

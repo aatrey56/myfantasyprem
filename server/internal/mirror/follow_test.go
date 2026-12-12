@@ -451,8 +451,9 @@ func TestFollowWaiverRetriesStopAfterAFailure(t *testing.T) {
 }
 
 // Following again after moves were made here: the next automatic re-sync
-// applies FPL's state even though FPL shows the same, and its notice says
-// what it cancelled.
+// applies FPL's state even though FPL shows the same. A pending claim made
+// here stays (a following league is played here, docs/adr/0019), so its
+// notice has nothing to say.
 func TestFollowAgainReplacesMovesMadeHere(t *testing.T) {
 	realEnvs(t, func(t *testing.T, e *env) {
 		owner, st, _ := importReal(t, e)
@@ -496,12 +497,10 @@ func TestFollowAgainReplacesMovesMadeHere(t *testing.T) {
 			t.Fatalf("follow again = %+v %v", res, err)
 		}
 		after := e.state(t, lid)
-		for _, c := range after.Claims {
-			if c.Status == league.ClaimPending {
-				t.Errorf("claim still pending: %+v", c)
-			}
+		if len(after.Claims) != 1 || after.Claims[0].Status != league.ClaimPending {
+			t.Errorf("claims after = %+v, want the pending one kept", after.Claims)
 		}
-		if r, _ := e.svc.Store.Sync(ctx, lid); r.Note != "Re-synced from FPL. 1 waiver claim was cancelled." {
+		if r, _ := e.svc.Store.Sync(ctx, lid); r.Note != "" {
 			t.Errorf("notice = %q", r.Note)
 		}
 		// No commissioner move: only the commissioner's own requests are.
@@ -1099,7 +1098,8 @@ func (h leagueTxHook) Tx(ctx context.Context, fn func(tx league.Tx) error) error
 // The commissioner turns follow mode off, makes a move and turns it back on
 // while a re-sync finishes (after it applied FPL's state): the re-sync does
 // not store its fingerprint over the one the switch forgot, so the next
-// re-sync replaces the move.
+// re-sync applies FPL's state again (keeping the pending claim: a following
+// league is played here, docs/adr/0019).
 func TestFollowKeepsAFingerprintForgottenMidSync(t *testing.T) {
 	realEnvs(t, func(t *testing.T, e *env) {
 		owner, st, _ := importReal(t, e)
@@ -1135,8 +1135,8 @@ func TestFollowKeepsAFingerprintForgottenMidSync(t *testing.T) {
 		if res, err := e.svc.Follow(ctx, mirror.FollowArgs{LeagueID: lid, At: e.now(), Reason: mirror.ReasonAfterTrades}); err != nil || res.Unchanged {
 			t.Fatalf("next follow = %+v %v", res, err)
 		}
-		if c := e.state(t, lid).Claim(claim.ID); c != nil && c.Status == league.ClaimPending {
-			t.Errorf("the claim made while follow mode was off = %+v, want it gone", c)
+		if c := e.state(t, lid).Claim(claim.ID); c == nil || c.Status != league.ClaimPending {
+			t.Errorf("the claim made while follow mode was off = %+v, want it kept", c)
 		}
 	})
 }

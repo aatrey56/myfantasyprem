@@ -53,6 +53,10 @@ func TestEveryNotificationLinksToAnAppRoute(t *testing.T) {
 
 	all = append(all, SeatClaimedEvent(&league.League{ID: league1, Name: "Office", CommissionerID: "usrC", Teams: l.Teams}, "tmA", "usrA", "Jo", "clm1")...)
 
+	all = append(all, MovesUndoneEvent(l, "tmA", []league.Txn{{ID: "txn1", Kind: league.TxnWaiver, TeamID: "tmA",
+		PlayerIn: plr, PlayerOut: "2"}}, name)...)
+	all = append(all, LineupReplacedEvent(l, "tmA", 8)...)
+
 	seen := map[Type]bool{}
 	for _, n := range all {
 		seen[n.Type] = true

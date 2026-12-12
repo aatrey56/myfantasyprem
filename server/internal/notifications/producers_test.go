@@ -211,11 +211,11 @@ func TestDeadlineEvents(t *testing.T) {
 	if got := at(deadline); got != nil {
 		t.Errorf("at the deadline (next gameweek unknown): %v", got)
 	}
-	// A league that follows FPL Draft makes its moves there: no reminders
-	// to act here (docs/adr/0018).
+	// A league that follows FPL Draft makes its moves here too: the same
+	// reminders (docs/adr/0019).
 	l.Source, l.Settings.FollowFPL = league.SourceFPL, true
-	if got := at(deadline.Add(-30 * time.Minute)); got != nil {
-		t.Errorf("following FPL Draft: %v", got)
+	if got := at(deadline.Add(-30 * time.Minute)); !slices.Equal(got, want) {
+		t.Errorf("following FPL Draft: %v, want %v", got, want)
 	}
 	l.Source, l.Settings.FollowFPL = "", false
 	// A pre-draft league hears about its draft.
