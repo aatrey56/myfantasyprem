@@ -1,39 +1,41 @@
-# 0019: Trial — trades in the app in a league that follows FPL Draft
+# 0019: Trades in the app in a league that follows FPL Draft
 
-Status: accepted (trial), 2026-12-12. Amends 0018 ("What follow mode
-switches off").
+Status: accepted, 2026-12-12. Amends 0018 ("What follow mode switches
+off"). Started as a trial behind a commissioner setting
+(`settings.tradesInApp`, "Allow trades in the app (trial)"); the same day
+the owner decided trades in a following league are always made here, and
+the setting was removed before it reached production.
 
 ## Context
 
 A league that follows FPL Draft (ADR 0018) refuses every move FPL Draft
-owns, trades included. The owner wants to try making trades here, executed
-here, while FPL Draft stays the ultimate truth.
+owns, trades included. The owner wants trades made here, executed here,
+while FPL Draft stays the ultimate truth.
 
 ## Decision
 
-- A commissioner setting, `settings.tradesInApp` (`league.Settings.TradesInApp`,
-  "Allow trades in the app (trial)"), default off, imported leagues only
-  (409 `not-imported` otherwise; on create too). Each change is a
-  commissioner move (`settings_changed`). A re-sync keeps it (`mirror.Apply`).
-  It only matters while the league follows FPL Draft
-  (`League.TradesInApp()`); the app shows it in League settings only then,
-  with: "Trades made here change rosters in this app only. FPL Draft is
-  still the source of truth: the next sync replaces rosters with FPL Draft's,
-  so make the same trade in FPL Draft to keep it."
-- On: propose, accept, decline, withdraw, the veto vote and the
-  commissioner's review work as in a league played here
-  (`league.CheckTradeMoves`), under the league's trade settings (which FPL
-  Draft still owns: they stay refused as changes), and the tick closes
-  offers and review windows (`trades.CloseDue`). Lineups, waivers, free
-  agents and names stay refused (`league-follows-fpl`). Off again: trades
-  are refused again; open ones wait for the next re-sync as in 0018.
+- No setting: while a league follows FPL Draft (`League.FollowsFPL()`),
+  propose, accept, decline, withdraw, the veto vote and the commissioner's
+  review work as in a league played here, under the league's trade
+  settings (which FPL Draft still owns: they stay refused as changes, and
+  League settings shows them read-only, "Set in FPL Draft"), and the tick
+  closes offers and review windows (`trades.CloseDue`). Lineups, waivers,
+  free agents and names stay refused (`league-follows-fpl`). A trade
+  pending on FPL (imported, accepted there) is still FPL's: no actions,
+  409 `pending-on-fpl`. The Trades screen says: "Trades made here change
+  rosters in this app only. FPL Draft is still the source of truth: the
+  next sync replaces rosters with FPL Draft's, so make the same trade in
+  FPL Draft to keep it."
+- The API has no `tradesInApp` in `LeagueSettings` or the settings update
+  (removed from the contract; a stored `tradesInApp` in a league's settings
+  JSON is ignored). No migration: the trial's flag lived in that JSON.
 - A trade executed here while the league follows FPL Draft is marked
   `executed_in_app` (`Trade.FollowState`, column `trades.follow_state`,
   migration 31 with `confirmed_by` and `follow_notified`), and so is its
   feed entry.
 - Syncs are unchanged: FPL Draft wins. A re-sync keeps these trades and
   their feed entries instead of dropping them as local moves, and keeps
-  open trades made here open while the trial is on (they are checked
+  open trades made here open while the league follows FPL Draft (they are checked
   against the rosters when they execute). After it applies FPL's rosters,
   `mirror.SettleAppTrades` decides each `executed_in_app` (or earlier
   undone) trade, comparing player sets per team. It reads the league's
@@ -69,5 +71,7 @@ here, while FPL Draft stays the ultimate truth.
   the league (at the latest its next waiver run).
 - Rolling back to an API older than this ADR ignores the columns: its
   re-syncs drop these trades like any other local move.
-- If the trial ends, turn the setting off; the verdicts and feed entries
-  stay as history.
+- Open trades made here before a league started following FPL Draft now
+  carry on (the tick closes them) instead of waiting for the next re-sync.
+- Ending trades in the app would need a code change (bring back the 0018
+  refusal for trades); the verdicts and feed entries stay as history.

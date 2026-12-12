@@ -815,8 +815,8 @@ ADR 0012. An FPL Draft league already in its season is imported by one
 of its members (who becomes commissioner and picks their seat). By default
 it **follows FPL Draft** (ADR 0018, `settings.followFpl`): everyone keeps
 playing on FPL Draft, the moves FPL owns (lineups, claims, free agents,
-trades and their review, names, the trade and waiver settings) answer 409
-`league-follows-fpl` here, the tick leaves its waivers and trades alone,
+names, the trade and waiver settings) answer 409 `league-follows-fpl`
+here, the tick leaves its waivers alone,
 and automatic re-syncs planned from the FPL calendar (`fpl_follow_plan`,
 `fpl_follow_sync`: trade deadline, waiver run and deadline + 10 min, and
 every 3 hours outside matches) keep it up to date quietly: an unchanged
@@ -826,11 +826,13 @@ following: `mirror_sync.follow_since`). The commissioner can turn follow mode of
 commissioner move); the league is then playable here exactly like a
 native league (owner decision 2026-10-14) and is re-synced only on
 request, which replaces every move made here since the last one.
-As a trial (ADR 0019, `settings.tradesInApp`) the commissioner of a
-following league can let trades be made and executed here; FPL Draft still
-wins: a re-sync keeps those trades and marks each `confirmed_in_fpl` (FPL
-Draft has the players where the trade put them) or `undone_by_sync` (a feed
-entry and a notification), `mirror.SettleAppTrades`.
+Trades are the exception (ADR 0019, owner decision 2026-12-12, no
+setting): a following league always makes and executes its trades here,
+under its trade settings, and the tick closes their windows. FPL Draft
+still wins: a re-sync keeps those trades and marks each `confirmed_in_fpl`
+(FPL Draft has the same trade, or the players where the trade put them) or
+`undone_by_sync` (a feed entry and a notification),
+`mirror.SettleAppTrades`.
 
 - **Plan, reset, apply, verify** (`internal/mirror`). `Build` turns FPL's
   snapshot into a plan: seats, settings, the draft, rosters replayed from
