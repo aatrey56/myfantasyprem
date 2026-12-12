@@ -42,6 +42,9 @@ export default function LeaguesHubScreen() {
   const freshness = useFreshness(leagues);
   const { spacing, colors } = useTheme();
   const [joining, setJoining] = useState(false);
+  // Once I'm in a league, create/join/import shrink to one quiet row (the
+  // header's + and join stay).
+  const hasLeagues = (leagues.data?.data.length ?? 0) > 0;
 
   return (
     <Screen
@@ -129,30 +132,76 @@ export default function LeaguesHubScreen() {
         }
       </QueryStatus>
 
-      <SectionHeader title="Get playing" />
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md }}>
-        <ActionCard
-          title="Create a league"
-          body="2 to 20 teams, snake draft, head to head."
-          icon={<Plus size={20} color={colors.accent} />}
-          onPress={() => router.push('/leagues/new')}
-          testID="create-league-card"
-        />
-        <ActionCard
-          title="Join a league"
-          body="Got an invite code or link? Enter it here."
-          icon={<UserPlus size={20} color={colors.accent} />}
-          onPress={() => setJoining(true)}
-          testID="join-league-card"
-        />
-        <ActionCard
-          title="Import a league"
-          body="Bring your FPL Draft league over."
-          icon={<Download size={20} color={colors.accent} />}
-          onPress={() => router.push('/import')}
-          testID="import-league-card"
-        />
-      </View>
+      {leagues.isPending ? null : hasLeagues ? (
+        <View
+          testID="more-leagues"
+          style={{
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            gap: spacing.sm,
+            marginTop: spacing.lg,
+          }}
+        >
+          <AppText variant="meta" muted style={{ marginRight: spacing.xs }}>
+            Another league?
+          </AppText>
+          <Button
+            label="Create"
+            accessibilityLabel="Create a league"
+            size="sm"
+            variant="ghost"
+            icon={Plus}
+            onPress={() => router.push('/leagues/new')}
+            testID="create-league-card"
+          />
+          <Button
+            label="Join"
+            accessibilityLabel="Join a league"
+            size="sm"
+            variant="ghost"
+            icon={UserPlus}
+            onPress={() => setJoining(true)}
+            testID="join-league-card"
+          />
+          <Button
+            label="Import"
+            accessibilityLabel="Import a league"
+            size="sm"
+            variant="ghost"
+            icon={Download}
+            onPress={() => router.push('/import')}
+            testID="import-league-card"
+          />
+        </View>
+      ) : (
+        <>
+          <SectionHeader title="Get playing" />
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md }}>
+            <ActionCard
+              title="Create a league"
+              body="2 to 20 teams, snake draft, head to head."
+              icon={<Plus size={20} color={colors.accent} />}
+              onPress={() => router.push('/leagues/new')}
+              testID="create-league-card"
+            />
+            <ActionCard
+              title="Join a league"
+              body="Got an invite code or link? Enter it here."
+              icon={<UserPlus size={20} color={colors.accent} />}
+              onPress={() => setJoining(true)}
+              testID="join-league-card"
+            />
+            <ActionCard
+              title="Import a league"
+              body="Bring your FPL Draft league over."
+              icon={<Download size={20} color={colors.accent} />}
+              onPress={() => router.push('/import')}
+              testID="import-league-card"
+            />
+          </View>
+        </>
+      )}
 
       <JoinLeagueSheet visible={joining} onClose={() => setJoining(false)} />
     </Screen>

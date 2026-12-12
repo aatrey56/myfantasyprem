@@ -188,6 +188,26 @@ describe('sign-in flow', () => {
   });
 });
 
+describe('leagues hub', () => {
+  it('shrinks create/join/import to one row once I am in a league', async () => {
+    mockStore = memorySessionStore(SESSION);
+    await renderRouter('./src/app', { initialUrl: '/leagues' });
+    expect(await screen.findByTestId('more-leagues', {}, { timeout: 5000 })).toBeOnTheScreen();
+    expect(screen.queryByText('Get playing')).toBeNull();
+    expect(screen.getByTestId('create-league')).toBeOnTheScreen();
+  });
+
+  it('offers the big create/join/import cards with no leagues yet', async () => {
+    mockStore = memorySessionStore(SESSION);
+    data.leagues.clear();
+    await renderRouter('./src/app', { initialUrl: '/leagues' });
+    expect(await screen.findByTestId('leagues-empty', {}, { timeout: 5000 })).toBeOnTheScreen();
+    expect(screen.getByText('Get playing')).toBeOnTheScreen();
+    expect(screen.getByTestId('import-league-card')).toHaveTextContent(/Bring your FPL Draft/);
+    expect(screen.queryByTestId('more-leagues')).toBeNull();
+  });
+});
+
 describe('lineup swaps', () => {
   it('refuses an illegal swap with the rule it breaks, and keeps the lineup', async () => {
     mockStore = memorySessionStore(SESSION);
