@@ -145,8 +145,8 @@ export function settingsChange(
     note(
       'followFpl',
       after.followFpl
-        ? 'league to follow FPL Draft (moves are made there)'
-        : 'league to stop following FPL Draft (moves are made here)',
+        ? 'league to follow FPL Draft (each sync makes it match FPL Draft)'
+        : 'league to stop following FPL Draft (played here only)',
       before.followFpl,
       after.followFpl,
     );

@@ -6,10 +6,10 @@ import { signIn } from './helpers';
 // follow league (FOLLOW_LEAGUE_ID, the demo user is commissioner) always
 // makes its trades here. The Trades screen explains that a sync settles
 // them, the Trade button is there and the trade builder works; League
-// settings has no switch for it. Signings stay with FPL Draft.
+// settings has no switch for it. Every other move is made here too.
 const FOLLOW = '/leagues/lg_01k7m2xq8rfv3c9a4t6wbn5hda';
 const TRADES_NOTE =
-  "Trades made here change rosters in this app only. FPL Draft is still the source of truth: the next sync replaces rosters with FPL Draft's, so make the same trade in FPL Draft to keep it.";
+  'Trades are made here. Each FPL Draft sync keeps a trade only if FPL Draft has it too, and undoes it otherwise.';
 
 /** Tabs keep earlier screens mounted but hidden: only ever match what is on screen. */
 const visible = (page: Page, testId: string) =>
@@ -41,7 +41,7 @@ test('a league that follows FPL Draft makes its trades here, with no setting for
 
   await visible(page, 'back-link').click();
   await leagueNav(page).getByRole('tab', { name: 'Players' }).click();
-  // Signings are still FPL Draft's.
+  // Players: the follow note, and signings made here too.
   await expect(visible(page, 'follow-fpl-note')).toBeVisible();
   await visible(page, 'open-trades').click();
   await expect(page).toHaveURL(new RegExp(`${FOLLOW}/players/trades`));

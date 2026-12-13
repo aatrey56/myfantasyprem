@@ -15,6 +15,7 @@ export const NOTIFICATION_TYPES: Schemas['NotificationTypeInfo'][] = [
   { type: 'free_agency_closing', group: 'personal', label: 'Free agency closes in 1 hour' },
   { type: 'waiver_result', group: 'personal', label: 'My waiver results' },
   { type: 'lineup_invalid', group: 'personal', label: 'Lineup locks in 1 hour with a problem' },
+  { type: 'follow_sync_undone', group: 'personal', label: 'My moves undone by the FPL Draft sync' },
   { type: 'draft_starting', group: 'personal', label: 'Draft starting' },
   { type: 'draft_your_pick', group: 'personal', label: "It's my pick" },
   { type: 'player_goal', group: 'personal', label: 'My players: goals' },

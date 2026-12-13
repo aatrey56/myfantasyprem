@@ -1,7 +1,7 @@
 /**
  * FPL Draft leagues imported into the app (ADR 0012), on top of the
- * in-season mock league: playable here, or following FPL Draft (ADR 0018:
- * moves are made there, automatic re-syncs keep the league up to date),
+ * in-season mock league: playable here, or following FPL Draft (ADR 0018,
+ * 0019: moves are made here, automatic re-syncs make it match FPL Draft),
  * with the commissioner's re-sync from FPL and check against FPL (both
  * queued, then done on the next read of the status), the latest check's
  * report, and the seats with their claim links.
@@ -53,7 +53,7 @@ export interface ImportedConfig extends Omit<InSeasonConfig, 'review' | 'draftJi
    * shows in review with no actions, and a re-sync keeps it.
    */
   pendingTrade?: { fplTradeId: number; from: number; to: number; positions: Schemas['Position'][] };
-  /** Follows FPL Draft (ADR 0018): moves are refused here. Default false (playable here). */
+  /** Follows FPL Draft (ADR 0018, 0019): syncs run by themselves. Default false. */
   followFpl?: boolean;
   /** Minutes since the league last matched FPL (default 6). */
   lastSyncedMinutesAgo?: number;
@@ -301,12 +301,12 @@ export function createImportedLeague(cfg: ImportedConfig) {
     const fresh = fromFpl();
     // FPL's own pending trades and claims do not carry over either.
     fresh.cancelOpen();
-    // A following league keeps its open trades (server reset.go): they execute only if both rosters still have the players.
+    // A following league keeps its open trades and pending claims (server reset.go, ADR 0019).
     const closed = base.cancelOpen(following);
     fresh.adoptClosed(closed);
     base = fresh;
     lastSyncedAt = lastAttemptAt;
-    note = notice(following ? 0 : closed.trades.length, closed.claims.length);
+    note = following ? notice(0, 0) : notice(closed.trades.length, closed.claims.length);
   }
 
   /** The status as a read sees it: a queued job finishes first. */
