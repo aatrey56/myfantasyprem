@@ -60,7 +60,7 @@ export function ImportedLeagueSections({
   isCommissioner: boolean;
   /** The viewer's team, which needs no sign-in link. */
   myTeamId?: string | null;
-  /** The league follows FPL Draft: moves are made there, syncs run by themselves. */
+  /** The league follows FPL Draft: moves are made here, syncs run by themselves. */
   following?: boolean;
 }) {
   const sync = useLeagueSync(leagueId);
@@ -122,7 +122,7 @@ function SyncPanel({
       <AppText weight="semibold">{syncLine(sync)}</AppText>
       <AppText variant="meta" muted>
         {following
-          ? 'This league follows FPL Draft: moves made there sync here automatically.'
+          ? 'This league follows FPL Draft: each automatic sync makes rosters match FPL Draft.'
           : 'This league is played here like any other. Nothing syncs by itself.'}
         {isCommissioner
           ? following

@@ -94,7 +94,7 @@ export function resyncWarning(
   const since = sync.lastSyncedAt
     ? ` since ${formatDateTime(Date.parse(sync.lastSyncedAt), now, timeZone)}`
     : '';
-  return `This replaces all moves made here${since} with FPL's current state: squads, waiver order, trades, waiver claims and lineups (team names and settings too). ${following ? 'Open trades stay open and execute only if both rosters still have the players. Pending claims are cancelled.' : 'Open trades made here and pending claims are cancelled.'} Scores and standings are recomputed.`;
+  return `This replaces all moves made here${since} with FPL's current state: squads, waiver order, trades, waiver claims and lineups (team names and settings too). ${following ? 'Open trades and pending claims stay; each move made here is kept if FPL Draft has it too, and undone otherwise.' : 'Open trades made here and pending claims are cancelled.'} Scores and standings are recomputed.`;
 }
 
 /**

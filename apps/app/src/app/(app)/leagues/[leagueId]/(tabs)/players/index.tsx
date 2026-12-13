@@ -109,8 +109,8 @@ export default function PlayersScreen() {
   const myTeamId = home.data?.data.viewer.team?.id;
   const inSeason =
     home.data?.data.league.status === 'in_season' || home.data?.data.league.status === 'complete';
-  // Signings and claims are made in FPL Draft (ADR 0018); trades are made
-  // here (ADR 0019).
+  // Every move is made here, in a league that follows FPL Draft too (ADR
+  // 0019); the note says what its syncs do to them.
   const following = followsFpl(home.data?.data);
   const [view, setView] = useState<PlayersView>(parseView(params.view));
   // A link with ?view= (the trades screen's nav card) switches the view.
@@ -223,15 +223,6 @@ export default function PlayersScreen() {
   const nextRunAt = waiverState.data?.data.nextRunAt ?? null;
   const actionOf = (p: Schemas['PlayerListItem']): 'add' | 'claim' | 'trade' | null => {
     if (!inSeason || !myTeamId) return null;
-    if (following) {
-      return p.rosterStatus === 'rostered' &&
-        p.owner &&
-        p.owner.id !== myTeamId &&
-        home.data &&
-        leagueAllowsTrades(home.data.data)
-        ? 'trade'
-        : null;
-    }
     if (p.rosterStatus === 'free_agent') return 'add';
     if (p.rosterStatus === 'waivers') return 'claim';
     if (p.rosterStatus === 'rostered' && p.owner && p.owner.id !== myTeamId) {

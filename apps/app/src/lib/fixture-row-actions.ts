@@ -3,7 +3,6 @@ import type { Href } from 'expo-router';
 
 import { cardLeagueFor } from './fixture-detail';
 import { findMyMatchup } from './matchup';
-import { tradeDeadlinePassed } from './trade';
 
 type Owner = Schemas['FixtureOwner'];
 
@@ -41,17 +40,14 @@ export interface RowAction {
 }
 
 /**
- * Whether trade offers can be made in the league now: in season, before
- * the trade deadline. A league that follows FPL Draft makes its trades
- * here too (ADR 0019). The one place the app decides it.
+ * Whether the league shows its trade buttons: whenever the season is in
+ * progress. Neither a locked gameweek nor the league's trade deadline
+ * hides them (past the deadline the builder says the trade can't be
+ * processed); a league that follows FPL Draft makes its trades here too
+ * (ADR 0019). The one place the app decides it.
  */
-export function leagueAllowsTrades(
-  home: Pick<Schemas['LeagueHome'], 'league' | 'settings' | 'currentGameweek'>,
-): boolean {
-  return (
-    home.league.status === 'in_season' &&
-    !tradeDeadlinePassed(home.settings.trades.deadlineGameweek, home.currentGameweek.number)
-  );
+export function leagueAllowsTrades(home: Pick<Schemas['LeagueHome'], 'league'>): boolean {
+  return home.league.status === 'in_season';
 }
 
 /**

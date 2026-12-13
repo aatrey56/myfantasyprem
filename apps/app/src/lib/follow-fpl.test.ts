@@ -1,7 +1,10 @@
 import {
+  FOLLOW_FPL_NOTE,
   followConfirm,
   followSyncLines,
   followsFpl,
+  moveFollowStatus,
+  moveUndoneText,
   TRADES_IN_APP_NOTE,
   tradeFollowStatus,
   tradeUndoneText,
@@ -72,20 +75,66 @@ describe('followConfirm', () => {
   it('words turning following off and on', () => {
     expect(followConfirm(false)).toEqual({
       title: 'Stop following FPL Draft?',
-      message:
-        'Moves will be made here from now on and automatic syncs stop. You can still re-sync by hand.',
+      message: 'Automatic syncs stop and moves made here stay. You can still re-sync by hand.',
       confirm: 'Stop following',
     });
     expect(followConfirm(true).message).toBe(
-      'Lineups, waivers and free agents will be made in FPL Draft again. The next sync replaces every move made here since the last one.',
+      'This league will also follow FPL Draft: each sync makes rosters match FPL Draft, undoing moves made only here.',
     );
+  });
+
+  it('never says moves are made in FPL Draft (ADR 0019)', () => {
+    for (const text of [FOLLOW_FPL_NOTE, followConfirm(true).message, followConfirm(false).message])
+      expect(text).not.toMatch(/made in FPL Draft/);
+    expect(FOLLOW_FPL_NOTE).toBe(
+      'This league is played here and also follows FPL Draft: each sync makes rosters match FPL Draft, undoing moves made only here.',
+    );
+  });
+});
+
+describe('waiver and free-agent moves made here (ADR 0019)', () => {
+  it('labels what became of a move made here', () => {
+    expect(moveFollowStatus('executed_in_app')).toEqual({
+      label: 'Made here',
+      text: 'The next FPL Draft sync keeps it only if FPL Draft has it too.',
+      tone: 'accent',
+    });
+    expect(moveFollowStatus('undone_by_sync')).toMatchObject({ tone: 'loss' });
+    expect(moveFollowStatus('confirmed_in_fpl')).toMatchObject({ tone: 'win' });
+    expect(moveFollowStatus(null)).toBeNull();
+    expect(moveFollowStatus('something_new' as never)).toBeNull();
+  });
+
+  it('says in the feed that a sync undid a claim or a signing', () => {
+    expect(moveUndoneText('Alpha FC', 'waiver', 'Mbeumo', 'Fernandes')).toBe(
+      "Alpha FC — claimed Mbeumo, dropping Fernandes — was undone by the FPL Draft sync: it wasn't made in FPL Draft",
+    );
+    expect(moveUndoneText('Alpha FC', 'free_agent', 'Mbeumo', 'Fernandes')).toMatch(
+      /^Alpha FC — signed Mbeumo, dropping Fernandes — /,
+    );
+    const ref = (displayName: string) => ({ displayName }) as never;
+    expect(
+      describeTransaction({
+        id: 'txn_2',
+        kind: 'waiver',
+        occurredAt: '2026-12-12T10:00:00Z',
+        gameweek: 15,
+        team: { id: 'tm_1', name: 'Alpha FC', managerName: 'M' },
+        playerIn: ref('Mbeumo'),
+        playerOut: ref('Fernandes'),
+        result: { outcome: 'approved' },
+        priority: 1,
+        sourceState: null,
+        followState: 'undone_by_sync',
+      }),
+    ).toBe(moveUndoneText('Alpha FC', 'waiver', 'Mbeumo', 'Fernandes'));
   });
 });
 
 describe('trades in the app (ADR 0019)', () => {
   it('explains trades made here in one line', () => {
     expect(TRADES_IN_APP_NOTE).toBe(
-      "Trades made here change rosters in this app only. FPL Draft is still the source of truth: the next sync replaces rosters with FPL Draft's, so make the same trade in FPL Draft to keep it.",
+      'Trades are made here. Each FPL Draft sync keeps a trade only if FPL Draft has it too, and undoes it otherwise.',
     );
   });
 

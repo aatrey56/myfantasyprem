@@ -1,20 +1,20 @@
 /**
- * A league that follows FPL Draft (ADR 0018): an imported league still
- * played on FPL Draft, mirrored here. Lineups, waiver claims and free
- * agents are made there, and the server refuses them here (409
- * `league-follows-fpl`); automatic re-syncs keep the league up to date.
- * Trades are made and executed here (ADR 0019): the next sync confirms or
- * undoes each one. Viewing, the trade block, tags and the watchlist work
- * as anywhere.
+ * A league that follows FPL Draft (ADR 0018, 0019): an imported league
+ * played here that also follows FPL Draft. Every move (lineups, waiver
+ * claims, free agents, trades, team names) is made here; automatic syncs
+ * make rosters, lineups, waiver order and matchups match FPL Draft, which
+ * wins: each sync confirms a move made here that FPL Draft has too and
+ * undoes one it does not (`followState`). FPL Draft owns only the league
+ * name and its own settings (trade review and deadline, waiver order).
  */
 import type { Schemas } from '@myfantasyprem/api-client';
 
 import { asSentence } from '@/lib/errors';
 import { formatAgo, formatDateTime, formatRelative } from '@/lib/time';
 
-/** The explanation shown where a move would be made. */
+/** Where moves are made in a league that follows FPL Draft: what a sync does to them. */
 export const FOLLOW_FPL_NOTE =
-  'Lineups, waivers and free agents are made in FPL Draft; trades are made here. This league updates from FPL Draft automatically.';
+  'This league is played here and also follows FPL Draft: each sync makes rosters match FPL Draft, undoing moves made only here.';
 /** Beside a setting FPL Draft decides (the league name, the waiver order). */
 export const SET_IN_FPL = 'Set in FPL Draft';
 
@@ -28,20 +28,21 @@ export function followConfirm(turnOn: boolean): {
     ? {
         title: 'Follow FPL Draft?',
         message:
-          'Lineups, waivers and free agents will be made in FPL Draft again. The next sync replaces every move made here since the last one.',
+          'This league will also follow FPL Draft: each sync makes rosters match FPL Draft, undoing moves made only here.',
         confirm: 'Follow FPL Draft',
       }
     : {
         title: 'Stop following FPL Draft?',
-        message:
-          'Moves will be made here from now on and automatic syncs stop. You can still re-sync by hand.',
+        message: 'Automatic syncs stop and moves made here stay. You can still re-sync by hand.',
         confirm: 'Stop following',
       };
 }
 
 /** On the trade screens of a league that follows FPL Draft (ADR 0019). */
 export const TRADES_IN_APP_NOTE =
-  "Trades made here change rosters in this app only. FPL Draft is still the source of truth: the next sync replaces rosters with FPL Draft's, so make the same trade in FPL Draft to keep it.";
+  'Trades are made here. Each FPL Draft sync keeps a trade only if FPL Draft has it too, and undoes it otherwise.';
+
+type FollowStatus = { label: string; text: string; tone: 'accent' | 'win' | 'loss' };
 
 /**
  * What became of a trade executed here while the league follows FPL Draft
@@ -49,12 +50,12 @@ export const TRADES_IN_APP_NOTE =
  */
 export function tradeFollowStatus(
   state: Schemas['TradeFollowState'] | null | undefined,
-): { label: string; text: string; tone: 'accent' | 'win' | 'loss' } | null {
+): FollowStatus | null {
   switch (state) {
     case 'executed_in_app':
       return {
         label: 'Executed in app',
-        text: 'Made in this app only. Make the same trade in FPL Draft to keep it: the next sync replaces rosters with FPL Draft’s.',
+        text: 'Made here. The next FPL Draft sync keeps it only if FPL Draft has the same trade.',
         tone: 'accent',
       };
     case 'confirmed_in_fpl':
@@ -74,9 +75,51 @@ export function tradeFollowStatus(
   }
 }
 
+/**
+ * What became of a waiver claim or free-agent signing made here while the
+ * league follows FPL Draft (`followState` on its feed entry); null for any
+ * other entry or an unknown state.
+ */
+export function moveFollowStatus(
+  state: Schemas['TradeFollowState'] | null | undefined,
+): FollowStatus | null {
+  switch (state) {
+    case 'executed_in_app':
+      return {
+        label: 'Made here',
+        text: 'The next FPL Draft sync keeps it only if FPL Draft has it too.',
+        tone: 'accent',
+      };
+    case 'confirmed_in_fpl':
+      return { label: 'Confirmed in FPL Draft', text: 'FPL Draft has it too.', tone: 'win' };
+    case 'undone_by_sync':
+      return {
+        label: 'Undone by FPL Draft sync',
+        text: 'The FPL Draft sync undid this move: it wasn’t made in FPL Draft.',
+        tone: 'loss',
+      };
+    default:
+      return null;
+  }
+}
+
 /** The feed line of a trade an FPL Draft sync undid. */
 export function tradeUndoneText(offeringTeam: string, receivingTeam: string): string {
   return `Trade between ${offeringTeam} and ${receivingTeam} was undone by the FPL Draft sync — it wasn't made in FPL Draft`;
+}
+
+/**
+ * The feed line of a waiver claim or free-agent signing an FPL Draft sync
+ * undid; the move reads as the server's notice does ("claimed X, dropping Y").
+ */
+export function moveUndoneText(
+  team: string,
+  kind: 'waiver' | 'free_agent',
+  playerIn: string,
+  playerOut: string,
+): string {
+  const verb = kind === 'waiver' ? 'claimed' : 'signed';
+  return `${team} — ${verb} ${playerIn}, dropping ${playerOut} — was undone by the FPL Draft sync: it wasn't made in FPL Draft`;
 }
 
 /** True when the league follows FPL Draft: imported, with `settings.followFpl` on. */

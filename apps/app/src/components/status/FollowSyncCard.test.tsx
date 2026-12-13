@@ -60,7 +60,7 @@ describe('FollowSyncCard', () => {
     expect(screen.getByTestId('fpl-next-sync')).toHaveTextContent(/^Next sync in (39|40)m$/);
     expect(
       screen.getByText(
-        'Lineups, waivers and free agents are made in FPL Draft; trades are made here. This league updates from FPL Draft automatically.',
+        'This league is played here and also follows FPL Draft: each sync makes rosters match FPL Draft, undoing moves made only here.',
       ),
     ).toBeOnTheScreen();
     expect(screen.queryByTestId('fpl-sync-failure')).toBeNull();

@@ -54,7 +54,7 @@ describe('FollowFplSetting', () => {
     expect(screen.queryByTestId('follow-fpl-switch')).toBeNull();
     expect(screen.getByTestId('follow-fpl-value')).toHaveTextContent('On');
     expect(screen.getByTestId('follow-fpl-mode')).toHaveTextContent(
-      'Lineups, waivers and free agents are made in FPL Draft and sync here automatically. Trades are made here.',
+      'Played here and synced from FPL Draft automatically: each sync makes rosters match FPL Draft, undoing moves made only here.',
     );
   });
 
@@ -63,7 +63,7 @@ describe('FollowFplSetting', () => {
     await fireEvent(screen.getByTestId('follow-fpl-switch'), 'valueChange', false);
     const dialog = screen.getByTestId('follow-fpl-confirm');
     expect(dialog).toHaveTextContent(
-      /Stop following FPL Draft\?Moves will be made here from now on and automatic syncs stop\. You can still re-sync by hand\./,
+      /Stop following FPL Draft\?Automatic syncs stop and moves made here stay\. You can still re-sync by hand\./,
     );
     await fireEvent.press(within(dialog).getByTestId('confirm-cancel'));
     expect(screen.queryByTestId('follow-fpl-confirm')).toBeNull();
@@ -79,14 +79,14 @@ describe('FollowFplSetting', () => {
     await waitFor(() => expect(patches).toEqual([{ settings: { followFpl: false } }]));
   });
 
-  it('warns that following again replaces the moves made here', async () => {
+  it('warns that following again undoes moves made only here', async () => {
     await renderSetting({ following: false, isCommissioner: true });
     expect(screen.getByTestId('follow-fpl-mode')).toHaveTextContent(
-      'Moves are made here. Nothing syncs by itself.',
+      'Played here only. Nothing syncs by itself.',
     );
     await fireEvent(screen.getByTestId('follow-fpl-switch'), 'valueChange', true);
     expect(screen.getByTestId('follow-fpl-confirm')).toHaveTextContent(
-      /Lineups, waivers and free agents will be made in FPL Draft again\. The next sync replaces every move made here since the last one\./,
+      /This league will also follow FPL Draft: each sync makes rosters match FPL Draft, undoing moves made only here\./,
     );
     await fireEvent.press(
       within(screen.getByTestId('follow-fpl-confirm')).getByTestId('confirm-ok'),

@@ -143,9 +143,10 @@ export function useLeagueShell(leagueId: string) {
 }
 
 /**
- * True while the league follows FPL Draft (ADR 0018): moves are made there
- * and refused here. A passive observer of the league-home cache entry, like
- * {@link useLeagueShell}; false until the league home has loaded.
+ * True while the league follows FPL Draft (ADR 0018): moves are made here
+ * and each sync makes it match FPL Draft (ADR 0019). A passive observer of
+ * the league-home cache entry, like {@link useLeagueShell}; false until the
+ * league home has loaded.
  */
 export function useFollowsFpl(leagueId: string): boolean {
   const q = useQuery({

@@ -84,10 +84,11 @@ export function staleTimeFor(queryKey: QueryKey): number {
 }
 
 /**
- * A move refused because its league follows FPL Draft (ADR 0018): the
- * screen shows the server's reason like any refused move, and every league
- * home on screen is fetched again, so the screens learn the mode and hide
- * the move controls (the league is not named in the error).
+ * A change refused because its league follows FPL Draft (ADR 0018; now
+ * only the league name and the settings FPL Draft owns): the screen shows
+ * the server's reason, and every league home on screen is fetched again,
+ * so the screens learn the mode and show those settings read-only (the
+ * league is not named in the error).
  */
 export function refetchLeaguesOnFollowRefusal(client: QueryClient, error: unknown) {
   if (!(error instanceof ApiError) || error.status !== 409) return;

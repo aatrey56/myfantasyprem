@@ -91,7 +91,7 @@ function SettingsBody({
 }) {
   const isCommissioner = home.viewer.role === 'commissioner';
   const imported = home.league.source === 'fpl_import';
-  // ADR 0018: moves, the trade review and the waiver order come from FPL Draft.
+  // ADR 0018/0019: the name, the trade review and the waiver order come from FPL Draft.
   const following = followsFpl(home);
   const preDraft = home.league.status === 'pre_draft';
   const { spacing } = useTheme();

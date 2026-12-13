@@ -120,7 +120,7 @@ function StatusBody({ leagueId, home, page }: { leagueId: string; home: Home; pa
   const maxGw = weeks.length > 0 ? Math.max(...weeks.map((w) => w.gameweek)) : 1;
 
   const phase = transactionPhaseLabel(page.transactionPhase);
-  // ADR 0018: moves are made in FPL Draft; the league mirrors it.
+  // ADR 0018/0019: played here; automatic syncs make it match FPL Draft.
   const following = followsFpl(home);
 
   const main = (
@@ -145,7 +145,7 @@ function StatusBody({ leagueId, home, page }: { leagueId: string; home: Home; pa
       ) : null}
       <TopAvailable
         players={page.topAvailable}
-        canSign={Boolean(myTeamId) && !following}
+        canSign={Boolean(myTeamId)}
         onOpen={open}
         onSign={(id) => openCard?.(id, { drop: true })}
       />

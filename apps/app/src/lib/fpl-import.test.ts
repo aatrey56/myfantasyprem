@@ -176,10 +176,10 @@ describe('re-sync warning', () => {
     expect(text).toMatch(/Scores and standings are recomputed/);
   });
 
-  it('says open trades stay open in a following league', () => {
+  it('says open trades and pending claims stay in a following league', () => {
     const text = resyncWarning(sync(), NOW, 'UTC', true);
-    expect(text).toMatch(/Open trades stay open and execute only if both rosters still have/);
-    expect(text).toMatch(/Pending claims are cancelled/);
+    expect(text).toMatch(/Open trades and pending claims stay/);
+    expect(text).toMatch(/kept if FPL Draft has it too, and undone otherwise/);
     expect(text).not.toMatch(/Open trades made here/);
   });
 
