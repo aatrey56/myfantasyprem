@@ -79,6 +79,14 @@ func reviewOver(t *league.Trade, now time.Time) bool {
 	return t.Status == league.TradeInReview && t.ReviewEndsAt != nil && !now.Before(*t.ReviewEndsAt)
 }
 
+// approvedWaiting reports whether the commissioner approved a trade in
+// review while the gameweek was locked, in a league that follows FPL
+// Draft: it stays in review, decided (DecidedBy), until CloseDue processes
+// it once the gameweek is over (docs/adr/0019).
+func approvedWaiting(t *league.Trade) bool {
+	return t.Status == league.TradeInReview && t.DecidedBy != ""
+}
+
 func notFound(what string) error {
 	return league.Errorf(league.KindNotFound, "not-found", "Not found", what+" not found.")
 }
@@ -135,7 +143,7 @@ func Actions(t league.Trade, l *league.League, userID, teamID string) []string {
 			out = append(out, ActWithdraw)
 		}
 	}
-	if t.Status == league.TradeInReview {
+	if t.Status == league.TradeInReview && !approvedWaiting(&t) {
 		inTrade := t.OfferingTeamID == teamID || t.ReceivingTeamID == teamID
 		if t.ReviewMode == league.ReviewLeagueVote && !inTrade && teamID != "" {
 			out = append(out, ActVote)
@@ -713,7 +721,7 @@ func (s *Service) Vote(ctx context.Context, actor, leagueID, tradeID, vote strin
 		if t.Status != league.TradeInReview {
 			return "", errNotInReview
 		}
-		if reviewOver(t, now) {
+		if reviewOver(t, now) || approvedWaiting(t) {
 			return "", errReviewOver
 		}
 		if t.Votes == nil {
@@ -767,15 +775,20 @@ func (s *Service) Review(ctx context.Context, actor, leagueID, tradeID, decision
 		if t.Status != league.TradeInReview {
 			return "", errNotInReview
 		}
-		if reviewOver(t, now) {
+		if reviewOver(t, now) || approvedWaiting(t) {
 			return "", errReviewOver
 		}
 		t.DecidedBy, t.DecisionReason = actor, reason
 		action, verb := league.AuditTradeApproved, "Approved"
-		if decision == DecisionVeto {
+		switch {
+		case decision == DecisionVeto:
 			s.veto(st, w, t, now, ch)
 			action, verb = league.AuditTradeVetoed, "Vetoed"
-		} else {
+		case waitsForLock(st.League, w, now):
+			// Approved while the gameweek is locked: CloseDue processes it
+			// once the gameweek is over, never mid-gameweek.
+			*ch = append(*ch, league.Change{LeagueID: st.League.ID, Kind: league.ChangeTrade, TradeID: t.ID})
+		default:
 			s.execute(st, w, t, now, ch)
 		}
 		// An approval that finds the trade invalid fails it: say so.
@@ -796,8 +809,8 @@ func (s *Service) Review(ctx context.Context, actor, leagueID, tradeID, decision
 // league vote: unless enough vetoes, which already vetoed them). In a
 // league that follows FPL Draft, a trade accepted while the gameweek was
 // locked goes into review once it is over (failed past the trade
-// deadline), and a review window that closed while it is locked waits for
-// it (docs/adr/0019). It reports how many trades changed.
+// deadline), and a review window that closed, or the commissioner's
+// approval, while it is locked waits for it (docs/adr/0019). It reports how many trades changed.
 func (s *Service) CloseDue(ctx context.Context, leagueID string) (int, error) {
 	st, err := s.repo.State(ctx, leagueID)
 	if err != nil || st == nil {
@@ -847,7 +860,7 @@ func (s *Service) CloseDue(ctx context.Context, leagueID string) (int, error) {
 				t.Status = league.TradeExpired
 				*ch = append(*ch, league.Change{LeagueID: st.League.ID, Kind: league.ChangeTrade, TradeID: t.ID})
 				n++
-			case reviewOver(t, now) && !wait:
+			case (reviewOver(t, now) || approvedWaiting(t)) && !wait:
 				if veto, _ := Tally(st.League, *t); t.ReviewMode == league.ReviewLeagueVote && veto >= VotesNeeded(st.League, *t) {
 					s.veto(st, w, t, now, ch)
 				} else {
@@ -869,7 +882,7 @@ func (s *Service) due(st *league.State, w *league.World, now time.Time) bool {
 	wait := waitsForLock(st.League, w, now)
 	for i := range st.Trades {
 		t := &st.Trades[i]
-		if expired(t, now) || (!wait && (reviewOver(t, now) || t.Status == league.TradeAccepted)) {
+		if expired(t, now) || (!wait && (reviewOver(t, now) || approvedWaiting(t) || t.Status == league.TradeAccepted)) {
 			return true
 		}
 	}

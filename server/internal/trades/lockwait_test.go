@@ -120,3 +120,64 @@ func TestWaitingTradePastTheDeadlineFails(t *testing.T) {
 		}
 	})
 }
+
+// The commissioner's approval while the gameweek is locked, in a league
+// that follows FPL Draft, is recorded and waits: the trade stays in review
+// with no actions left on it, and CloseDue processes it once the gameweek
+// is over, never mid-gameweek.
+func TestCommissionerApprovalInALockedGameweekWaits(t *testing.T) {
+	leaguetest.Each(t, func(t *testing.T, e *leaguetest.Env) {
+		ctx := e.Ctx
+		f := newFixture(t, e, 4, league.ReviewCommissioner)
+		s := f.s
+		cur := f.w.CurrentGW(e.Clock.Now())
+		// In review before the league follows FPL Draft (accepted while
+		// unlocked, as far as the review goes).
+		_, tr, err := s.Propose(ctx, f.users[1], f.l.ID, f.teams[2], []string{f.at(t, 1, scoring.MID)[0]}, []string{f.at(t, 2, scoring.MID)[0]}, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, tr, err = s.Accept(ctx, f.users[2], f.l.ID, tr.ID); err != nil || tr.Status != league.TradeInReview {
+			t.Fatalf("accept = %+v %v", tr, err)
+		}
+		err = e.Repo.Tx(ctx, func(tx league.Tx) error {
+			l, err := tx.Load(ctx, f.l.ID)
+			if err != nil {
+				return err
+			}
+			l.Source, l.FPLLeagueID, l.Settings.FollowFPL = league.SourceFPL, 90001, true
+			return tx.Save(ctx, l)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, got, err := s.Review(ctx, f.users[0], f.l.ID, tr.ID, DecisionApprove, "fine")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Status != league.TradeInReview || got.DecidedBy != f.users[0] || got.ProcessedAt != nil {
+			t.Fatalf("approved while locked = %+v", got)
+		}
+		if acts := Actions(got, f.l, f.users[0], f.teams[0]); len(acts) != 0 {
+			t.Errorf("actions on an approved, waiting trade = %v", acts)
+		}
+		if _, _, err := s.Review(ctx, f.users[0], f.l.ID, tr.ID, DecisionVeto, ""); slug(err) != "trade-review-closed" {
+			t.Errorf("second review: %v", err)
+		}
+		if n, err := s.CloseDue(ctx, f.l.ID); n != 0 || err != nil {
+			t.Fatalf("close while locked: %d %v", n, err)
+		}
+		g := f.w.Gameweeks[cur]
+		g.Finished, g.DataChecked = true, true
+		if err := e.Stats.Apply(ctx, stats.Batch{Gameweeks: []stats.Gameweek{g}}); err != nil {
+			t.Fatal(err)
+		}
+		if n, err := s.CloseDue(ctx, f.l.ID); n != 1 || err != nil {
+			t.Fatalf("close once the gameweek is over: %d %v", n, err)
+		}
+		_, got, _ = s.Get(ctx, f.users[1], f.l.ID, tr.ID)
+		if got.Status != league.TradeProcessed || got.FollowState != league.TradeExecutedInApp || got.DecidedBy != f.users[0] {
+			t.Errorf("trade = %+v", got)
+		}
+	})
+}
