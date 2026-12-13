@@ -378,6 +378,12 @@ const (
 	MaxReviewHours      = 72
 )
 
+// ReviewWindowHours is how long a trade review the league starts now lasts:
+// its review hours, at least one.
+func (s Settings) ReviewWindowHours() int {
+	return min(max(s.ReviewHours, 1), MaxReviewHours)
+}
+
 // settingsRangeErrors lists every value of in outside its bounds.
 func settingsRangeErrors(in SettingsInput) []FieldError {
 	var errs []FieldError

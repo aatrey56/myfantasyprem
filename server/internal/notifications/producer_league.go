@@ -83,13 +83,20 @@ func TradeEvents(l *league.League, tr league.Trade, name Names) []Notification {
 		add(to, TradeOffered, "New trade offer", teamName(l, tr.OfferingTeamID)+" offers "+summary+".")
 	case league.TradeAccepted, league.TradeInReview:
 		add(from, TradeAccepted, "Trade accepted", teamName(l, tr.ReceivingTeamID)+" accepted "+summary+".")
-		if tr.Status == league.TradeInReview && tr.ReviewMode == league.ReviewLeagueVote && tr.ReviewEndsAt != nil && tr.RespondedAt != nil {
-			hours := int(tr.ReviewEndsAt.Sub(*tr.RespondedAt).Round(time.Hour).Hours())
+		if tr.Status == league.TradeInReview && tr.ReviewMode == league.ReviewLeagueVote && tr.ReviewEndsAt != nil {
+			// The window, from when the review started (ReviewEndsAt less
+			// the league's review hours), not the acceptance: a trade
+			// accepted during a locked gameweek starts its review later
+			// (docs/adr/0019).
+			hours := fmt.Sprintf("%d hours", l.Settings.ReviewWindowHours())
+			if hours == "1 hours" {
+				hours = "1 hour"
+			}
 			needed := "1 veto vote blocks it"
 			if n := trades.VotesNeeded(l, tr); n > 1 {
 				needed = fmt.Sprintf("%d veto votes block it", n)
 			}
-			body := fmt.Sprintf("%s and %s agreed %s. You have %d hours to veto it; %s.",
+			body := fmt.Sprintf("%s and %s agreed %s. You have %s to veto it; %s.",
 				teamName(l, tr.OfferingTeamID), teamName(l, tr.ReceivingTeamID), summary, hours, needed)
 			for _, t := range l.Teams {
 				if t.OwnerID != "" && t.OwnerID != from && t.OwnerID != to {

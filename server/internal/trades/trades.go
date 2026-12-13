@@ -536,7 +536,7 @@ func (s *Service) startReview(ctx context.Context, tx league.Tx, st *league.Stat
 		s.execute(st, w, t, now, ch)
 		return nil
 	}
-	ends := now.Add(time.Duration(min(max(st.League.Settings.ReviewHours, 1), league.MaxReviewHours)) * time.Hour)
+	ends := now.Add(time.Duration(st.League.Settings.ReviewWindowHours()) * time.Hour)
 	t.Status, t.ReviewMode, t.ReviewEndsAt = league.TradeInReview, mode, &ends
 	if mode == league.ReviewLeagueVote {
 		// Frozen with the mode and the window: a later change of the
