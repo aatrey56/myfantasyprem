@@ -17,10 +17,10 @@ import (
 	"github.com/aatrey56/myfantasyprem/server/internal/stats"
 )
 
-// A league that follows FPL Draft (league.League.FollowsFPL) is a live
-// mirror of a league still played on FPL Draft (docs/adr/0018): its moves
-// are refused here and automatic re-syncs, scheduled from the FPL
-// calendar, keep it up to date.
+// A league that follows FPL Draft (league.League.FollowsFPL) is played
+// here and kept in step with FPL Draft (docs/adr/0018, 0019): automatic
+// re-syncs, scheduled from the FPL calendar, make it match FPL Draft and
+// settle the moves made here.
 
 // FollowArgs is an automatic re-sync of a league that follows FPL Draft,
 // at a slot of the FPL calendar or a retry. The slot's time is part of the
@@ -418,6 +418,7 @@ func (s *Service) follow(ctx context.Context, l *league.League, a FollowArgs, no
 		// Nothing to apply; the notices an earlier sync did not send go
 		// now (docs/adr/0019).
 		s.notifySettled(ctx, l.ID)
+		s.notifyUndoneMoves(ctx, l.ID, nil)
 		// Recorded under the league's lock, only while it still follows FPL
 		// Draft (turned off meanwhile: it skips, as a re-sync would).
 		return res, s.Leagues.Tx(ctx, func(tx league.Tx) error {
@@ -784,7 +785,14 @@ func (s *Service) announce(ctx context.Context, st *league.State, w *league.Worl
 	var txns []league.Txn
 	gws := map[int]bool{}
 	for _, x := range feed {
-		if x.Kind == league.TxnWaiver && fpl[x.ID] && recent(x.OccurredAt) {
+		// A trade open here that a sync processed, confirmed by FPL
+		// Draft's twin (its entry is the sync's): news as itself.
+		if x.Kind == league.TxnTrade && x.FollowState == league.TradeConfirmedInFPL && x.TradeID != "" && recent(x.OccurredAt) {
+			changes = append(changes, league.Change{LeagueID: id, Kind: league.ChangeTrade, TradeID: x.TradeID})
+		}
+		// One the league's own waiver run announced is not news twice
+		// (Txn.Quiet, docs/adr/0019).
+		if x.Kind == league.TxnWaiver && fpl[x.ID] && !x.Quiet && recent(x.OccurredAt) {
 			txns = append(txns, x)
 			gws[x.Gameweek] = true
 		}
@@ -820,14 +828,9 @@ func processedAt(tr league.Trade, w *league.World, now time.Time) time.Time {
 	if tr.RespondedAt != nil {
 		accepted = *tr.RespondedAt
 	}
-	var first time.Time
-	for _, g := range w.Gameweeks {
-		if d := g.WaiverDeadlineAt; !d.Before(accepted) && !d.After(now) && (first.IsZero() || d.Before(first)) {
-			first = d
-		}
-	}
+	first, ok := w.FirstWaiverDeadline(accepted, now)
 	switch {
-	case !first.IsZero():
+	case ok:
 		return first
 	case now.Sub(accepted) <= notifyWithin:
 		return now

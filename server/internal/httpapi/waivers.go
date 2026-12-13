@@ -231,7 +231,7 @@ func freeAgentBody(l *league.League, w *league.World, n names, x league.Txn) (Fr
 	return FreeAgentTransaction{
 		Id: x.ID, Kind: FreeAgentTransactionKindFreeAgent, OccurredAt: x.OccurredAt, Gameweek: x.Gameweek,
 		Team: teamRef(t, n), PlayerIn: playerRef(w, x.PlayerIn), PlayerOut: playerRef(w, x.PlayerOut), Result: res,
-		SourceState: sourceState(x),
+		SourceState: sourceState(x), FollowState: followState(x.FollowState),
 	}, err
 }
 
@@ -265,7 +265,7 @@ func transactionBody(l *league.League, w *league.World, n names, x league.Txn) (
 		return out, out.FromWaiverTransaction(WaiverTransaction{
 			Id: x.ID, Kind: WaiverTransactionKindWaiver, OccurredAt: x.OccurredAt, Gameweek: x.Gameweek,
 			Team: teamRef(t, n), PlayerIn: playerRef(w, x.PlayerIn), PlayerOut: playerRef(w, x.PlayerOut),
-			Result: res, Priority: max(x.Priority, 1), SourceState: sourceState(x),
+			Result: res, Priority: max(x.Priority, 1), SourceState: sourceState(x), FollowState: followState(x.FollowState),
 		})
 	case league.TxnFreeAgent:
 		body, err := freeAgentBody(l, w, n, x)

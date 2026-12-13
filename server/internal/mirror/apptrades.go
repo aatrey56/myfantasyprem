@@ -27,7 +27,10 @@ import (
 // now holds every player the trade gave it. Otherwise a waiting trade is
 // undone (TradeUndoneBySync), with a feed entry, unless FPL Draft lists
 // that trade as accepted and not processed yet: it then waits for the next
-// sync. A confirmed trade is final.
+// sync. A confirmed trade is final. In a league that follows FPL Draft, a
+// trade still open here that FPL Draft processed since it was accepted
+// (offered, for an offer) is processed here, confirmed by that FPL trade
+// (the same teams, players and directions).
 //
 // The verdicts go to st.TradeFollow (saved with the State); the notices
 // are sent from what is stored (notifySettled). It never fails: the sync
@@ -98,6 +101,44 @@ func SettleAppTrades(st *league.State, prior []league.Trade, w *league.World, no
 			st.TradeFollow[tr.ID] = mk
 		}
 	}
+	if !st.League.FollowsFPL() {
+		return
+	}
+	// A trade still open here (an offer, or accepted and waiting or in
+	// review) that FPL Draft processed since: processed here as confirmed
+	// by it, the players already where FPL Draft put them.
+	for i := range st.Trades {
+		tr := &st.Trades[i]
+		if imported[tr.ID] || !league.TradeOpen(tr.Status) {
+			continue
+		}
+		since := tr.CreatedAt
+		if tr.RespondedAt != nil {
+			since = *tr.RespondedAt
+		}
+		j := slices.IndexFunc(fpl, func(x league.Trade) bool {
+			return x.Status == league.TradeProcessed && !used[x.ID] && !at[x.ID].Before(since) &&
+				x.OfferingTeamID == tr.OfferingTeamID && x.ReceivingTeamID == tr.ReceivingTeamID &&
+				sameSet(x.Offered, tr.Offered) && sameSet(x.Requested, tr.Requested)
+		})
+		if j < 0 {
+			continue
+		}
+		x := fpl[j]
+		used[x.ID] = true
+		processed := now
+		tr.Status, tr.ProcessedAt, tr.EffectiveGW = league.TradeProcessed, &processed, min(max(x.EffectiveGW, 1), 38)
+		tr.FollowState, tr.ConfirmedBy = league.TradeConfirmedInFPL, x.ID
+		if st.TradeFollow == nil {
+			st.TradeFollow = map[string]league.FollowMark{}
+		}
+		st.TradeFollow[tr.ID] = league.FollowMark{State: league.TradeConfirmedInFPL, ConfirmedBy: x.ID}
+		st.NewTxns = append(st.NewTxns, league.Txn{
+			ID: ids.New("txn"), Kind: league.TxnTrade, Gameweek: tr.EffectiveGW, OccurredAt: now,
+			TradeID: tr.ID, Status: tr.Status, OfferingTeamID: tr.OfferingTeamID, ReceivingTeamID: tr.ReceivingTeamID,
+			Offered: slices.Clone(tr.Offered), Requested: slices.Clone(tr.Requested), FollowState: league.TradeConfirmedInFPL,
+		})
+	}
 }
 
 // fplProcessedAt is when FPL Draft processed one of its trades: at the
@@ -149,10 +190,10 @@ func (s *Service) settleAppTrades(ctx context.Context, st *league.State, prior [
 	if len(prior) == 0 {
 		return
 	}
-	txns, follow := len(st.NewTxns), maps.Clone(st.TradeFollow)
+	txns, follow, open := len(st.NewTxns), maps.Clone(st.TradeFollow), slices.Clone(st.Trades)
 	defer func() {
 		if r := recover(); r != nil {
-			st.NewTxns, st.TradeFollow = st.NewTxns[:txns], follow
+			st.NewTxns, st.TradeFollow, st.Trades = st.NewTxns[:txns], follow, open
 			s.log().ErrorContext(ctx, "re-sync: trades made here not checked", "league", st.League.ID, "panic", r)
 		}
 	}()

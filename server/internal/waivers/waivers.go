@@ -286,9 +286,9 @@ func inSeason(st *league.State, actor string) (league.Team, error) {
 	if st.League.Status != league.StatusInSeason {
 		return t, league.ErrSeasonNotStarted
 	}
-	// A league that follows FPL Draft takes its moves from there
-	// (docs/adr/0018).
-	return t, league.CheckMoves(st.League)
+	// A league that follows FPL Draft makes its moves here too; the next
+	// applied sync confirms or undoes them (docs/adr/0019).
+	return t, nil
 }
 
 func notFound(what string) error {
@@ -635,6 +635,11 @@ func (s *Service) AddFreeAgent(ctx context.Context, actor, leagueID, addID, drop
 			ID: ids.New("txn"), Kind: league.TxnFreeAgent, Gameweek: gw, OccurredAt: now,
 			TeamID: t.ID, PlayerIn: addID, PlayerOut: dropID, Approved: true,
 		}
+		if st.League.FollowsFPL() {
+			// Made here only: the next applied sync confirms or undoes it
+			// (docs/adr/0019).
+			txn.FollowState = league.TradeExecutedInApp
+		}
 		st.NewTxns = append(st.NewTxns, txn)
 		return nil
 	})
@@ -650,9 +655,9 @@ func (s *Service) RunDue(ctx context.Context, leagueID string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	// A league that follows FPL Draft has its waivers run there; the
-	// re-sync brings the results (docs/adr/0018).
-	if st.League.Status != league.StatusInSeason || st.League.FollowsFPL() {
+	// A league that follows FPL Draft runs its waivers here too; the sync
+	// after FPL Draft's run settles them (docs/adr/0019).
+	if st.League.Status != league.StatusInSeason {
 		return false, nil
 	}
 	if gw, ok := due(st, w, s.now()); ok {
@@ -701,10 +706,7 @@ func overdue(st *league.State, w *league.World, now time.Time) (int, bool) {
 func (s *Service) Run(ctx context.Context, leagueID string, gw int) (bool, error) {
 	ran := false
 	_, err := s.change(ctx, leagueID, func(st *league.State, w *league.World, now time.Time, ch *[]league.Change) error {
-		// Checked again under the league's lock: a league that follows FPL
-		// Draft has its waivers run there, even if it started following
-		// since RunDue read it (docs/adr/0018).
-		if _, done := st.Ran(league.RunWaivers, gw); done || st.League.Status != league.StatusInSeason || st.League.FollowsFPL() {
+		if _, done := st.Ran(league.RunWaivers, gw); done || st.League.Status != league.StatusInSeason {
 			return nil
 		}
 		ran = true
@@ -757,6 +759,9 @@ func process(st *league.State, w *league.World, runGW, effGW int, now time.Time)
 			TeamID: c.TeamID, PlayerIn: c.AddPlayerID, PlayerOut: c.DropPlayerID, Priority: rank}
 		if won {
 			c.Status, txn.Approved = league.ClaimWon, true
+			if st.League.FollowsFPL() {
+				txn.FollowState = league.TradeExecutedInApp
+			}
 		} else {
 			c.Status, c.FailureReason, txn.Reason = league.ClaimLost, reason, reason
 		}

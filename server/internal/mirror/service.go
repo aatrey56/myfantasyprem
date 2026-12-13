@@ -1,10 +1,11 @@
 // Package mirror imports an FPL Draft league that is already in its
 // season, re-syncs it from FPL when its commissioner asks (resetting it
 // to FPL's state), and checks it against FPL with our own engines
-// (docs/adr/0012). An imported league follows FPL Draft by default: its
-// moves are made there and automatic re-syncs, planned from the FPL
-// calendar, mirror them here (docs/adr/0018). Its commissioner can turn
-// that off to play the league here.
+// (docs/adr/0012). An imported league follows FPL Draft by default:
+// automatic re-syncs, planned from the FPL calendar, make it match FPL
+// Draft (docs/adr/0018), and each settles the moves made here, which FPL
+// Draft confirms or undoes (docs/adr/0019). Its commissioner can turn that
+// off to play the league here only.
 //
 // The work is split so the parts that decide are pure: Build turns what
 // upstream says (a Snapshot) into a Plan, Reset clears what was played
@@ -22,6 +23,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -698,7 +700,10 @@ func (s *Service) refresh(ctx context.Context, leagueID string, o refreshOpts) (
 	if s.beforeTx != nil {
 		s.beforeTx()
 	}
-	var cancelled Cancelled
+	var (
+		cancelled Cancelled
+		lineups   map[string]int
+	)
 	err = s.Leagues.Tx(ctx, func(tx league.Tx) error {
 		st, err := tx.LoadState(ctx, leagueID)
 		if err != nil {
@@ -731,15 +736,26 @@ func (s *Service) refresh(ctx context.Context, leagueID string, o refreshOpts) (
 		// their verdict once FPL's rosters are applied (docs/adr/0019),
 		// read under the league's lock: a trade executed meanwhile is
 		// either here or waits for this sync to commit.
-		var prior []league.Trade
+		// The waiver and free-agent moves made here, and the lineups, are
+		// read and settled the same way.
+		var (
+			prior     []league.Trade
+			priorTxns []league.Txn
+		)
 		if create == nil {
 			if prior, err = tx.Trades(ctx, leagueID); err != nil {
 				return err
 			}
+			if priorTxns, err = tx.Transactions(ctx, leagueID); err != nil {
+				return err
+			}
 		}
+		before := slices.Clone(st.Game.Lineups)
 		cancelled = Reset(st, plan, now)
 		Apply(st, plan, w, now)
 		s.settleAppTrades(ctx, st, prior, w, now)
+		s.settleAppMoves(ctx, st, priorTxns, w, now)
+		lineups = s.replacedLineups(ctx, before, st, plan, w, since)
 		if create != nil {
 			if _, owns := st.League.TeamOf(create.UserID); !owns {
 				mine := Seats(st)[plan.Seats[create.Seat-1].ExternalID]
@@ -765,6 +781,7 @@ func (s *Service) refresh(ctx context.Context, leagueID string, o refreshOpts) (
 	// The verdicts are stored: their notices go now, whatever fails next
 	// (a later sync sends any that did not).
 	s.notifySettled(ctx, leagueID)
+	s.notifyUndoneMoves(ctx, leagueID, lineups)
 
 	scorer := &league.Scorer{Leagues: s.Leagues, Stats: s.Stats, Rules: scoring.StandardLineup(), Log: s.Log, Notify: s.Notify}
 	for gw := plan.Settings.StartGameweek; gw <= min(w.UpcomingGW(now)-1, plan.Settings.EndGameweek); gw++ {

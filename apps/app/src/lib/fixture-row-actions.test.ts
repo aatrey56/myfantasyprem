@@ -97,47 +97,35 @@ describe('leagueAllowsTrades', () => {
     status = 'in_season',
     source = 'native',
     followFpl = false,
-    tradesInApp = false,
     deadlineGameweek = null as number | null,
     gw = 10,
   } = {}) =>
     ({
       league: { status, source },
-      settings: { followFpl, tradesInApp, trades: { deadlineGameweek } },
+      settings: { followFpl, trades: { deadlineGameweek } },
       currentGameweek: { number: gw },
     }) as never;
 
-  it('allows trades in season before the deadline', () => {
+  it('shows trades whenever the season is in progress', () => {
     expect(leagueAllowsTrades(home())).toBe(true);
-    // The deadline gameweek itself still trades.
     expect(leagueAllowsTrades(home({ deadlineGameweek: 10 }))).toBe(true);
   });
 
-  it('refuses them past the trade deadline', () => {
-    expect(leagueAllowsTrades(home({ deadlineGameweek: 9 }))).toBe(false);
+  it('still shows them past the trade deadline (the builder says why it is refused)', () => {
+    expect(leagueAllowsTrades(home({ deadlineGameweek: 9 }))).toBe(true);
   });
 
-  it('refuses them outside the season', () => {
+  it('hides them outside the season', () => {
     expect(leagueAllowsTrades(home({ status: 'complete' }))).toBe(false);
     expect(leagueAllowsTrades(home({ status: 'drafting' }))).toBe(false);
   });
 
-  it('refuses them in a league that follows FPL Draft', () => {
-    expect(leagueAllowsTrades(home({ source: 'fpl_import', followFpl: true }))).toBe(false);
-    // Imported but no longer following: trades are made here.
+  it('shows them in a league that follows FPL Draft (ADR 0019), deadline or not', () => {
+    expect(leagueAllowsTrades(home({ source: 'fpl_import', followFpl: true }))).toBe(true);
     expect(leagueAllowsTrades(home({ source: 'fpl_import', followFpl: false }))).toBe(true);
-  });
-
-  it('allows them in a following league with the trial of trades here on', () => {
     expect(
-      leagueAllowsTrades(home({ source: 'fpl_import', followFpl: true, tradesInApp: true })),
+      leagueAllowsTrades(home({ source: 'fpl_import', followFpl: true, deadlineGameweek: 9 })),
     ).toBe(true);
-    // The trial still respects the trade deadline.
-    expect(
-      leagueAllowsTrades(
-        home({ source: 'fpl_import', followFpl: true, tradesInApp: true, deadlineGameweek: 9 }),
-      ),
-    ).toBe(false);
   });
 });
 

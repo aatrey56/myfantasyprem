@@ -1041,6 +1041,7 @@ const (
 	LeagueResynced         TradeFailure = "league_resynced"
 	PlayerNoLongerOnRoster TradeFailure = "player_no_longer_on_roster"
 	RosterInvalid          TradeFailure = "roster_invalid"
+	TradeDeadlinePassed    TradeFailure = "trade_deadline_passed"
 )
 
 // Valid indicates whether the value is a known member of the TradeFailure enum.
@@ -1051,6 +1052,8 @@ func (e TradeFailure) Valid() bool {
 	case PlayerNoLongerOnRoster:
 		return true
 	case RosterInvalid:
+		return true
+	case TradeDeadlinePassed:
 		return true
 	default:
 		return false
@@ -2302,7 +2305,13 @@ type FreeAgentMoveResponse struct {
 
 // FreeAgentTransaction defines model for FreeAgentTransaction.
 type FreeAgentTransaction struct {
-	Gameweek GameweekNumber `json:"gameweek"`
+	// FollowState Set on a waiver or free-agent entry made here while the league
+	// follows FPL Draft (ADR 0019): `executed_in_app` on the move;
+	// `undone_by_sync` on the entry a sync adds when FPL Draft's
+	// rosters did not have it (`occurredAt` is then the sync's time).
+	// A move FPL Draft confirmed is replaced by FPL Draft's own entry.
+	FollowState *TradeFollowState `json:"followState,omitempty"`
+	Gameweek    GameweekNumber    `json:"gameweek"`
 
 	// Id Opaque transaction id. `txn_` and a lowercase ULID.
 	//
@@ -2822,13 +2831,16 @@ type LeagueSettings struct {
 	Draft       DraftSettings  `json:"draft"`
 	EndGameweek GameweekNumber `json:"endGameweek"`
 
-	// FollowFpl `true`: the league follows FPL Draft (ADR 0018). It is a live
-	// mirror of a league still played on FPL Draft: lineups, waiver
-	// claims, free agents, trades and the commissioner's trade review
-	// are made there, and the server answers them here with 409
-	// `league-follows-fpl`; automatic re-syncs keep the league up to
-	// date (`GET /v1/leagues/{leagueId}/sync`). The trade review
-	// settings do not apply: FPL Draft reviews its own trades. On by
+	// FollowFpl `true`: the league follows FPL Draft (ADR 0018). It is played
+	// here and also follows FPL Draft: every move (lineups, waiver
+	// claims and the waiver run, free agents, trades, team names) is
+	// made here (ADR 0019), and automatic re-syncs
+	// (`GET /v1/leagues/{leagueId}/sync`) make the rosters, lineups,
+	// waiver order and matchups match FPL Draft, which wins: a sync
+	// confirms each move made here that FPL Draft has, and undoes one
+	// it does not (`followState` on trades and feed entries; one
+	// notice per manager per sync). Only the league name and the
+	// settings FPL Draft owns answer 409 `league-follows-fpl`. On by
 	// default for an imported league; always `false` for a league
 	// created here. The commissioner can turn it off to play the
 	// league here.
@@ -2856,19 +2868,9 @@ type LeagueSettings struct {
 
 	// TeamCount Real teams (2 to 20). With an odd count, each gameweek one team
 	// plays the league-average opponent, which is never counted here.
-	TeamCount int           `json:"teamCount"`
-	Trades    TradeSettings `json:"trades"`
-
-	// TradesInApp Trial (ADR 0019). `true` in a league that follows FPL Draft:
-	// trades (propose, accept, decline, withdraw, the review and the
-	// veto vote) are made here and execute here under the league's
-	// trade settings, while every other move stays with FPL Draft.
-	// FPL Draft is still the source of truth: a sync that replaces
-	// rosters undoes a trade FPL Draft does not have
-	// (`Trade.followState`). Ignored while the league does not follow
-	// FPL Draft. Always `false` for a league created here.
-	TradesInApp bool           `json:"tradesInApp"`
-	Waivers     WaiverSettings `json:"waivers"`
+	TeamCount int            `json:"teamCount"`
+	Trades    TradeSettings  `json:"trades"`
+	Waivers   WaiverSettings `json:"waivers"`
 }
 
 // LeagueSettingsSchedule Open enum. `h2h`: head to head, win 3, draw 1, loss 0.
@@ -2908,11 +2910,7 @@ type LeagueSettingsInput struct {
 		ReviewHours   *int         `json:"reviewHours,omitempty"`
 		VetoThreshold *float32     `json:"vetoThreshold,omitempty"`
 	} `json:"trades,omitempty"`
-
-	// TradesInApp Imported leagues only (409 `not-imported` otherwise). See
-	// `LeagueSettings.tradesInApp`.
-	TradesInApp *bool `json:"tradesInApp,omitempty"`
-	Waivers     *struct {
+	Waivers *struct {
 		// Order Open enum. How each waiver run's order is set (ADR 0008 rule 12).
 		// `reverse_standings` (FPL Draft's rule, the default): every run starts
 		// from the standings after the last finished gameweek, worst first;
@@ -3473,7 +3471,12 @@ type Notification struct {
 	// opponent_assist, opponent_own_goal, opponent_red_card,
 	// opponent_defensive_contribution, opponent_clean_sheet,
 	// opponent_news. Extras: lineup_invalid (1 hour before lock with an
-	// empty or invalid XI), draft_starting, draft_your_pick. Commissioner
+	// empty or invalid XI), draft_starting, draft_your_pick,
+	// follow_sync_undone (a league that follows FPL Draft, ADR 0019: one
+	// notice per sync listing the manager's waiver and free-agent moves
+	// the FPL Draft sync undid, and one per gameweek when FPL Draft's
+	// lineup replaced the one saved here; trades undone are trade_failed).
+	// Commissioner
 	// (group `commissioner`): seat_claimed (a manager took a seat with a
 	// claim link or an invite). Commissioner of an imported league only,
 	// with no switch: fpl_check_mismatch (a shadow check found finalized
@@ -3557,7 +3560,12 @@ type NotificationSetting struct {
 	// opponent_assist, opponent_own_goal, opponent_red_card,
 	// opponent_defensive_contribution, opponent_clean_sheet,
 	// opponent_news. Extras: lineup_invalid (1 hour before lock with an
-	// empty or invalid XI), draft_starting, draft_your_pick. Commissioner
+	// empty or invalid XI), draft_starting, draft_your_pick,
+	// follow_sync_undone (a league that follows FPL Draft, ADR 0019: one
+	// notice per sync listing the manager's waiver and free-agent moves
+	// the FPL Draft sync undid, and one per gameweek when FPL Draft's
+	// lineup replaced the one saved here; trades undone are trade_failed).
+	// Commissioner
 	// (group `commissioner`): seat_claimed (a manager took a seat with a
 	// claim link or an invite). Commissioner of an imported league only,
 	// with no switch: fpl_check_mismatch (a shadow check found finalized
@@ -3581,7 +3589,12 @@ type NotificationSetting struct {
 // opponent_assist, opponent_own_goal, opponent_red_card,
 // opponent_defensive_contribution, opponent_clean_sheet,
 // opponent_news. Extras: lineup_invalid (1 hour before lock with an
-// empty or invalid XI), draft_starting, draft_your_pick. Commissioner
+// empty or invalid XI), draft_starting, draft_your_pick,
+// follow_sync_undone (a league that follows FPL Draft, ADR 0019: one
+// notice per sync listing the manager's waiver and free-agent moves
+// the FPL Draft sync undid, and one per gameweek when FPL Draft's
+// lineup replaced the one saved here; trades undone are trade_failed).
+// Commissioner
 // (group `commissioner`): seat_claimed (a manager took a seat with a
 // claim link or an invite). Commissioner of an imported league only,
 // with no switch: fpl_check_mismatch (a shadow check found finalized
@@ -3613,7 +3626,12 @@ type NotificationTypeInfo struct {
 	// opponent_assist, opponent_own_goal, opponent_red_card,
 	// opponent_defensive_contribution, opponent_clean_sheet,
 	// opponent_news. Extras: lineup_invalid (1 hour before lock with an
-	// empty or invalid XI), draft_starting, draft_your_pick. Commissioner
+	// empty or invalid XI), draft_starting, draft_your_pick,
+	// follow_sync_undone (a league that follows FPL Draft, ADR 0019: one
+	// notice per sync listing the manager's waiver and free-agent moves
+	// the FPL Draft sync undid, and one per gameweek when FPL Draft's
+	// lineup replaced the one saved here; trades undone are trade_failed).
+	// Commissioner
 	// (group `commissioner`): seat_claimed (a manager took a seat with a
 	// claim link or an invite). Commissioner of an imported league only,
 	// with no switch: fpl_check_mismatch (a shadow check found finalized
@@ -4987,7 +5005,7 @@ type Trade struct {
 	FailureReason *TradeFailure `json:"failureReason"`
 
 	// FollowState Null unless the trade was executed here in a league that follows
-	// FPL Draft (`LeagueSettings.tradesInApp`).
+	// FPL Draft (`LeagueSettings.followFpl`, ADR 0019).
 	FollowState *TradeFollowState `json:"followState"`
 
 	// Id Opaque trade id. `trd_` and a lowercase ULID.
@@ -5081,10 +5099,13 @@ type TradeCreate struct {
 
 // TradeFailure Open enum. Why a trade could not execute. `league_resynced`: the
 // commissioner re-synced the imported league from FPL while it was open.
+// `trade_deadline_passed`: accepted while a gameweek was locked in a
+// league that follows FPL Draft, and the league's trade deadline had
+// passed once that gameweek was over (ADR 0019).
 type TradeFailure string
 
-// TradeFollowState Open enum (ADR 0019). A trade made and executed here while its league
-// follows FPL Draft with `tradesInApp` on. `executed_in_app`: the
+// TradeFollowState Open enum (ADR 0019). A trade (or a waiver or free-agent move) made
+// and executed here while its league follows FPL Draft. `executed_in_app`: the
 // players moved here; FPL Draft does not show the trade yet.
 // `confirmed_in_fpl`: a sync found the same players moved in FPL Draft.
 // `undone_by_sync`: a sync replaced the rosters with FPL Draft's, which
@@ -5532,7 +5553,13 @@ type WaiverStateResponse struct {
 
 // WaiverTransaction defines model for WaiverTransaction.
 type WaiverTransaction struct {
-	Gameweek GameweekNumber `json:"gameweek"`
+	// FollowState Set on a waiver or free-agent entry made here while the league
+	// follows FPL Draft (ADR 0019): `executed_in_app` on the move;
+	// `undone_by_sync` on the entry a sync adds when FPL Draft's
+	// rosters did not have it (`occurredAt` is then the sync's time).
+	// A move FPL Draft confirmed is replaced by FPL Draft's own entry.
+	FollowState *TradeFollowState `json:"followState,omitempty"`
+	Gameweek    GameweekNumber    `json:"gameweek"`
 
 	// Id Opaque transaction id. `txn_` and a lowercase ULID.
 	//

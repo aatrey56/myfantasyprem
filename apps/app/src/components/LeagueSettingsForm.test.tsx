@@ -140,7 +140,7 @@ describe('LeagueSettingsForm veto threshold', () => {
 });
 
 describe('LeagueSettingsForm following FPL Draft (ADR 0018)', () => {
-  it('says FPL Draft reviews the trades and sets the waiver order, with no controls', async () => {
+  it('shows the trade review and waiver order FPL Draft sets, with no controls', async () => {
     await render(
       <LeagueSettingsForm
         value={{ ...DEFAULT_SETTINGS, review: 'league_vote' }}
@@ -150,9 +150,9 @@ describe('LeagueSettingsForm following FPL Draft (ADR 0018)', () => {
         waiverNote="Applies from the next waiver run."
       />,
     );
-    expect(screen.getByTestId('trade-review-fpl')).toHaveTextContent(
-      "FPL Draft reviews this league's trades.",
-    );
+    // Trades are reviewed here under FPL Draft's rule (ADR 0019).
+    expect(screen.getByTestId('trade-review-fpl')).toHaveTextContent('Set in FPL Draft');
+    expect(screen.getByTestId('review-summary')).toHaveTextContent(/^24 hour review\. /);
     for (const id of ['trade-review', 'trade-review-hint', 'review-hours', 'veto-threshold'])
       expect(screen.queryByTestId(id)).toBeNull();
     expect(screen.queryByTestId('waiver-order')).toBeNull();
@@ -173,7 +173,7 @@ describe('LeagueSettingsForm following FPL Draft (ADR 0018)', () => {
       />,
     );
     expect(screen.getByTestId('trade-review-fpl')).toBeOnTheScreen();
-    expect(screen.queryByTestId('review-summary')).toBeNull();
+    expect(screen.getByTestId('review-summary')).toBeOnTheScreen();
     expect(screen.getByTestId('waiver-order-fpl')).toBeOnTheScreen();
   });
 });

@@ -2,14 +2,14 @@ import { expect, test, type Page } from './fixtures';
 
 import { signIn } from './helpers';
 
-// The in-app trades trial (ADR 0019) on the mocks: the follow league
-// (FOLLOW_LEAGUE_ID, the demo user is commissioner) refuses trades until the
-// commissioner turns "Allow trades in the app (trial)" on in League
-// settings; then the Trades screen explains the trial, the Trade button is
-// back and the trade builder works. Signings stay with FPL Draft.
+// Trades in a league that follows FPL Draft (ADR 0019) on the mocks: the
+// follow league (FOLLOW_LEAGUE_ID, the demo user is commissioner) always
+// makes its trades here. The Trades screen explains that a sync settles
+// them, the Trade button is there and the trade builder works; League
+// settings has no switch for it. Every other move is made here too.
 const FOLLOW = '/leagues/lg_01k7m2xq8rfv3c9a4t6wbn5hda';
-const TRIAL_NOTE =
-  "Trades made here change rosters in this app only. FPL Draft is still the source of truth: the next sync replaces rosters with FPL Draft's, so make the same trade in FPL Draft to keep it.";
+const TRADES_NOTE =
+  'Trades are made here. Each FPL Draft sync keeps a trade only if FPL Draft has it too, and undoes it otherwise.';
 
 /** Tabs keep earlier screens mounted but hidden: only ever match what is on screen. */
 const visible = (page: Page, testId: string) =>
@@ -18,13 +18,14 @@ const leagueNav = (page: Page) => page.getByRole('navigation', { name: 'League s
 
 test.beforeEach(async ({ page }) => signIn(page));
 
-test('the commissioner turns trades in the app on and the Trade button comes back', async ({
+test('a league that follows FPL Draft makes its trades here, with no setting for it', async ({
   page,
 }) => {
   await page.goto(`${FOLLOW}/players/trades`);
   await expect(visible(page, 'trades-title')).toBeVisible();
-  await expect(visible(page, 'new-trade')).toHaveCount(0);
-  await expect(visible(page, 'trades-in-app-note')).toHaveCount(0);
+  await expect(visible(page, 'trades-in-app-note')).toHaveText(TRADES_NOTE);
+  await expect(visible(page, 'follow-fpl-note')).toHaveCount(0);
+  await expect(visible(page, 'new-trade')).toBeVisible();
 
   // In-app navigation from here on: a reload would reset the mocks.
   await page
@@ -34,28 +35,16 @@ test('the commissioner turns trades in the app on and the Trade button comes bac
     .first()
     .click();
   await expect(page).toHaveURL(new RegExp(`${FOLLOW}/settings$`));
-  const setting = visible(page, 'trades-in-app-setting');
-  await expect(setting).toContainText('Allow trades in the app (trial)');
-  await expect(setting.getByTestId('trades-in-app-note')).toHaveText(TRIAL_NOTE);
-  await setting.getByTestId('trades-in-app-switch').click();
-  await expect(page.getByTestId('toast')).toContainText('Trades in the app on');
-  await expect(
-    page
-      .getByTestId('commissioner-moves-section')
-      .locator('[data-testid^="commissioner-move-cmv_"]')
-      .first(),
-  ).toContainText(
-    'Changed the league to allow trades in the app (trial; FPL Draft stays the source of truth).',
-  );
+  await expect(visible(page, 'follow-fpl-switch')).toBeVisible();
+  await expect(page.getByTestId('trades-in-app-setting')).toHaveCount(0);
+  await expect(page.getByText('Allow trades in the app (trial)')).toHaveCount(0);
 
   await visible(page, 'back-link').click();
   await leagueNav(page).getByRole('tab', { name: 'Players' }).click();
-  // Signings are still FPL Draft's.
+  // Players: the follow note, and signings made here too.
   await expect(visible(page, 'follow-fpl-note')).toBeVisible();
   await visible(page, 'open-trades').click();
   await expect(page).toHaveURL(new RegExp(`${FOLLOW}/players/trades`));
-  await expect(visible(page, 'trades-in-app-note')).toHaveText(TRIAL_NOTE);
-  await expect(visible(page, 'follow-fpl-note')).toHaveCount(0);
   await visible(page, 'new-trade').click();
   await expect(visible(page, 'trade-teams')).toBeVisible();
   await expect(visible(page, 'trade-follows-fpl')).toHaveCount(0);

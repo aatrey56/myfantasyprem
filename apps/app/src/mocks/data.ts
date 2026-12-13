@@ -32,8 +32,9 @@
  *   commissioner, a 3-for-3 trade accepted on FPL and pending there) and
  *   {@link CLAIM_LEAGUE_ID} (Sam claims a team with {@link CLAIM_CODE}).
  * - Imported and following FPL Draft (ADR 0018): {@link FOLLOW_LEAGUE_ID}
- *   "Fireside Draft League", Sam is commissioner; moves are made in FPL
- *   Draft and refused here until he turns following off.
+ *   "Fireside Draft League", Sam is commissioner; moves are made here and
+ *   automatic syncs make it match FPL Draft (ADR 0019): its feed starts
+ *   with a claim of Sam's the last sync undid.
  *
  * Everything is invented: clubs, players and managers are fictional.
  */
@@ -74,7 +75,7 @@ export const CLAIM_TEAM_NAME = 'Away End Allstars';
 /** Imported; Sam is commissioner; a trade accepted on FPL is pending there. */
 export const PENDING_LEAGUE_ID = 'lg_01k7m2xq8rfv3c9a4t6wbn5hd9';
 export const PENDING_LEAGUE_NAME = 'Midweek Draft Club';
-/** Imported and following FPL Draft (ADR 0018); Sam is commissioner. */
+/** Imported and following FPL Draft (ADR 0018, 0019); Sam is commissioner. */
 export const FOLLOW_LEAGUE_ID = 'lg_01k7m2xq8rfv3c9a4t6wbn5hda';
 export const FOLLOW_LEAGUE_NAME = 'Fireside Draft League';
 /** An 8-character code from before codes grew to 10: still accepted. */
@@ -408,6 +409,7 @@ function buildLeagues(): Map<string, MockLeague> {
       claimedBy: { 1: 'Wren B.', 2: 'Ines C.' },
       followFpl: true,
       lastSyncedMinutesAgo: 12,
+      undoneClaimMinutesAgo: 12,
     }),
     createImportedLeague({
       id: CLAIM_LEAGUE_ID,

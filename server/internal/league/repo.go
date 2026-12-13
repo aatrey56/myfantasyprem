@@ -86,6 +86,9 @@ type Tx interface {
 	// newest first, read in this transaction (after LoadState: under the
 	// league's lock).
 	Trades(ctx context.Context, leagueID string) ([]Trade, error)
+	// Transactions lists the league's activity feed, newest first, read in
+	// this transaction (after LoadState: under the league's lock).
+	Transactions(ctx context.Context, leagueID string) ([]Txn, error)
 	// SaveState writes what changed since LoadState.
 	SaveState(ctx context.Context, s *State) error
 	// Schedule runs a job at a time, committed with this transaction on

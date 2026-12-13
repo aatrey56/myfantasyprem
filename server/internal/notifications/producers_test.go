@@ -73,7 +73,7 @@ func votedTrade(status string) league.Trade {
 // reported too.
 func TestTradeReviewNotifications(t *testing.T) {
 	l := fourTeams()
-	l.Settings.VetoThreshold = 1.0 / 3
+	l.Settings.VetoThreshold, l.Settings.ReviewHours = 1.0/3, 24
 	got := TradeEvents(l, votedTrade(league.TradeInReview), name)
 	if g := who(got); !slices.Equal(g, []string{"uA:trade_accepted", "uC:league_trade_in_review"}) {
 		t.Fatalf("in review: %v", g)
@@ -211,11 +211,11 @@ func TestDeadlineEvents(t *testing.T) {
 	if got := at(deadline); got != nil {
 		t.Errorf("at the deadline (next gameweek unknown): %v", got)
 	}
-	// A league that follows FPL Draft makes its moves there: no reminders
-	// to act here (docs/adr/0018).
+	// A league that follows FPL Draft makes its moves here too: the same
+	// reminders (docs/adr/0019).
 	l.Source, l.Settings.FollowFPL = league.SourceFPL, true
-	if got := at(deadline.Add(-30 * time.Minute)); got != nil {
-		t.Errorf("following FPL Draft: %v", got)
+	if got := at(deadline.Add(-30 * time.Minute)); !slices.Equal(got, want) {
+		t.Errorf("following FPL Draft: %v, want %v", got, want)
 	}
 	l.Source, l.Settings.FollowFPL = "", false
 	// A pre-draft league hears about its draft.
@@ -334,5 +334,24 @@ func TestSeatClaimedSwitchOffSkipsPush(t *testing.T) {
 	}
 	if due, _ := st.Due(ctx, time.Now().Add(time.Hour), time.Minute, 10); len(due) != 0 {
 		t.Fatalf("pushed while off: %+v", due)
+	}
+}
+
+// The veto window is counted from when the review started, not from the
+// acceptance: a trade accepted during a locked gameweek of a league that
+// follows FPL Draft goes into review days later (docs/adr/0019).
+func TestTradeReviewHoursFromTheReviewStart(t *testing.T) {
+	l := fourTeams()
+	l.Settings.VetoThreshold, l.Settings.ReviewHours = 1.0/3, 24
+	tr := votedTrade(league.TradeInReview)
+	accepted := tr.RespondedAt.Add(-72 * time.Hour)
+	tr.RespondedAt = &accepted
+	got := TradeEvents(l, tr, name)
+	if b := got[1].Body; b != "A FC and B FC agreed P1 for P2. You have 24 hours to veto it; 1 veto vote blocks it." {
+		t.Errorf("body %q", b)
+	}
+	l.Settings.ReviewHours = 1
+	if b := TradeEvents(l, tr, name)[1].Body; b != "A FC and B FC agreed P1 for P2. You have 1 hour to veto it; 1 veto vote blocks it." {
+		t.Errorf("one hour: %q", b)
 	}
 }

@@ -176,6 +176,13 @@ describe('re-sync warning', () => {
     expect(text).toMatch(/Scores and standings are recomputed/);
   });
 
+  it('says open trades and pending claims stay in a following league', () => {
+    const text = resyncWarning(sync(), NOW, 'UTC', true);
+    expect(text).toMatch(/Open trades and pending claims stay/);
+    expect(text).toMatch(/kept if FPL Draft has it too, and undone otherwise/);
+    expect(text).not.toMatch(/Open trades made here/);
+  });
+
   it('still warns when the last sync time is unknown', () => {
     expect(resyncWarning(sync({ lastSyncedAt: null }), NOW)).toMatch(
       /^This replaces all moves made here with FPL's current state/,

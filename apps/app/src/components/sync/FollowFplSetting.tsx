@@ -40,8 +40,8 @@ export function FollowFplSetting({
           </AppText>
           <AppText variant="meta" muted testID="follow-fpl-mode">
             {following
-              ? 'Moves are made in FPL Draft and sync here automatically.'
-              : 'Moves are made here. Nothing syncs by itself.'}
+              ? 'Played here and synced from FPL Draft automatically: each sync makes rosters match FPL Draft, undoing moves made only here.'
+              : 'Played here only. Nothing syncs by itself.'}
           </AppText>
         </View>
         {isCommissioner ? (
@@ -69,7 +69,7 @@ export function FollowFplSetting({
         title={copy?.title ?? ''}
         message={copy?.message ?? ''}
         confirmLabel={copy?.confirm ?? 'OK'}
-        // Following again replaces the moves made here at the next sync.
+        // Following again: the next sync undoes moves made only here.
         destructive={asked === true}
         loading={update.isPending}
         onCancel={() => setAsked(null)}

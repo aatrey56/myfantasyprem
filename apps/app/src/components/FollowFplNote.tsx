@@ -6,9 +6,9 @@ import { FOLLOW_FPL_NOTE } from '@/lib/follow-fpl';
 import { tint, useTheme } from '@/theme';
 
 /**
- * Where a move would be made in a league that follows FPL Draft (ADR
- * 0018): one compact line saying moves are made there. The move controls
- * around it are hidden; everything stays viewable.
+ * Where moves are made in a league that follows FPL Draft (ADR 0018,
+ * 0019): one compact line saying each sync makes rosters match FPL Draft.
+ * It blocks nothing: every move is made here.
  */
 export function FollowFplNote({
   text = FOLLOW_FPL_NOTE,

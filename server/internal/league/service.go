@@ -130,9 +130,6 @@ type Settings struct {
 	// server older than follow mode (a rollback), and RestoreFollowFPL
 	// turns it back on.
 	FollowFPL bool `json:"followFpl"`
-	// TradesInApp is the trial of docs/adr/0019: in a league that follows
-	// FPL Draft, trades are made and executed here (League.TradesInApp).
-	TradesInApp bool `json:"tradesInApp,omitempty"`
 }
 
 // Team count limits (ADR 0008 rule 15).
@@ -179,9 +176,6 @@ type SettingsInput struct {
 	WaiverOrder *string
 	// FollowFPL turns follow mode on or off (imported leagues only).
 	FollowFPL *bool
-	// TradesInApp turns the in-app trades trial on or off (imported
-	// leagues only, docs/adr/0019).
-	TradesInApp *bool
 }
 
 // Team is a team in a league. OwnerID is "" for an orphaned team (its
@@ -231,41 +225,21 @@ type League struct {
 }
 
 // FollowsFPL reports whether the league follows FPL Draft (docs/adr/0018):
-// an imported league that is still played on FPL Draft and mirrored here
-// by automatic re-syncs. The moves FPL Draft owns (lineups, waiver claims,
-// free agents, trades and their review, names) answer ErrFollowsFPL.
+// an imported league kept in step with FPL Draft by automatic re-syncs.
+// Every move is made here too (lineups, waivers, free agents, trades, team
+// names; docs/adr/0019); each applied sync replaces the rosters, lineups
+// and waiver order with FPL Draft's and settles the moves made here. Only
+// the league name and the settings FPL Draft owns answer ErrFollowsFPL.
 func (l *League) FollowsFPL() bool { return l.Source == SourceFPL && l.Settings.FollowFPL }
 
-// TradesInApp reports whether a league that follows FPL Draft makes and
-// executes its trades here (the trial of docs/adr/0019). Every other move
-// stays with FPL Draft, and a sync still replaces the rosters with FPL
-// Draft's.
-func (l *League) TradesInApp() bool { return l.FollowsFPL() && l.Settings.TradesInApp }
-
-// ErrFollowsFPL answers a move FPL Draft owns in a league that follows it.
-var ErrFollowsFPL = Errorf(KindConflict, "league-follows-fpl", "Made in FPL Draft",
-	"This league follows FPL Draft: make this move in FPL Draft. It shows here after the next sync.")
+// ErrFollowsFPL answers a change of the league name or a setting FPL Draft
+// owns in a league that follows it: every sync puts FPL Draft's back.
+var ErrFollowsFPL = Errorf(KindConflict, "league-follows-fpl", "Set in FPL Draft",
+	"This league follows FPL Draft, which sets this: change it in FPL Draft. It shows here after the next sync.")
 
 // ErrNotImported answers follow mode for a league made here.
 var ErrNotImported = Errorf(KindConflict, "not-imported", "Not an imported league",
 	"This league was created here, not imported from FPL Draft.")
-
-// CheckMoves returns ErrFollowsFPL when the league follows FPL Draft.
-func CheckMoves(l *League) error {
-	if l.FollowsFPL() {
-		return ErrFollowsFPL
-	}
-	return nil
-}
-
-// CheckTradeMoves is CheckMoves for trades and their review: allowed in a
-// league that follows FPL Draft with trades in the app on (docs/adr/0019).
-func CheckTradeMoves(l *League) error {
-	if l.TradesInApp() {
-		return nil
-	}
-	return CheckMoves(l)
-}
 
 // TeamOf returns the team owned by userID.
 func (l *League) TeamOf(userID string) (Team, bool) {
@@ -404,6 +378,12 @@ const (
 	MaxReviewHours      = 72
 )
 
+// ReviewWindowHours is how long a trade review the league starts now lasts:
+// its review hours, at least one.
+func (s Settings) ReviewWindowHours() int {
+	return min(max(s.ReviewHours, 1), MaxReviewHours)
+}
+
 // settingsRangeErrors lists every value of in outside its bounds.
 func settingsRangeErrors(in SettingsInput) []FieldError {
 	var errs []FieldError
@@ -518,7 +498,7 @@ func (m *Service) Create(ctx context.Context, actor, name string, teamCount int,
 	if err := validName(teamName, 1, 32, "teamName"); err != nil {
 		return nil, err
 	}
-	if (in.FollowFPL != nil && *in.FollowFPL) || (in.TradesInApp != nil && *in.TradesInApp) {
+	if in.FollowFPL != nil && *in.FollowFPL {
 		return nil, ErrNotImported
 	}
 	in.TeamCount = &teamCount
@@ -610,12 +590,6 @@ func (m *Service) Update(ctx context.Context, actor, leagueID string, name *stri
 				return nil, ErrNotImported
 			}
 			s.FollowFPL = *in.FollowFPL
-		}
-		if in.TradesInApp != nil {
-			if l.Source != SourceFPL {
-				return nil, ErrNotImported
-			}
-			s.TradesInApp = *in.TradesInApp
 		}
 		newName := l.Name
 		if name != nil {
@@ -720,9 +694,8 @@ func (m *Service) RenameTeam(ctx context.Context, actor, leagueID, teamID, name 
 				if l.Teams[i].OwnerID != actor {
 					return errorf(KindForbidden, "not-team-owner", "Not your team", "Only the team's manager can rename it.")
 				}
-				if err := CheckMoves(l); err != nil {
-					return err
-				}
+				// Allowed in a league that follows FPL Draft too: its next
+				// applied sync puts FPL Draft's name back (docs/adr/0019).
 				l.Teams[i].Name = strings.TrimSpace(name)
 				out = l.Teams[i]
 				return nil

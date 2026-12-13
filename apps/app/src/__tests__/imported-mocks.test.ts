@@ -10,6 +10,7 @@ import { getResponse } from 'msw';
 
 import * as data from '@/mocks/data';
 import { handlers, resetMocks } from '@/mocks/handlers';
+import { leagueStatus } from '@/mocks/status';
 
 const mockFetch: typeof fetch = async (input, init) => {
   const request = new Request(input, init);
@@ -27,11 +28,12 @@ type Imported = Extract<data.MockLeague, { imported: true }>;
 const imported = (id = data.IMPORTED_LEAGUE_ID) => data.leagues.get(id)! as Imported;
 
 describe('imported leagues', () => {
-  it('lists no attention items while the league follows FPL Draft (ADR 0018)', async () => {
+  it('lists attention items in a league that follows FPL Draft too (ADR 0019)', async () => {
     const status = unwrap(
       await api.GET('/v1/leagues/{leagueId}/status', path(data.FOLLOW_LEAGUE_ID)),
     ).data;
-    expect(status.attention).toEqual([]);
+    const l = imported(data.FOLLOW_LEAGUE_ID);
+    expect(status.attention).toEqual(leagueStatus(l as never).attention);
   });
 
   it('shows the commissioner where FPL stands and a clean check', async () => {
@@ -326,7 +328,7 @@ describe('imported leagues', () => {
     expect(slug(check.error)).toBe('not-commissioner');
   });
 
-  it('follows FPL Draft (ADR 0018): moves refused, trades without actions, syncs scheduled', async () => {
+  it('follows FPL Draft (ADR 0018): every move made here (ADR 0019), syncs scheduled', async () => {
     const league = path(data.FOLLOW_LEAGUE_ID);
     const l = imported(data.FOLLOW_LEAGUE_ID);
     const home = unwrap(await api.GET('/v1/leagues/{leagueId}', league)).data;
@@ -347,14 +349,10 @@ describe('imported leagues', () => {
       ...league,
       body: { addPlayerId: free.id, dropPlayerId: roster[0]!.id },
     });
-    expect(signed.response.status).toBe(409);
-    expect(signed.error).toMatchObject({
-      title: 'Made in FPL Draft',
-      detail:
-        'This league follows FPL Draft: make this move in FPL Draft. It shows here after the next sync.',
-    });
-    expect(slug(signed.error)).toBe('league-follows-fpl');
-    expect(l.ownerOf(free.id)).toBeNull();
+    // Made here; the next sync confirms or undoes it (followState).
+    expect(signed.response.status).toBe(201);
+    expect(signed.data?.data.followState).toBe('executed_in_app');
+    expect(l.ownerOf(free.id)?.id).toBe(me.id);
 
     const lineup = unwrap(
       await api.GET('/v1/leagues/{leagueId}/teams/{teamId}/lineup', {
@@ -369,29 +367,18 @@ describe('imported leagues', () => {
         bench: lineup.bench.map((e) => e.player.id),
       },
     });
-    expect(slug(saved.error)).toBe('league-follows-fpl');
+    expect(saved.response.status).toBe(200);
 
-    const other = l.members().find((m) => m.team!.id !== me.id)!.team!;
-    const offer = await api.POST('/v1/leagues/{leagueId}/trades', {
-      ...league,
-      body: {
-        receivingTeamId: other.id,
-        offeredPlayerIds: [roster[0]!.id],
-        requestedPlayerIds: [l.teamDetail(other.id)!.roster[0]!.player.id],
-      },
-    });
-    expect(slug(offer.error)).toBe('league-follows-fpl');
     const rename = await api.PATCH('/v1/leagues/{leagueId}/teams/{teamId}', {
       params: { path: { leagueId: data.FOLLOW_LEAGUE_ID, teamId: me.id } },
       body: { name: 'Renamed' },
     });
-    expect(slug(rename.error)).toBe('league-follows-fpl');
-    const trades = unwrap(await api.GET('/v1/leagues/{leagueId}/trades', league)).data;
-    expect(trades.every((t) => t.viewerActions.length === 0)).toBe(true);
+    expect(rename.response.status).toBe(200);
 
     // League settings FPL Draft decides: refused when changed, fine when sent unchanged.
     const named = await api.PATCH('/v1/leagues/{leagueId}', { ...league, body: { name: 'New' } });
     expect(slug(named.error)).toBe('league-follows-fpl');
+    expect(named.error).toMatchObject({ title: 'Set in FPL Draft' });
     const order = home.settings.waivers.order === 'rolling' ? 'reverse_standings' : 'rolling';
     const waivers = await api.PATCH('/v1/leagues/{leagueId}', {
       ...league,
@@ -408,7 +395,7 @@ describe('imported leagues', () => {
     expect(same.response.status).toBe(200);
   });
 
-  it('makes trades here while a following league tries trades in the app (ADR 0019)', async () => {
+  it('makes trades here in a following league (ADR 0019)', async () => {
     const league = path(data.FOLLOW_LEAGUE_ID);
     const l = imported(data.FOLLOW_LEAGUE_ID);
     const me = l.viewer().team!;
@@ -427,21 +414,7 @@ describe('imported leagues', () => {
       });
 
     const home = unwrap(await api.GET('/v1/leagues/{leagueId}', league)).data;
-    expect(home.settings.tradesInApp).toBe(false);
-    expect(slug((await propose()).error)).toBe('league-follows-fpl');
-
-    const on = unwrap(
-      await api.PATCH('/v1/leagues/{leagueId}', {
-        ...league,
-        body: { settings: { tradesInApp: true } },
-      }),
-    ).data;
-    expect(on.settings.tradesInApp).toBe(true);
-    expect(on.settings.followFpl).toBe(true);
-    const moves = unwrap(await api.GET('/v1/leagues/{leagueId}/commissioner-moves', league)).data;
-    expect(moves[0]!.summary).toBe(
-      'Changed the league to allow trades in the app (trial; FPL Draft stays the source of truth).',
-    );
+    expect(home.settings.followFpl).toBe(true);
 
     const offer = await propose();
     expect(offer.response.status).toBe(201);
@@ -451,30 +424,48 @@ describe('imported leagues', () => {
       params: { path: { leagueId: data.FOLLOW_LEAGUE_ID, tradeId: offer.data!.data.id } },
     });
     expect(withdrawn.data?.data.status).toBe('withdrawn');
+  });
 
-    // Every other move stays FPL Draft's.
-    const free = data.PLAYERS.find(
-      (p) => p.position === roster[0]!.position && l.rosterStatus(p.id) === 'free_agent',
-    )!;
-    const signed = await api.POST('/v1/leagues/{leagueId}/free-agent-moves', {
-      ...league,
-      body: { addPlayerId: free.id, dropPlayerId: roster[0]!.id },
-    });
-    expect(slug(signed.error)).toBe('league-follows-fpl');
+  it("starts the following league's feed with a claim the last sync undid (ADR 0019)", async () => {
+    const feed = unwrap(
+      await api.GET('/v1/leagues/{leagueId}/transactions', path(data.FOLLOW_LEAGUE_ID)),
+    ).data;
+    const me = imported(data.FOLLOW_LEAGUE_ID).viewer().team!;
+    expect(feed[0]).toMatchObject({ kind: 'waiver', followState: 'undone_by_sync', team: me });
+    // The other leagues' feeds have none.
+    const plain = unwrap(
+      await api.GET('/v1/leagues/{leagueId}/transactions', path(data.IMPORTED_LEAGUE_ID)),
+    ).data;
+    expect(plain.some((t) => 'followState' in t && t.followState)).toBe(false);
+  });
 
-    // Imported leagues only.
-    const native = await api.PATCH('/v1/leagues/{leagueId}', {
-      ...path(data.OFFICE_LEAGUE_ID),
-      body: { settings: { tradesInApp: true } },
-    });
-    expect(slug(native.error)).toBe('not-imported');
-
-    // Off again: refused again.
-    await api.PATCH('/v1/leagues/{leagueId}', {
-      ...league,
-      body: { settings: { tradesInApp: false } },
-    });
-    expect(slug((await propose()).error)).toBe('league-follows-fpl');
+  it('keeps open trades through a re-sync of a following league (server reset.go)', async () => {
+    const league = path(data.FOLLOW_LEAGUE_ID);
+    const l = imported(data.FOLLOW_LEAGUE_ID);
+    const me = l.viewer().team!;
+    const give = l.teamDetail(me.id)!.roster[0]!.player;
+    const other = l.members().find((m) => m.team!.id !== me.id)!.team!;
+    const get = l.teamDetail(other.id)!.roster.find((r) => r.player.position === give.position)!;
+    const offer = unwrap(
+      await api.POST('/v1/leagues/{leagueId}/trades', {
+        ...league,
+        body: {
+          receivingTeamId: other.id,
+          offeredPlayerIds: [give.id],
+          requestedPlayerIds: [get.player.id],
+        },
+      }),
+    ).data;
+    await api.POST('/v1/leagues/{leagueId}/sync', { ...league, body: { confirm: true } });
+    const done = unwrap(await api.GET('/v1/leagues/{leagueId}/sync', league)).data;
+    expect(done.note).not.toMatch(/open trade/);
+    const open = unwrap(
+      await api.GET('/v1/leagues/{leagueId}/trades', {
+        params: { path: { leagueId: data.FOLLOW_LEAGUE_ID }, query: { status: 'open' } },
+      }),
+    ).data;
+    expect(open.find((t) => t.offered[0]?.id === give.id)).toMatchObject({ status: 'offered' });
+    expect(offer.status).toBe('offered');
   });
 
   it('lets the commissioner stop and restart following, logged as commissioner moves', async () => {
@@ -512,8 +503,8 @@ describe('imported leagues', () => {
     expect(on.settings.followFpl).toBe(true);
     const moves = unwrap(await api.GET('/v1/leagues/{leagueId}/commissioner-moves', league)).data;
     expect(moves.slice(0, 2).map((m) => m.summary)).toEqual([
-      'Changed the league to follow FPL Draft (moves are made there).',
-      'Changed the league to stop following FPL Draft (moves are made here).',
+      'Changed the league to follow FPL Draft (each sync makes it match FPL Draft).',
+      'Changed the league to stop following FPL Draft (played here only).',
     ]);
     expect(moves[1]!.details).toEqual({ before: { followFpl: true }, after: { followFpl: false } });
   });

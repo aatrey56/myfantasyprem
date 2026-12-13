@@ -42,7 +42,7 @@ import { useToast } from '@/components/Toast';
 import { startBlocker, startExplanation } from '@/lib/draft';
 import { wantsMovesSection } from '@/lib/commissioner-moves';
 import { describeError } from '@/lib/errors';
-import { followsFpl, SET_IN_FPL, tradesInApp } from '@/lib/follow-fpl';
+import { followsFpl, SET_IN_FPL } from '@/lib/follow-fpl';
 import { leagueStatus } from '@/lib/leagues';
 import { formatDateTime } from '@/lib/time';
 import { waiverOrderEffect } from '@/lib/waivers';
@@ -91,7 +91,7 @@ function SettingsBody({
 }) {
   const isCommissioner = home.viewer.role === 'commissioner';
   const imported = home.league.source === 'fpl_import';
-  // ADR 0018: moves, the trade review and the waiver order come from FPL Draft.
+  // ADR 0018/0019: the name, the trade review and the waiver order come from FPL Draft.
   const following = followsFpl(home);
   const preDraft = home.league.status === 'pre_draft';
   const { spacing } = useTheme();
@@ -143,7 +143,6 @@ function SettingsBody({
           isCommissioner={isCommissioner}
           myTeamId={home.viewer.team?.id ?? null}
           following={following}
-          tradesInApp={tradesInApp(home)}
         />
       ) : null}
 

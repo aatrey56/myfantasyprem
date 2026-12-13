@@ -17,8 +17,8 @@ import (
 	"github.com/aatrey56/myfantasyprem/server/internal/trades"
 )
 
-// trial is the real league imported, seats 1 and 2 claimed, trades in the
-// app on (docs/adr/0019).
+// trial is the real league imported (it follows FPL Draft, so its trades
+// are made here, docs/adr/0019), seats 1 and 2 claimed.
 type trial struct {
 	lid, owner, m1, m2, t1, t2 string
 	imported                   *league.State
@@ -30,10 +30,6 @@ func newTrial(t *testing.T, e *env) *trial {
 	t.Helper()
 	owner, imported, _ := importReal(t, e)
 	l := imported.League
-	on := true
-	if _, err := league.NewService(e.leagues, e.now).Update(ctx, owner, l.ID, nil, league.SettingsInput{TradesInApp: &on}); err != nil {
-		t.Fatal(err)
-	}
 	return &trial{lid: l.ID, owner: owner, m1: claimSeat(t, e, l, 1), m2: claimSeat(t, e, l, 2), t1: l.Teams[1].ID, t2: l.Teams[2].ID,
 		imported: imported, ts: trades.New(e.leagues, e.stats, e.now, &leaguetest.Notes{})}
 }
@@ -79,7 +75,7 @@ func (tr *trial) execute(t *testing.T, offered, requested string) league.Trade {
 	return x
 }
 
-// The in-app trades trial (docs/adr/0019) against a re-sync: a trade made
+// Trades in the app (docs/adr/0019) against a re-sync: a trade made
 // and executed here that FPL Draft does not have is undone (FPL's rosters
 // come back, the trade is marked undone_by_sync, the feed says so once and
 // its two managers hear it), one whose players FPL Draft has where the
@@ -452,12 +448,8 @@ func TestResyncResendsUnsentNoticesOfUndoneTrades(t *testing.T) {
 // DaysAfterItsAcceptance).
 func TestFollowDoesNotAnnounceTheFPLTwinOfATradeMadeHere(t *testing.T) {
 	pendingEnvs(t, func(t *testing.T, e *env, stage *fplStage) {
-		owner, st, _ := importReal(t, e)
+		_, st, _ := importReal(t, e)
 		lid := st.League.ID
-		on := true
-		if _, err := league.NewService(e.leagues, e.now).Update(ctx, owner, lid, nil, league.SettingsInput{TradesInApp: &on}); err != nil {
-			t.Fatal(err)
-		}
 		fplTrade := importedTrade(t, e, lid, pendingTrade)
 		deadline := gameweek(t, e, 7).WaiverDeadlineAt
 		if fplTrade.RespondedAt == nil || !fplTrade.RespondedAt.Before(deadline.Add(-time.Hour)) {
@@ -501,6 +493,77 @@ func TestFollowDoesNotAnnounceTheFPLTwinOfATradeMadeHere(t *testing.T) {
 			if c.Kind == league.ChangeTrade {
 				t.Errorf("trade announced: %+v", c)
 			}
+		}
+	})
+}
+
+// A trade still open here (accepted, waiting for the gameweek) that FPL
+// Draft processed since its acceptance here (same teams, players and
+// directions): the sync processes it here as confirmed by FPL's trade,
+// with a feed entry, and announces it as itself, not FPL's twin.
+func TestResyncClosesAnOpenTradeFPLProcessed(t *testing.T) {
+	pendingEnvs(t, func(t *testing.T, e *env, stage *fplStage) {
+		_, st, _ := importReal(t, e)
+		lid := st.League.ID
+		fplTrade := importedTrade(t, e, lid, pendingTrade)
+		deadline := gameweek(t, e, 7).WaiverDeadlineAt
+		accepted := deadline.Add(-time.Hour)
+		here := league.Trade{
+			ID: ids.New("trd"), OfferingTeamID: fplTrade.OfferingTeamID, ReceivingTeamID: fplTrade.ReceivingTeamID,
+			Offered: fplTrade.Offered, Requested: fplTrade.Requested, Status: league.TradeAccepted,
+			CreatedAt: accepted.Add(-time.Hour), ExpiresAt: deadline, RespondedAt: &accepted, Votes: map[string]string{},
+		}
+		err := e.leagues.Tx(ctx, func(tx league.Tx) error {
+			st, err := tx.LoadState(ctx, lid)
+			if err != nil {
+				return err
+			}
+			st.Trades = append(st.Trades, here)
+			return tx.SaveState(ctx, st)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		notes := &leaguetest.Notes{}
+		e.svc.Notify = notes
+		*e.clock = deadline.Add(2 * time.Hour)
+		stage.state = "p"
+		if res, err := e.svc.Follow(ctx, mirror.FollowArgs{LeagueID: lid, At: e.now(), Reason: mirror.ReasonSafety}); err != nil || res.Err != nil {
+			t.Fatalf("follow = %+v %v", res, err)
+		}
+		if fplTrade = importedTrade(t, e, lid, pendingTrade); fplTrade.Status != league.TradeProcessed {
+			t.Fatalf("FPL's trade = %+v", fplTrade)
+		}
+		got, err := e.leagues.Trade(ctx, lid, here.ID)
+		if err != nil || got == nil || got.Status != league.TradeProcessed || got.FollowState != league.TradeConfirmedInFPL ||
+			got.ConfirmedBy != fplTrade.ID || got.ProcessedAt == nil {
+			t.Fatalf("trade made here = %+v %v, want processed, confirmed by %s", got, err, fplTrade.ID)
+		}
+		txns, err := e.leagues.Transactions(ctx, lid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.ContainsFunc(txns, func(x league.Txn) bool {
+			return x.TradeID == here.ID && x.FollowState == league.TradeConfirmedInFPL && x.Status == league.TradeProcessed
+		}) {
+			t.Errorf("no feed entry for the trade made here")
+		}
+		var announced []string
+		for _, c := range notes.Changes {
+			if c.Kind == league.ChangeTrade {
+				announced = append(announced, c.TradeID)
+			}
+		}
+		if slices.Contains(announced, fplTrade.ID) || !slices.Contains(announced, here.ID) {
+			t.Errorf("trades announced = %v, want %s and not FPL's %s", announced, here.ID, fplTrade.ID)
+		}
+		// A second sync changes nothing.
+		*e.clock = e.clock.Add(time.Hour)
+		if err := e.svc.Resync(ctx, lid); err != nil {
+			t.Fatal(err)
+		}
+		if again, _ := e.leagues.Trade(ctx, lid, here.ID); again == nil || again.FollowState != league.TradeConfirmedInFPL || again.ConfirmedBy != fplTrade.ID {
+			t.Errorf("after a second sync = %+v", again)
 		}
 	})
 }

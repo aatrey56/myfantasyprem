@@ -41,8 +41,6 @@ func Apply(st *league.State, p *Plan, w *league.World, now time.Time) {
 	// Follow mode is the commissioner's (ADR 0018); a new import is
 	// inserted with the plan's, on.
 	l.Settings.FollowFPL = old.FollowFPL
-	// So is the in-app trades trial (docs/adr/0019).
-	l.Settings.TradesInApp = old.TradesInApp
 	if old.WaiverOrder != "" {
 		l.Settings.WaiverOrder = old.WaiverOrder
 	}

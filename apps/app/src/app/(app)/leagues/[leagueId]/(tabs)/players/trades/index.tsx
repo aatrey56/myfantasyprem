@@ -21,8 +21,8 @@ import { useToast } from '@/components/Toast';
 import { TradeBlockCarousel } from '@/components/trades/TradeBlock';
 import { confirmCopy, TradeCard } from '@/components/trades/TradeCard';
 import { moveErrorText } from '@/lib/errors';
-import { TRADES_IN_APP_NOTE, tradesFollowFpl, tradesInApp } from '@/lib/follow-fpl';
-import { splitTrades, tradeStatusLabel } from '@/lib/trade';
+import { followsFpl, TRADES_IN_APP_NOTE } from '@/lib/follow-fpl';
+import { splitTrades, tradeDeadlinePassed, tradeStatusLabel } from '@/lib/trade';
 import { useTheme } from '@/theme';
 import { flattenUnique } from '@/lib/pages';
 import { parseOrigin, withOrigin } from '@/lib/navigation';
@@ -63,10 +63,13 @@ export default function TradesScreen() {
   const now = useNow(30_000);
   const home = useLeagueContext(leagueId);
   const myTeamId = home.data?.data.viewer.team?.id;
-  // Trades are proposed, answered and reviewed in FPL Draft (ADR 0018),
-  // unless the league makes them here (the trial of ADR 0019).
-  const following = tradesFollowFpl(home.data?.data);
-  const inApp = tradesInApp(home.data?.data);
+  // A league that follows FPL Draft makes its trades here (ADR 0019); the
+  // next sync confirms or undoes them.
+  const inApp = followsFpl(home.data?.data);
+  const h = home.data?.data;
+  const deadlinePassed =
+    h !== undefined &&
+    tradeDeadlinePassed(h.settings.trades.deadlineGameweek, h.currentGameweek.number);
   const trades = useTrades(leagueId);
   const respond = useRespondToTrade(leagueId);
   const [list, setList] = useState<Tab>(parseTab(tab));
@@ -88,7 +91,6 @@ export default function TradesScreen() {
         onSelect={(view) => router.navigate(`/leagues/${leagueId}/players?view=${view}`)}
         onTrades={() => setList('active')}
       />
-      {following ? <FollowFplNote /> : null}
       {inApp ? <FollowFplNote text={TRADES_IN_APP_NOTE} testID="trades-in-app-note" /> : null}
       <TradeBlockCarousel leagueId={leagueId} myTeamId={myTeamId} />
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
@@ -115,46 +117,44 @@ export default function TradesScreen() {
           ]}
         />
         <View style={{ flex: 1 }} />
-        {following ? null : (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Propose a trade"
-            onPress={() =>
-              router.push(withOrigin(`/leagues/${leagueId}/players/trades/new`, parseOrigin(from)))
-            }
-            hitSlop={6}
-            testID="new-trade"
-            style={(state: PressState) => [
-              {
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: spacing.sm,
-                minHeight: 36,
-                paddingLeft: spacing.sm,
-                borderRadius: radii.pill,
-              },
-              ...pressFeedback(colors, state, { hoverFill: false }),
-            ]}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Propose a trade"
+          onPress={() =>
+            router.push(withOrigin(`/leagues/${leagueId}/players/trades/new`, parseOrigin(from)))
+          }
+          hitSlop={6}
+          testID="new-trade"
+          style={(state: PressState) => [
+            {
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: spacing.sm,
+              minHeight: 36,
+              paddingLeft: spacing.sm,
+              borderRadius: radii.pill,
+            },
+            ...pressFeedback(colors, state, { hoverFill: false }),
+          ]}
+        >
+          <AppText variant="eyebrow" color={colors.accentBright}>
+            Trade
+          </AppText>
+          <View
+            aria-hidden
+            style={{
+              width: 32,
+              height: 32,
+              borderRadius: 16,
+              borderWidth: 1.5,
+              borderColor: colors.accent,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
           >
-            <AppText variant="eyebrow" color={colors.accentBright}>
-              Trade
-            </AppText>
-            <View
-              aria-hidden
-              style={{
-                width: 32,
-                height: 32,
-                borderRadius: 16,
-                borderWidth: 1.5,
-                borderColor: colors.accent,
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <ArrowLeftRight size={16} color={colors.accentBright} strokeWidth={2.4} />
-            </View>
-          </Pressable>
-        )}
+            <ArrowLeftRight size={16} color={colors.accentBright} strokeWidth={2.4} />
+          </View>
+        </Pressable>
       </View>
       <QueryStatus query={{ ...trades, data: first }}>
         {() =>
@@ -178,8 +178,8 @@ export default function TradesScreen() {
                   trade={t}
                   myTeamId={myTeamId}
                   now={now}
-                  following={following}
                   busy={respond.isPending}
+                  deadlinePassed={deadlinePassed}
                   onAction={(trade, action) => setPending({ trade, action })}
                 />
               ))}

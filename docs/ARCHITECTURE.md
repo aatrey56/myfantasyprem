@@ -621,19 +621,19 @@ the rest in `statuspage`; `httpapi` gathers the inputs.
 
 ## Scheduled jobs
 
-| Job                     | When                                                                                 | Does                                                                                                                                                                                                                                                                        |
-| ----------------------- | ------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Poller                  | 30 s – 6 h by gameweek state (a goroutine, not River)                                | Stats snapshot, recompute affected teams, `matchups.updated`, `score.corrected`                                                                                                                                                                                             |
-| `draft_clock`           | Every pick deadline (River, scheduled with the pick)                                 | Autopicks for the team on the clock and turns its autopick on                                                                                                                                                                                                               |
-| `trade_review`          | `review.endsAt` (River, scheduled on acceptance)                                     | Processes or vetoes the trade (league vote: processed unless the vetoes reached the threshold; commissioner mode: approved if undecided)                                                                                                                                    |
-| `tick` (periodic, 15 s) | `JOBS_TICK`, River's leader; also on start                                           | Starts due drafts; settles expired clocks; announces lineup locks (`lineup.locked`); runs waivers at deadline − 24 h (`waivers.processed`); expires offers at the next waiver run; closes review windows (none of these three for a league that follows FPL Draft)          |
-| `fpl_import`            | On `POST /v1/imports` (River, inserted with the row)                                 | Fetches the FPL league, plans, applies in one transaction, rescores, verifies, stores the report (ADR 0012)                                                                                                                                                                 |
-| `fpl_resync`            | On the commissioner's `POST /sync` (one pending per league)                          | Resets the imported league to FPL's current state (cancels open trades and claims), rescores, verifies, writes the notice                                                                                                                                                   |
-| `fpl_check`             | On the commissioner's `POST /sync/check`                                             | Verifies the league against FPL without changing it; stores the report                                                                                                                                                                                                      |
-| `fpl_follow_plan` (1 h) | River's leader; also on start                                                        | Schedules the next 36 h of `fpl_follow_sync` slots for every league that follows FPL Draft (ADR 0018)                                                                                                                                                                       |
-| `fpl_follow_sync`       | Trade deadline, waiver run and deadline + 10 min; every 3 h outside matches; retries | Automatic re-sync of a following league: skips when FPL's fingerprint is unchanged, otherwise re-syncs like `fpl_resync`; waits for FPL's waiver run and the deadline's picks; busy and failed runs retried                                                                 |
-| `prune` (periodic, 1 h) | River's leader                                                                       | Drops realtime events older than 5 minutes and expired tickets; prunes stat snapshots only when `SNAPSHOTS_KEEP` is set (collected FPL data is kept by default), expired or used magic links, day-old wrong sign-in codes, expired sessions and day-old idempotency records |
-| Auto-subs               | When all of a gameweek's fixtures are finished                                       | Confirms projected auto-subs (part of the poller's recompute)                                                                                                                                                                                                               |
+| Job                     | When                                                                                 | Does                                                                                                                                                                                                                                                                                    |
+| ----------------------- | ------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Poller                  | 30 s – 6 h by gameweek state (a goroutine, not River)                                | Stats snapshot, recompute affected teams, `matchups.updated`, `score.corrected`                                                                                                                                                                                                         |
+| `draft_clock`           | Every pick deadline (River, scheduled with the pick)                                 | Autopicks for the team on the clock and turns its autopick on                                                                                                                                                                                                                           |
+| `trade_review`          | `review.endsAt` (River, scheduled on acceptance)                                     | Processes or vetoes the trade (league vote: processed unless the vetoes reached the threshold; commissioner mode: approved if undecided)                                                                                                                                                |
+| `tick` (periodic, 15 s) | `JOBS_TICK`, River's leader; also on start                                           | Starts due drafts; settles expired clocks; announces lineup locks (`lineup.locked`); runs waivers at deadline − 24 h (`waivers.processed`); expires offers at the next waiver run; closes review windows (a following league's trades accepted in a locked gameweek wait for it to end) |
+| `fpl_import`            | On `POST /v1/imports` (River, inserted with the row)                                 | Fetches the FPL league, plans, applies in one transaction, rescores, verifies, stores the report (ADR 0012)                                                                                                                                                                             |
+| `fpl_resync`            | On the commissioner's `POST /sync` (one pending per league)                          | Resets the imported league to FPL's current state (cancels open trades and claims), rescores, verifies, writes the notice                                                                                                                                                               |
+| `fpl_check`             | On the commissioner's `POST /sync/check`                                             | Verifies the league against FPL without changing it; stores the report                                                                                                                                                                                                                  |
+| `fpl_follow_plan` (1 h) | River's leader; also on start                                                        | Schedules the next 36 h of `fpl_follow_sync` slots for every league that follows FPL Draft (ADR 0018)                                                                                                                                                                                   |
+| `fpl_follow_sync`       | Trade deadline, waiver run and deadline + 10 min; every 3 h outside matches; retries | Automatic re-sync of a following league: skips when FPL's fingerprint is unchanged, otherwise re-syncs like `fpl_resync`; waits for FPL's waiver run and the deadline's picks; busy and failed runs retried                                                                             |
+| `prune` (periodic, 1 h) | River's leader                                                                       | Drops realtime events older than 5 minutes and expired tickets; prunes stat snapshots only when `SNAPSHOTS_KEEP` is set (collected FPL data is kept by default), expired or used magic links, day-old wrong sign-in codes, expired sessions and day-old idempotency records             |
+| Auto-subs               | When all of a gameweek's fixtures are finished                                       | Confirms projected auto-subs (part of the poller's recompute)                                                                                                                                                                                                                           |
 
 Every job is idempotent and re-checks the state under the league lock
 (run markers in `league_runs` for waiver runs and lock announcements), so
@@ -813,10 +813,12 @@ player card.
 
 ADR 0012. An FPL Draft league already in its season is imported by one
 of its members (who becomes commissioner and picks their seat). By default
-it **follows FPL Draft** (ADR 0018, `settings.followFpl`): everyone keeps
-playing on FPL Draft, the moves FPL owns (lineups, claims, free agents,
-trades and their review, names, the trade and waiver settings) answer 409
-`league-follows-fpl` here, the tick leaves its waivers and trades alone,
+it **follows FPL Draft** (ADR 0018, `settings.followFpl`): since ADR
+0019 (owner decision 2026-12-12) it is played here and also follows FPL
+Draft: every move (lineups, waiver claims and the waiver run, free agents,
+trades, team names) is made here, only the league name and the settings
+FPL Draft owns (trade review and deadline, waiver order) answer 409
+`league-follows-fpl`,
 and automatic re-syncs planned from the FPL calendar (`fpl_follow_plan`,
 `fpl_follow_sync`: trade deadline, waiver run and deadline + 10 min, and
 every 3 hours outside matches) keep it up to date quietly: an unchanged
@@ -826,11 +828,16 @@ following: `mirror_sync.follow_since`). The commissioner can turn follow mode of
 commissioner move); the league is then playable here exactly like a
 native league (owner decision 2026-10-14) and is re-synced only on
 request, which replaces every move made here since the last one.
-As a trial (ADR 0019, `settings.tradesInApp`) the commissioner of a
-following league can let trades be made and executed here; FPL Draft still
-wins: a re-sync keeps those trades and marks each `confirmed_in_fpl` (FPL
-Draft has the players where the trade put them) or `undone_by_sync` (a feed
-entry and a notification), `mirror.SettleAppTrades`.
+FPL Draft still wins: each applied re-sync makes rosters, lineups, the
+waiver order and matchups match FPL Draft and settles every move made
+here (ADR 0019): trades (`mirror.SettleAppTrades`) and waiver and
+free-agent moves (`mirror.SettleAppMoves`) are confirmed when FPL Draft
+shows the same result, else `undone_by_sync` with a feed entry and a
+notice (one per manager per sync); a lineup FPL Draft's replaced gets one
+notice per manager per gameweek. Open trades, pending claims and lineups
+for gameweeks FPL Draft has not published stay. A trade accepted while
+the gameweek is locked waits (`accepted`) and goes into the league's
+review once the gameweek is over.
 
 - **Plan, reset, apply, verify** (`internal/mirror`). `Build` turns FPL's
   snapshot into a plan: seats, settings, the draft, rosters replayed from

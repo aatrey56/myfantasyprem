@@ -189,13 +189,16 @@ func TestLeagueStatusOnTheDemoWorld(t *testing.T) {
 	})
 }
 
-// A league that follows FPL Draft (ADR 0018) shows no attention items: its
-// lineups and claims are made there, and the lineup we hold for the next
-// gameweek is FPL's last locked one.
-func TestLeagueStatusFollowingFPLHasNoAttention(t *testing.T) {
+// A league that follows FPL Draft is played here (ADR 0019): its attention
+// items are the same as a league played only here.
+func TestLeagueStatusFollowingFPLKeepsAttention(t *testing.T) {
 	eachDemo(t, func(t *testing.T, f demoFixture) {
 		f.clock.t = beforeGW8
 		ctx := context.Background()
+		var before LeagueStatusPageResponse
+		if rec := f.get(t, f.token, "/v1/leagues/"+f.league+"/status", &before); rec.Code != 200 {
+			t.Fatalf("status = %d %s", rec.Code, rec.Body)
+		}
 		err := f.srv.leagues.Repo().Tx(ctx, func(tx league.Tx) error {
 			l, err := tx.Load(ctx, f.league)
 			if err != nil {
@@ -211,8 +214,8 @@ func TestLeagueStatusFollowingFPLHasNoAttention(t *testing.T) {
 		if rec := f.get(t, f.token, "/v1/leagues/"+f.league+"/status", &res); rec.Code != 200 {
 			t.Fatalf("status = %d %s", rec.Code, rec.Body)
 		}
-		if len(res.Data.Attention) != 0 {
-			t.Errorf("attention while following = %s", mustJSON(t, res.Data.Attention))
+		if len(before.Data.Attention) == 0 || mustJSON(t, res.Data.Attention) != mustJSON(t, before.Data.Attention) {
+			t.Errorf("attention while following = %s, want %s", mustJSON(t, res.Data.Attention), mustJSON(t, before.Data.Attention))
 		}
 	})
 }

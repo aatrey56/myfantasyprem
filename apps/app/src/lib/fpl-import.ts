@@ -85,11 +85,16 @@ export function syncErrorText(sync: Sync): string | null {
 }
 
 /** The confirmation before a re-sync: what it replaces, since when. */
-export function resyncWarning(sync: Sync, now = Date.now(), timeZone?: string): string {
+export function resyncWarning(
+  sync: Sync,
+  now = Date.now(),
+  timeZone?: string,
+  following = false,
+): string {
   const since = sync.lastSyncedAt
     ? ` since ${formatDateTime(Date.parse(sync.lastSyncedAt), now, timeZone)}`
     : '';
-  return `This replaces all moves made here${since} with FPL's current state: squads, waiver order, trades, waiver claims and lineups (team names and settings too). Open trades made here and pending claims are cancelled. Scores and standings are recomputed.`;
+  return `This replaces all moves made here${since} with FPL's current state: squads, waiver order, trades, waiver claims and lineups (team names and settings too). ${following ? 'Open trades and pending claims stay; each move made here is kept if FPL Draft has it too, and undone otherwise.' : 'Open trades made here and pending claims are cancelled.'} Scores and standings are recomputed.`;
 }
 
 /**

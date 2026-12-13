@@ -1,6 +1,6 @@
 import type { Schemas } from '@myfantasyprem/api-client';
 
-import { tradeUndoneText } from '@/lib/follow-fpl';
+import { moveUndoneText, tradeUndoneText } from '@/lib/follow-fpl';
 
 type Txn = Schemas['Transaction'];
 
@@ -92,6 +92,9 @@ export function describeTransaction(t: Txn): string {
     case 'waiver':
     case 'free_agent': {
       const how = t.kind === 'waiver' ? 'claimed' : 'added';
+      if (t.followState === 'undone_by_sync') {
+        return moveUndoneText(t.team.name, t.kind, t.playerIn.displayName, t.playerOut.displayName);
+      }
       if (t.result.outcome === 'denied') {
         return `${t.team.name}'s claim for ${t.playerIn.displayName} failed`;
       }

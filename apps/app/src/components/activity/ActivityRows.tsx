@@ -11,7 +11,7 @@ import { PlayerName } from '../players/PlayerCardContext';
 import { useNow } from '@/api/freshness';
 import { useLayout } from '@/hooks/useLayout';
 import { deniedText, describeTransaction, type FeedEntry } from '@/lib/activity';
-import { tradeFollowStatus } from '@/lib/follow-fpl';
+import { moveFollowStatus, tradeFollowStatus } from '@/lib/follow-fpl';
 import { formatAgo } from '@/lib/time';
 import { tradeStatusLabel } from '@/lib/trade';
 import { useTheme } from '@/theme';
@@ -100,9 +100,13 @@ function PlayerLine({ p, sign }: { p: Schemas['PlayerRef']; sign: '+' | '−' })
 }
 
 function MoveRow({ t }: { t: Schemas['WaiverTransaction'] | Schemas['FreeAgentTransaction'] }) {
-  const { spacing } = useTheme();
+  const { colors, spacing } = useTheme();
   const denied = t.result.outcome === 'denied';
   const waiver = t.kind === 'waiver';
+  // A move made here while the league follows FPL Draft says what became
+  // of it (ADR 0019); the entry a sync adds when it undid one says that.
+  const follow = moveFollowStatus(t.followState);
+  const undone = t.followState === 'undone_by_sync';
   return (
     <Card
       testID={`txn-${t.id}`}
@@ -116,18 +120,29 @@ function MoveRow({ t }: { t: Schemas['WaiverTransaction'] | Schemas['FreeAgentTr
         right={
           denied ? (
             <Pill label="Failed" tone="loss" />
+          ) : follow ? (
+            <Pill label={follow.label} tone={follow.tone} testID="txn-move-follow" />
           ) : (
             <Pill label={waiver ? 'Waiver' : 'Free agent'} />
           )
         }
       />
+      {undone ? (
+        <AppText variant="meta" color={colors.loss} testID="txn-move-undone">
+          {describeTransaction(t)}
+        </AppText>
+      ) : null}
       <PlayerLine p={t.playerIn} sign="+" />
       <PlayerLine p={t.playerOut} sign="−" />
       {denied && t.result.outcome === 'denied' ? (
         <AppText variant="meta" muted>
           {`${deniedText(t.result.reason)}${waiver ? ` · priority ${t.priority}` : ''}`}
         </AppText>
-      ) : waiver ? (
+      ) : follow && !undone ? (
+        <AppText variant="meta" subtle testID="txn-move-follow-text">
+          {follow.text}
+        </AppText>
+      ) : waiver && !undone ? (
         <AppText variant="meta" subtle>{`Won at priority ${t.priority}`}</AppText>
       ) : null}
     </Card>

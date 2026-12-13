@@ -51,7 +51,9 @@ type State struct {
 	// DropLocalMoves makes SaveState delete, before anything else, the
 	// closed claims, closed trades and feed entries that no ref names:
 	// the moves made here rather than imported. A re-sync of an imported
-	// league sets it (docs/adr/0012).
+	// league sets it (docs/adr/0012). Kept: the trades made here while the
+	// league follows FPL Draft with their entries, and the entries of moves
+	// a sync undid (Txn.FollowState TradeUndoneBySync, docs/adr/0019).
 	DropLocalMoves bool
 
 	// TradeFollow marks trades by id, closed ones included (State holds
@@ -59,6 +61,10 @@ type State struct {
 	// FPL Draft trade that confirmed one, and which verdict's notice went
 	// out (docs/adr/0019).
 	TradeFollow map[string]FollowMark
+
+	// NotifiedTxns are feed entries, by id, whose notice went out:
+	// SaveState marks them (Txn.Notified). Only ever added.
+	NotifiedTxns []string
 
 	orig *State
 }
@@ -202,6 +208,10 @@ const (
 	// TradeFailResynced: the imported league was re-synced from FPL while
 	// the trade was open (docs/adr/0012).
 	TradeFailResynced = "league_resynced"
+	// TradeFailDeadline: the trade was accepted while a gameweek was
+	// locked and, once it was over, the league's trade deadline had passed
+	// (docs/adr/0019).
+	TradeFailDeadline = "trade_deadline_passed"
 )
 
 // Trade follow states (Trade.FollowState, docs/adr/0019): a trade executed
@@ -273,6 +283,46 @@ func ConfirmedTwins(trades []Trade) map[string]bool {
 		}
 	}
 	return out
+}
+
+// ProcessedTwin finds the trade imported from FPL Draft (imported) that
+// is t made there too: processed, between t's teams moving the same
+// players the same way, processed (FPLProcessedAt) at or after since, and
+// not already the twin of another trade made here (ConfirmedTwins of
+// all). The oldest such trade wins.
+func ProcessedTwin(all []Trade, imported map[string]bool, t Trade, since time.Time, w *World, now time.Time) (Trade, bool) {
+	used := ConfirmedTwins(all)
+	var out Trade
+	var at time.Time
+	for _, x := range all {
+		if !imported[x.ID] || used[x.ID] || x.Status != TradeProcessed || x.OfferingTeamID != t.OfferingTeamID ||
+			x.ReceivingTeamID != t.ReceivingTeamID || !sameSet(x.Offered, t.Offered) || !sameSet(x.Requested, t.Requested) {
+			continue
+		}
+		if a := FPLProcessedAt(x, w, now); !a.Before(since) && (out.ID == "" || a.Before(at)) {
+			out, at = x, a
+		}
+	}
+	return out, out.ID != ""
+}
+
+// FPLProcessedAt is when FPL Draft processed one of its trades: at the
+// first waiver deadline after its acceptance (w nil: unknown), else its
+// stored time.
+func FPLProcessedAt(x Trade, w *World, now time.Time) time.Time {
+	accepted := x.CreatedAt
+	if x.RespondedAt != nil {
+		accepted = *x.RespondedAt
+	}
+	if w != nil {
+		if d, ok := w.FirstWaiverDeadline(accepted, now); ok {
+			return d
+		}
+	}
+	if x.ProcessedAt != nil {
+		return *x.ProcessedAt
+	}
+	return accepted
 }
 
 // BlockEntry is a player his team put on the trade block.
@@ -386,10 +436,19 @@ type Txn struct {
 	ReceivingTeamID string   `json:"receivingTeamId,omitempty"`
 	Offered         []string `json:"offered,omitempty"`
 	Requested       []string `json:"requested,omitempty"`
-	// FollowState: a trade entry of a trade made here while the league
-	// follows FPL Draft (TradeExecutedInApp on its processed entry,
-	// TradeUndoneBySync on the entry of the sync that undid it).
+	// FollowState: an entry of a move made here while the league follows
+	// FPL Draft (TradeExecutedInApp on a trade's processed entry or on a
+	// waiver or free-agent move, TradeUndoneBySync on the entry of the sync
+	// that undid it; docs/adr/0019).
 	FollowState string `json:"followState,omitempty"`
+	// Quiet: an FPL Draft waiver entry of a team, player in and gameweek
+	// the league's own waiver run here already announced; the sync does
+	// not announce it again (docs/adr/0019).
+	Quiet bool `json:"quiet,omitempty"`
+	// Notified: the notice of an entry marked TradeUndoneBySync went out
+	// (State.NotifiedTxns); one not sent yet is retried by later syncs,
+	// whatever its age (docs/adr/0019).
+	Notified bool `json:"notified,omitempty"`
 }
 
 // snapshot records the loaded state, so SaveState can write the difference.
@@ -398,13 +457,14 @@ func (s *State) snapshot() { s.orig = s.clone() }
 // clone deep-copies the state (without orig).
 func (s *State) clone() *State {
 	c := &State{
-		Priority:    slices.Clone(s.Priority),
-		Runs:        maps.Clone(s.Runs),
-		Refs:        maps.Clone(s.Refs),
-		Locks:       slices.Clone(s.Locks),
-		Block:       cloneBlock(s.Block),
-		NewTxns:     slices.Clone(s.NewTxns),
-		NewMatchups: slices.Clone(s.NewMatchups),
+		Priority:     slices.Clone(s.Priority),
+		Runs:         maps.Clone(s.Runs),
+		Refs:         maps.Clone(s.Refs),
+		Locks:        slices.Clone(s.Locks),
+		Block:        cloneBlock(s.Block),
+		NewTxns:      slices.Clone(s.NewTxns),
+		NotifiedTxns: slices.Clone(s.NotifiedTxns),
+		NewMatchups:  slices.Clone(s.NewMatchups),
 	}
 	c.DropLocalMoves = s.DropLocalMoves
 	c.TradeFollow = maps.Clone(s.TradeFollow)

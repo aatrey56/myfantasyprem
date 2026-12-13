@@ -117,7 +117,6 @@ export function leagueSettings(opts: {
     // A league created here never follows FPL Draft; an imported one sets it (imported.ts).
     followFpl: false,
     // The in-app trades trial (ADR 0019): imported leagues only (imported.ts).
-    tradesInApp: false,
   };
 }
 
@@ -207,6 +206,11 @@ export interface InSeasonConfig {
    * deadline: no scores, results or transactions yet (ADR 0010).
    */
   startGameweek?: number;
+  /**
+   * Minutes ago an FPL Draft sync undid a waiver claim of the demo user's
+   * made here (ADR 0019): the feed starts with that entry. Omitted: none.
+   */
+  undoneClaimMinutesAgo?: number;
 }
 
 const FORMATIONS = ['4-4-2', '3-5-2', '4-3-3', '5-3-2', '3-4-3', '4-5-1', '5-4-1'] as const;
@@ -857,7 +861,7 @@ export function createInSeasonLeague(cfg: InSeasonConfig) {
     kinds[1] = 'trade_vetoed';
     kinds[2] = 'waiver_in_unavailable';
     kinds[3] = 'waiver_out_unavailable';
-    return kinds.map((kind, i): Transaction => {
+    const list = kinds.map((kind, i): Transaction => {
       const gw = Math.max(START, CURRENT_GW - Math.floor(i / 6));
       const id = mockId('txn', off + 1000 - i);
       const occurredAt = new Date(NOW - (i + 1) * 5.5 * HOUR).toISOString();
@@ -923,6 +927,28 @@ export function createInSeasonLeague(cfg: InSeasonConfig) {
         ? { ...base, kind: 'waiver', priority: 1 + Math.floor(r() * TEAMS.length) }
         : { ...base, kind: 'free_agent' };
     });
+    if (cfg.undoneClaimMinutesAgo !== undefined) {
+      // A claim made here that the last FPL Draft sync undid (ADR 0019):
+      // the entry the sync added, at the sync's time.
+      const pos = 'MID';
+      const team = TEAMS[cfg.myTeamIndex]!;
+      list.unshift({
+        id: mockId('txn', off + 1001),
+        kind: 'waiver',
+        occurredAt: new Date(NOW - cfg.undoneClaimMinutesAgo * 60_000).toISOString(),
+        gameweek: CURRENT_GW,
+        team,
+        playerIn: toPlayerRef(free.filter((p) => p.position === pos)[0]!),
+        playerOut: toPlayerRef(
+          owned.filter((p) => p.position === pos && ownership.owner.get(p.id) === team.id)[0]!,
+        ),
+        result: { outcome: 'approved' },
+        priority: 1,
+        sourceState: null,
+        followState: 'undone_by_sync',
+      });
+    }
+    return list;
   }
 
   /** Newest first. Actions prepend to it. */
@@ -1236,6 +1262,9 @@ export function createInSeasonLeague(cfg: InSeasonConfig) {
       playerOut: toPlayerRef(drop),
       result: { outcome: 'approved' },
       sourceState: null,
+      // Made here while the league follows FPL Draft (ADR 0019): the next
+      // sync confirms or undoes it.
+      followState: settings.followFpl ? 'executed_in_app' : null,
     };
     transactions.unshift(txn);
     return txn;
@@ -1569,16 +1598,18 @@ export function createInSeasonLeague(cfg: InSeasonConfig) {
    * `league_resynced` and pending claims are cancelled. Returns what it
    * closed, for the league that replaces this one to keep in its history.
    */
-  function cancelOpen() {
+  function cancelOpen(keepOpen = false) {
     const open = ['offered', 'accepted', 'in_review'];
     const closedTrades = trades.filter((s) => open.includes(s.trade.status));
-    closedTrades.forEach((s) => {
-      s.trade.status = 'failed';
-      s.trade.failureReason = 'league_resynced';
-      s.respondAt = undefined;
-    });
+    if (!keepOpen)
+      closedTrades.forEach((s) => {
+        s.trade.status = 'failed';
+        s.trade.failureReason = 'league_resynced';
+        s.respondAt = undefined;
+      });
+    // A following league keeps its pending claims too (ADR 0019).
     const closedClaims = pending();
-    closedClaims.forEach((c) => (c.status = 'cancelled'));
+    if (!keepOpen) closedClaims.forEach((c) => (c.status = 'cancelled'));
     return { trades: closedTrades, claims: closedClaims };
   }
 

@@ -55,7 +55,8 @@ export default function WaiversScreen() {
   const [cancelling, setCancelling] = useState<{ id: string; name: string } | null>(null);
   const freshness = useFreshness(pending);
   const myTeamId = home.data?.data.viewer.team?.id;
-  // A league that follows FPL Draft runs its claims there (ADR 0018): no reorder or cancel.
+  // A league that follows FPL Draft runs its claims here too (ADR 0019);
+  // the note says its syncs undo moves FPL Draft does not have.
   const following = followsFpl(home.data?.data);
 
   const move = (ids: string[], id: string, delta: -1 | 1) =>
@@ -79,11 +80,7 @@ export default function WaiversScreen() {
                 <EmptyState
                   icon={ListOrdered}
                   title="No pending claims"
-                  body={
-                    following
-                      ? 'Claims are made in FPL Draft.'
-                      : 'Claim a player on waivers from the Players tab. Your claims stay private until they run.'
-                  }
+                  body="Claim a player on waivers from the Players tab. Your claims stay private until they run."
                   testID="claims-empty"
                 />
               </Card>
@@ -125,35 +122,31 @@ export default function WaiversScreen() {
                       color={colors.loss}
                     />
                   </View>
-                  {following ? null : (
-                    <>
-                      <IconButton
-                        icon={ArrowUp}
-                        label={`Move ${c.add.displayName} claim up`}
-                        disabled={i === 0 || settling}
-                        onPress={() => move(ids, c.id, -1)}
-                        testID={`claim-up-${c.id}`}
-                        size={18}
-                      />
-                      <IconButton
-                        icon={ArrowDown}
-                        label={`Move ${c.add.displayName} claim down`}
-                        disabled={i === claims.length - 1 || settling}
-                        onPress={() => move(ids, c.id, 1)}
-                        testID={`claim-down-${c.id}`}
-                        size={18}
-                      />
-                      <IconButton
-                        icon={Trash}
-                        label={`Cancel claim for ${c.add.displayName}`}
-                        disabled={isOptimisticClaim(c.id)}
-                        onPress={() => setCancelling({ id: c.id, name: c.add.displayName })}
-                        testID={`claim-cancel-${c.id}`}
-                        size={18}
-                        color={colors.loss}
-                      />
-                    </>
-                  )}
+                  <IconButton
+                    icon={ArrowUp}
+                    label={`Move ${c.add.displayName} claim up`}
+                    disabled={i === 0 || settling}
+                    onPress={() => move(ids, c.id, -1)}
+                    testID={`claim-up-${c.id}`}
+                    size={18}
+                  />
+                  <IconButton
+                    icon={ArrowDown}
+                    label={`Move ${c.add.displayName} claim down`}
+                    disabled={i === claims.length - 1 || settling}
+                    onPress={() => move(ids, c.id, 1)}
+                    testID={`claim-down-${c.id}`}
+                    size={18}
+                  />
+                  <IconButton
+                    icon={Trash}
+                    label={`Cancel claim for ${c.add.displayName}`}
+                    disabled={isOptimisticClaim(c.id)}
+                    onPress={() => setCancelling({ id: c.id, name: c.add.displayName })}
+                    testID={`claim-cancel-${c.id}`}
+                    size={18}
+                    color={colors.loss}
+                  />
                 </View>
               ))}
             </Card>

@@ -21,10 +21,16 @@ import { TextField } from '@/components/TextField';
 import { useToast } from '@/components/Toast';
 import { useLayout } from '@/hooks/useLayout';
 import { describeError, moveErrorText, problemErrors } from '@/lib/errors';
-import { FOLLOW_FPL_NOTE, tradesFollowFpl } from '@/lib/follow-fpl';
 import { ordinal } from '@/lib/leagues';
 import { parseOrigin, withOrigin } from '@/lib/navigation';
-import { MAX_TRADE_MESSAGE, checkTrade, positionSummary, togglePlayer } from '@/lib/trade';
+import {
+  MAX_TRADE_MESSAGE,
+  TRADE_DEADLINE_PASSED,
+  checkTrade,
+  positionSummary,
+  togglePlayer,
+  tradeDeadlinePassed,
+} from '@/lib/trade';
 import {
   clearTradeDraft,
   isRefused,
@@ -88,11 +94,10 @@ export default function NewTradeScreen() {
       : []);
   const check = checkTrade(give, getList, message);
   const deadline = h?.settings.trades.deadlineGameweek ?? null;
-  const pastDeadline = h && deadline !== null && h.currentGameweek.number > deadline;
-  // A league that follows FPL Draft makes its trades there (ADR 0018): no
-  // builder here, unless its trades are made here (the trial of ADR 0019).
-  const following = tradesFollowFpl(h);
-  const closed = pastDeadline || following;
+  // Past the league's trade deadline the builder still opens (the trade
+  // buttons always show in season) and says the server would refuse it.
+  const pastDeadline = h !== undefined && tradeDeadlinePassed(deadline, h.currentGameweek.number);
+  const closed = pastDeadline;
   const other = h?.standings.find((r) => r.team.id === teamId)?.team ?? theirs.data?.data.team;
 
   // Optimistic: the offer heads the outgoing list at once; a refusal takes
@@ -189,18 +194,7 @@ export default function NewTradeScreen() {
   );
 
   let body;
-  if (following) {
-    body = (
-      <Card>
-        <EmptyState
-          icon={ArrowLeftRight}
-          title="Trades are made in FPL Draft"
-          body={FOLLOW_FPL_NOTE}
-          testID="trade-follows-fpl"
-        />
-      </Card>
-    );
-  } else if (home.data && !myTeam) {
+  if (home.data && !myTeam) {
     body = (
       <Card>
         <EmptyState icon={ArrowLeftRight} title="You need a team to trade" />
@@ -211,7 +205,7 @@ export default function NewTradeScreen() {
       <Card>
         <EmptyState
           icon={ArrowLeftRight}
-          title="The trade deadline has passed"
+          title={TRADE_DEADLINE_PASSED}
           body={`Trades closed after gameweek ${deadline}.`}
           testID="trade-deadline"
         />
@@ -394,17 +388,15 @@ export default function NewTradeScreen() {
     <Screen
       title="Propose a trade"
       subtitle={
-        following
-          ? undefined
-          : step === 'team'
-            ? 'Step 1 of 3 · pick a team'
-            : step === 'players'
-              ? 'Step 2 of 3 · pick players'
-              : 'Step 3 of 3 · review and send'
+        step === 'team'
+          ? 'Step 1 of 3 · pick a team'
+          : step === 'players'
+            ? 'Step 2 of 3 · pick players'
+            : 'Step 3 of 3 · review and send'
       }
       back={{ label: 'Trades', href: withOrigin(`/leagues/${leagueId}/players/trades`, from) }}
     >
-      {step !== 'team' && !following ? notice : null}
+      {step !== 'team' ? notice : null}
       {step === 'players' && !isWide && !closed ? (
         <AppText variant="meta" muted testID="trade-summary">
           {`You give ${positionSummary(give)} · you get ${positionSummary(getList)}`}

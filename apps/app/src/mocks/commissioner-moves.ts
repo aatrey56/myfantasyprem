@@ -145,19 +145,10 @@ export function settingsChange(
     note(
       'followFpl',
       after.followFpl
-        ? 'league to follow FPL Draft (moves are made there)'
-        : 'league to stop following FPL Draft (moves are made here)',
+        ? 'league to follow FPL Draft (each sync makes it match FPL Draft)'
+        : 'league to stop following FPL Draft (played here only)',
       before.followFpl,
       after.followFpl,
-    );
-  if (before.tradesInApp !== after.tradesInApp)
-    note(
-      'tradesInApp',
-      after.tradesInApp
-        ? 'league to allow trades in the app (trial; FPL Draft stays the source of truth)'
-        : 'league to stop allowing trades in the app',
-      before.tradesInApp,
-      after.tradesInApp,
     );
   if (parts.length === 0) return null;
   return { summary: `Changed the ${parts.join(', ')}.`, before: from, after: to };

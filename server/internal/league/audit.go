@@ -184,18 +184,11 @@ func SettingsDiff(before, after Settings) (summary string, from, to map[string]a
 		note("waiverOrder", "waiver order to "+strings.ReplaceAll(after.WaiverRule(), "_", " "), before.WaiverRule(), after.WaiverRule())
 	}
 	if before.FollowFPL != after.FollowFPL {
-		text := "league to follow FPL Draft (moves are made there)"
+		text := "league to follow FPL Draft (each sync makes it match FPL Draft)"
 		if !after.FollowFPL {
-			text = "league to stop following FPL Draft (moves are made here)"
+			text = "league to stop following FPL Draft (played here only)"
 		}
 		note("followFpl", text, before.FollowFPL, after.FollowFPL)
-	}
-	if before.TradesInApp != after.TradesInApp {
-		text := "league to allow trades in the app (trial; FPL Draft stays the source of truth)"
-		if !after.TradesInApp {
-			text = "league to stop allowing trades in the app"
-		}
-		note("tradesInApp", text, before.TradesInApp, after.TradesInApp)
 	}
 	if len(parts) == 0 {
 		return "", nil, nil

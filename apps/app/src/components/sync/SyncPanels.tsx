@@ -13,7 +13,6 @@ import { SectionHeader } from '../SectionHeader';
 import { ConfirmDialog } from '../Sheet';
 import { SkeletonRows } from '../Skeleton';
 import { FollowFplSetting } from './FollowFplSetting';
-import { TradesInAppSetting } from './TradesInAppSetting';
 import { TextField } from '../TextField';
 import { useToast } from '../Toast';
 import {
@@ -55,26 +54,20 @@ export function ImportedLeagueSections({
   isCommissioner,
   myTeamId = null,
   following = false,
-  tradesInApp = false,
 }: {
   leagueId: string;
   leagueName: string;
   isCommissioner: boolean;
   /** The viewer's team, which needs no sign-in link. */
   myTeamId?: string | null;
-  /** The league follows FPL Draft: moves are made there, syncs run by themselves. */
+  /** The league follows FPL Draft: moves are made here, syncs run by themselves. */
   following?: boolean;
-  /** Trades are made here while following (the trial of ADR 0019). */
-  tradesInApp?: boolean;
 }) {
   const sync = useLeagueSync(leagueId);
   return (
     <>
       <SectionHeader title="Imported from FPL Draft" />
       <FollowFplSetting leagueId={leagueId} following={following} isCommissioner={isCommissioner} />
-      {following ? (
-        <TradesInAppSetting leagueId={leagueId} on={tradesInApp} isCommissioner={isCommissioner} />
-      ) : null}
       <QueryStatus
         query={sync}
         loading={
@@ -129,7 +122,7 @@ function SyncPanel({
       <AppText weight="semibold">{syncLine(sync)}</AppText>
       <AppText variant="meta" muted>
         {following
-          ? 'This league follows FPL Draft: moves made there sync here automatically.'
+          ? 'This league follows FPL Draft: each automatic sync makes rosters match FPL Draft.'
           : 'This league is played here like any other. Nothing syncs by itself.'}
         {isCommissioner
           ? following
@@ -203,7 +196,7 @@ function SyncPanel({
       <ConfirmDialog
         visible={confirming}
         title="Re-sync from FPL?"
-        message={resyncWarning(sync)}
+        message={resyncWarning(sync, undefined, undefined, following)}
         confirmLabel="Re-sync from FPL"
         destructive
         loading={resync.isPending}

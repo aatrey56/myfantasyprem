@@ -9,9 +9,9 @@ import { FOLLOW_FPL_NOTE, followSyncLines } from '@/lib/follow-fpl';
 import { useTheme } from '@/theme';
 
 /**
- * Status for a league that follows FPL Draft (ADR 0018): moves are made
- * there, when the league last matched it and when the next automatic sync
- * is due. The commissioner also sees automatic syncs failing in a row.
+ * Status for a league that follows FPL Draft (ADR 0018, 0019): what its
+ * syncs do to moves made here, when the league last matched FPL Draft and
+ * when the next automatic sync is due. The commissioner also sees automatic syncs failing in a row.
  * Nothing for a league played here: its FPL status stays in settings.
  */
 export function FollowSyncCard({

@@ -52,7 +52,7 @@ import { describeError, problemErrors, problemSlug } from '@/lib/errors';
 import { ordinal, recordText } from '@/lib/leagues';
 import { checkSwap, fromLineup, tapPlayer, toLineupInput } from '@/lib/lineup';
 import { autoSubLine, gameweekPlayed, leagueGameweek } from '@/lib/matchup';
-import { FOLLOW_FPL_NOTE, followsFpl, tradesFollowFpl } from '@/lib/follow-fpl';
+import { followsFpl } from '@/lib/follow-fpl';
 import { flattenUnique } from '@/lib/pages';
 import { EXPECTED_BASIS, expectedText, teamExpected } from '@/lib/projections';
 import { haptics } from '@/lib/haptics';
@@ -95,11 +95,8 @@ export function TeamView({ leagueId, teamId, isMine, back }: Props) {
       title={title}
       team={team}
       standings={home.data?.data.standings}
-      // A league that follows FPL Draft makes trades there (ADR 0018), unless
-      // it tries trades in the app (ADR 0019).
-      canTrade={
-        !isMine && Boolean(home.data?.data.viewer.team) && !tradesFollowFpl(home.data?.data)
-      }
+      // A league that follows FPL Draft makes its trades here too (ADR 0019).
+      canTrade={!isMine && Boolean(home.data?.data.viewer.team)}
       currentGw={
         inSeason && home.data
           ? leagueGameweek(home.data.data, gwStatus.data?.data.current.number)
@@ -665,10 +662,10 @@ function Lineup({
   // The cache shows a swap at once (optimistic) and loses it on a refusal.
   const shown = server;
   // Saves queue one after another, so the next swap need not wait; not while
-  // the last gameweek's lineup stands in for this one, nor in a league that
-  // follows FPL Draft, whose lineups are set there (ADR 0018).
+  // the last gameweek's lineup stands in for this one. A league that
+  // follows FPL Draft sets its lineups here too (ADR 0019).
   const following = followsFpl(home);
-  const editable = isMine && !following && !locked && !lineup.isPlaceholderData;
+  const editable = isMine && !locked && !lineup.isPlaceholderData;
   if (editable !== wasEditable) {
     setWasEditable(editable);
     if (!editable && selected !== null) setSelected(null);
@@ -709,11 +706,7 @@ function Lineup({
     if (!editable) {
       haptics.error();
       toast({
-        message: following
-          ? FOLLOW_FPL_NOTE
-          : locked
-            ? `GW ${shownGw} is locked`
-            : 'Lineup is still loading',
+        message: locked ? `GW ${shownGw} is locked` : 'Lineup is still loading',
         tone: 'error',
         haptic: false,
       });
@@ -766,10 +759,9 @@ function Lineup({
           if (lineupLocked(lineup.data, lineup.dataUpdatedAt)) void lineup.refetch();
           return;
         }
-        // Locked, or made in FPL Draft (ADR 0018; the league home is fetched
-        // again, which takes the lineup out of edit mode).
+        // Locked: load the lineup that is open now.
         const slug = problemSlug(e);
-        if (slug === 'lineup-locked' || slug === 'league-follows-fpl') {
+        if (slug === 'lineup-locked') {
           toast({ message: describeError(e), tone: 'error', haptic: false });
           void lineup.refetch();
           return;

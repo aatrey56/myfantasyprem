@@ -3,14 +3,17 @@ package mirror_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"slices"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/aatrey56/myfantasyprem/server/internal/ids"
 	"github.com/aatrey56/myfantasyprem/server/internal/league"
 	"github.com/aatrey56/myfantasyprem/server/internal/leaguetest"
 	"github.com/aatrey56/myfantasyprem/server/internal/mirror"
@@ -451,8 +454,9 @@ func TestFollowWaiverRetriesStopAfterAFailure(t *testing.T) {
 }
 
 // Following again after moves were made here: the next automatic re-sync
-// applies FPL's state even though FPL shows the same, and its notice says
-// what it cancelled.
+// applies FPL's state even though FPL shows the same. A pending claim made
+// here stays (a following league is played here, docs/adr/0019), so its
+// notice has nothing to say.
 func TestFollowAgainReplacesMovesMadeHere(t *testing.T) {
 	realEnvs(t, func(t *testing.T, e *env) {
 		owner, st, _ := importReal(t, e)
@@ -496,12 +500,10 @@ func TestFollowAgainReplacesMovesMadeHere(t *testing.T) {
 			t.Fatalf("follow again = %+v %v", res, err)
 		}
 		after := e.state(t, lid)
-		for _, c := range after.Claims {
-			if c.Status == league.ClaimPending {
-				t.Errorf("claim still pending: %+v", c)
-			}
+		if len(after.Claims) != 1 || after.Claims[0].Status != league.ClaimPending {
+			t.Errorf("claims after = %+v, want the pending one kept", after.Claims)
 		}
-		if r, _ := e.svc.Store.Sync(ctx, lid); r.Note != "Re-synced from FPL. 1 waiver claim was cancelled." {
+		if r, _ := e.svc.Store.Sync(ctx, lid); r.Note != "" {
 			t.Errorf("notice = %q", r.Note)
 		}
 		// No commissioner move: only the commissioner's own requests are.
@@ -1099,7 +1101,8 @@ func (h leagueTxHook) Tx(ctx context.Context, fn func(tx league.Tx) error) error
 // The commissioner turns follow mode off, makes a move and turns it back on
 // while a re-sync finishes (after it applied FPL's state): the re-sync does
 // not store its fingerprint over the one the switch forgot, so the next
-// re-sync replaces the move.
+// re-sync applies FPL's state again (keeping the pending claim: a following
+// league is played here, docs/adr/0019).
 func TestFollowKeepsAFingerprintForgottenMidSync(t *testing.T) {
 	realEnvs(t, func(t *testing.T, e *env) {
 		owner, st, _ := importReal(t, e)
@@ -1135,8 +1138,8 @@ func TestFollowKeepsAFingerprintForgottenMidSync(t *testing.T) {
 		if res, err := e.svc.Follow(ctx, mirror.FollowArgs{LeagueID: lid, At: e.now(), Reason: mirror.ReasonAfterTrades}); err != nil || res.Unchanged {
 			t.Fatalf("next follow = %+v %v", res, err)
 		}
-		if c := e.state(t, lid).Claim(claim.ID); c != nil && c.Status == league.ClaimPending {
-			t.Errorf("the claim made while follow mode was off = %+v, want it gone", c)
+		if c := e.state(t, lid).Claim(claim.ID); c == nil || c.Status != league.ClaimPending {
+			t.Errorf("the claim made while follow mode was off = %+v, want it kept", c)
 		}
 	})
 }
@@ -1282,6 +1285,107 @@ func TestFollowTimeoutIsAFailure(t *testing.T) {
 		}
 		if r, _ := e.svc.Store.Sync(ctx, lid); r.Failures != 1 || r.RetryAt == nil || r.Pending != "" {
 			t.Errorf("record = %+v", r)
+		}
+	})
+}
+
+// In a league that follows FPL Draft, the league's own waiver run here
+// announced its claims (docs/adr/0019): FPL Draft's entry of the same
+// claim (team, player in, gameweek) is not announced again, and a result
+// that differs (won here, denied on FPL) is told by the undo notice only.
+func TestFollowDoesNotAnnounceFPLWaiversRunHereToo(t *testing.T) {
+	var claimed atomic.Bool
+	var entry, elIn, elOut atomic.Int64
+	fsys := patchedFS{base: os.DirFS(realDir), patch: map[string]func([]byte) []byte{
+		"draft/league/90001/transactions.json": func(b []byte) []byte {
+			if !claimed.Load() {
+				return b
+			}
+			x := fmt.Sprintf(`{"added": %q, "element_in": %d, "element_out": %d, "entry": %d, "event": 7, "id": 99000001, `+
+				`"index": 1, "kind": "w", "priority": 1, "result": "di"}`, realNow.Add(2*time.Hour).Format(time.RFC3339),
+				elIn.Load(), elOut.Load(), entry.Load())
+			return bytes.Replace(b, []byte(`"transactions":[`), []byte(`"transactions":[`+x+`,`), 1)
+		},
+	}}
+	realEnvsFS(t, fsys, func(t *testing.T, e *env) {
+		claimed.Store(false)
+		owner, st, _ := importReal(t, e)
+		lid := st.League.ID
+		mine, _ := st.League.TeamOf(owner)
+		entry.Store(mine.FPLEntryID)
+		players, err := e.stats.ExternalIDs(ctx, mirror.Provider, "player")
+		if err != nil {
+			t.Fatal(err)
+		}
+		// A player nobody holds for one of mine, by FPL element id (the
+		// stats map players by FPL code).
+		raw, err := os.ReadFile(realDir + "/bootstrap-static.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var boot struct {
+			Elements []struct{ ID, Code int64 }
+		}
+		if err := json.Unmarshal(raw, &boot); err != nil {
+			t.Fatal(err)
+		}
+		element := map[string]int64{}
+		for _, el := range boot.Elements {
+			element[strconv.FormatInt(el.Code, 10)] = el.ID
+		}
+		ext := map[string]int64{}
+		for code, id := range players {
+			ext[id] = element[code]
+		}
+		out := st.Game.RosterAt(mine.ID, 7)[0]
+		owned := st.Game.OwnerAt(7)
+		var in string
+		for id := range ext {
+			if _, ok := owned[id]; !ok && (in == "" || id < in) {
+				in = id
+			}
+		}
+		elIn.Store(ext[in])
+		elOut.Store(ext[out])
+		// Won here in GW7's run.
+		err = e.leagues.Tx(ctx, func(tx league.Tx) error {
+			st, err := tx.LoadState(ctx, lid)
+			if err != nil {
+				return err
+			}
+			st.NewTxns = append(st.NewTxns, league.Txn{ID: ids.New("txn"), Kind: league.TxnWaiver, Gameweek: 7,
+				OccurredAt: realNow.Add(time.Hour), TeamID: mine.ID, PlayerIn: in, PlayerOut: out, Approved: true, Priority: 1,
+				FollowState: league.TradeExecutedInApp})
+			return tx.SaveState(ctx, st)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		alerts := &sent{}
+		e.svc.Alert = alerts
+		claimed.Store(true)
+		*e.clock = realNow.Add(3 * time.Hour)
+		for range 2 {
+			if res, err := e.svc.Follow(ctx, mirror.FollowArgs{LeagueID: lid, At: e.now(), Reason: mirror.ReasonAfterTrades}); err != nil || res.Err != nil {
+				t.Fatalf("follow = %+v %v", res, err)
+			}
+			*e.clock = e.clock.Add(time.Hour)
+		}
+		var got []string
+		for _, n := range alerts.ns {
+			got = append(got, n.UserID+" "+string(n.Type))
+		}
+		if want := []string{owner + " " + string(notifications.FollowSyncUndone)}; !slices.Equal(got, want) {
+			t.Errorf("notices = %v, want %v", got, want)
+		}
+		txns, err := e.leagues.Transactions(ctx, lid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.ContainsFunc(txns, func(x league.Txn) bool {
+			return x.Kind == league.TxnWaiver && x.FollowState == "" && x.TeamID == mine.ID && x.PlayerIn == in && x.Gameweek == 7 && x.Quiet
+		}) {
+			t.Errorf("FPL's entry of the claim is not kept quiet: %+v", txns)
 		}
 	})
 }
