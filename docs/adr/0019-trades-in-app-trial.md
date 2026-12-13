@@ -93,13 +93,20 @@ sync:
     right after the verdicts commit; the trade records which verdict's
     notice went out (`trades.follow_notified`), so a later sync (an
     unchanged one too) sends any that did not go.
-- Waiver claims won and free-agent moves (`mirror.SettleAppMoves`): a
-  move is confirmed when its team now holds the player it brought in and
-  no longer holds the one it let go (FPL Draft shows the same result); its
-  entry goes with the moves made here and FPL Draft's own entry stays.
-  Otherwise it is undone: a feed entry of the same move marked
-  `undone_by_sync` at the sync's time, kept by later syncs. Each move is
-  settled once (the sync that settles it drops its entry).
+- Waiver claims won and free-agent moves (`mirror.SettleAppMoves`),
+  oldest first: a move is confirmed when FPL Draft's feed lists the same
+  move (same team, same players in and out, at or after the move here;
+  each FPL entry confirms one). Otherwise the team's moves made here are
+  judged as a chain against FPL Draft's rosters: a move is confirmed when
+  its team holds the player it brought in (or a later move here let him
+  go) and no longer holds the one it let go (or a later move here brought
+  him back). Its entry goes with the moves made here and FPL Draft's own
+  entry stays. Otherwise it is undone: a feed entry of the same move
+  marked `undone_by_sync` at the sync's time, kept by later syncs. Each
+  move is settled once (the sync that settles it drops its entry). A
+  waiver claim won here waits, kept and unsettled, until FPL Draft has run
+  that gameweek's waivers (its feed lists a waiver or free-agent move of
+  that gameweek or later, or the gameweek's deadline passed).
 - Notices are batched: after the commit each manager gets one
   `follow_sync_undone` notification per sync listing their waiver and
   free-agent moves it undid ("The FPL Draft sync undid 3 of your moves:

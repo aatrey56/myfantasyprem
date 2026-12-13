@@ -16,28 +16,72 @@ import (
 // (docs/adr/0019), once a sync applied FPL Draft's rosters (Reset, then
 // Apply). prior is the league's feed as read before the sync, in the
 // sync's transaction: the moves are its entries marked TradeExecutedInApp.
+// w dates the gameweeks (nil: only FPL's feed tells its waivers ran).
 //
-// A move is confirmed when its team now holds the player it brought in and
-// no longer holds the one it let go: FPL Draft shows the same result, and
-// its own entry for it stays while ours goes with the moves made here
+// The moves are settled oldest first. A move is confirmed when FPL Draft's
+// feed lists the same move (same team, same player in and out, at or after
+// the move here; each FPL entry confirms one move). Otherwise it is
+// confirmed when the team's moves made here, taken as a chain, end where
+// FPL Draft's rosters are: its team now holds the player it brought in, or
+// a later move here let that player go; and no longer holds the one it let
+// go, or a later move here brought that player back. A confirmed move's
+// entry goes with the moves made here and FPL Draft's own entry stays
 // (State.DropLocalMoves). Otherwise it is undone: a feed entry of the same
 // move marked TradeUndoneBySync, at now, which the sync's notice lists
 // (notifyUndoneMoves). Each move is settled once: the sync that settles it
-// drops its entry. It returns the entries it added.
-func SettleAppMoves(st *league.State, prior []league.Txn, now time.Time) []league.Txn {
+// drops its entry.
+//
+// A waiver claim won here waits, unsettled and kept, while FPL Draft has
+// not run that gameweek's waivers (waiversRun): the rosters do not show
+// FPL's result yet. It returns the entries it added.
+func SettleAppMoves(st *league.State, prior []league.Txn, w *league.World, now time.Time) []league.Txn {
 	named := map[string]bool{}
 	for k, id := range st.Refs {
 		if k.Entity == league.RefTransaction {
 			named[id] = true
 		}
 	}
-	var out []league.Txn
+	// FPL Draft's waiver and free-agent moves: the ones read before the
+	// sync and the ones it added.
+	var fpl []league.Txn
+	seen := map[string]bool{}
+	for _, x := range slices.Concat(st.NewTxns, prior) {
+		if named[x.ID] && !seen[x.ID] && (x.Kind == league.TxnWaiver || x.Kind == league.TxnFreeAgent) {
+			seen[x.ID] = true
+			fpl = append(fpl, x)
+		}
+	}
+	var mine []league.Txn
 	for _, x := range prior {
-		if named[x.ID] || x.FollowState != league.TradeExecutedInApp || !x.Approved ||
-			(x.Kind != league.TxnWaiver && x.Kind != league.TxnFreeAgent) || x.PlayerIn == "" {
+		if !named[x.ID] && x.FollowState == league.TradeExecutedInApp && x.Approved &&
+			(x.Kind == league.TxnWaiver || x.Kind == league.TxnFreeAgent) && x.PlayerIn != "" {
+			mine = append(mine, x)
+		}
+	}
+	slices.SortStableFunc(mine, func(a, b league.Txn) int { return cmp.Or(a.OccurredAt.Compare(b.OccurredAt), cmp.Compare(a.ID, b.ID)) })
+	used := map[string]bool{}
+	var out []league.Txn
+	for i, x := range mine {
+		if x.Kind == league.TxnWaiver && !waiversRun(fpl, w, x.Gameweek, now) {
+			if st.DropLocalMoves {
+				st.NewTxns = append(st.NewTxns, x) // kept, for a later sync
+			}
 			continue
 		}
-		if st.Game.Holds(x.TeamID, x.PlayerIn) && (x.PlayerOut == "" || !st.Game.Holds(x.TeamID, x.PlayerOut)) {
+		if j := slices.IndexFunc(fpl, func(f league.Txn) bool {
+			return !used[f.ID] && f.Approved && f.TeamID == x.TeamID && f.PlayerIn == x.PlayerIn &&
+				f.PlayerOut == x.PlayerOut && !f.OccurredAt.Before(x.OccurredAt)
+		}); j >= 0 {
+			used[fpl[j].ID] = true
+			continue
+		}
+		later := func(ok func(league.Txn) bool) bool {
+			return slices.ContainsFunc(mine[i+1:], func(y league.Txn) bool { return y.TeamID == x.TeamID && ok(y) })
+		}
+		in := st.Game.Holds(x.TeamID, x.PlayerIn) || later(func(y league.Txn) bool { return y.PlayerOut == x.PlayerIn })
+		gone := x.PlayerOut == "" || !st.Game.Holds(x.TeamID, x.PlayerOut) ||
+			later(func(y league.Txn) bool { return y.PlayerIn == x.PlayerOut })
+		if in && gone {
 			continue
 		}
 		u := league.Txn{ID: ids.New("txn"), Kind: x.Kind, Gameweek: x.Gameweek, OccurredAt: now, TeamID: x.TeamID,
@@ -47,6 +91,20 @@ func SettleAppMoves(st *league.State, prior []league.Txn, now time.Time) []leagu
 		st.NewTxns = append(st.NewTxns, u)
 	}
 	return out
+}
+
+// waiversRun reports whether FPL Draft has run gameweek gw's waivers: its
+// feed lists a waiver or free-agent move of gw or later (free agency
+// opens after the waivers), or gw's deadline has passed.
+func waiversRun(fpl []league.Txn, w *league.World, gw int, now time.Time) bool {
+	if slices.ContainsFunc(fpl, func(f league.Txn) bool { return f.Gameweek >= gw }) {
+		return true
+	}
+	if w == nil {
+		return false
+	}
+	g, ok := w.Gameweeks[gw]
+	return ok && !g.DeadlineAt.IsZero() && !now.Before(g.DeadlineAt)
 }
 
 // ReplacedLineups lists, per team, the gameweek whose lineup saved here
@@ -88,7 +146,7 @@ func sameLineup(a, b []string) bool {
 
 // settleAppMoves runs SettleAppMoves for a sync: a panic is logged and
 // leaves the feed as it was, never failing the sync.
-func (s *Service) settleAppMoves(ctx context.Context, st *league.State, prior []league.Txn, now time.Time) {
+func (s *Service) settleAppMoves(ctx context.Context, st *league.State, prior []league.Txn, w *league.World, now time.Time) {
 	if len(prior) == 0 {
 		return
 	}
@@ -99,7 +157,7 @@ func (s *Service) settleAppMoves(ctx context.Context, st *league.State, prior []
 			s.log().ErrorContext(ctx, "re-sync: moves made here not checked", "league", st.League.ID, "panic", r)
 		}
 	}()
-	SettleAppMoves(st, prior, now)
+	SettleAppMoves(st, prior, w, now)
 }
 
 // replacedLineups runs ReplacedLineups for a sync: a panic is logged and

@@ -754,7 +754,7 @@ func (s *Service) refresh(ctx context.Context, leagueID string, o refreshOpts) (
 		cancelled = Reset(st, plan, now)
 		Apply(st, plan, w, now)
 		s.settleAppTrades(ctx, st, prior, w, now)
-		s.settleAppMoves(ctx, st, priorTxns, now)
+		s.settleAppMoves(ctx, st, priorTxns, w, now)
 		lineups = s.replacedLineups(ctx, before, st, plan, w, since)
 		if create != nil {
 			if _, owns := st.League.TeamOf(create.UserID); !owns {

@@ -62,8 +62,9 @@ func TestResyncSettlesMovesMadeHere(t *testing.T) {
 			st.Game.Acquire(t1, free, gw, "free_agent")
 			undone = league.Txn{ID: ids.New("txn"), Kind: league.TxnFreeAgent, Gameweek: gw, OccurredAt: e.now(),
 				TeamID: t1, PlayerIn: free, PlayerOut: out, Approved: true, FollowState: league.TradeExecutedInApp}
-			// Claimed here and in FPL Draft: team 2 holds the player there.
-			confirmed = league.Txn{ID: ids.New("txn"), Kind: league.TxnWaiver, Gameweek: gw, OccurredAt: e.now(),
+			// Claimed here and in FPL Draft: team 2 holds the player there
+			// (the current gameweek's waivers, which have run).
+			confirmed = league.Txn{ID: ids.New("txn"), Kind: league.TxnWaiver, Gameweek: gw - 1, OccurredAt: e.now(),
 				TeamID: t2, PlayerIn: keep, PlayerOut: free, Approved: true, Priority: 1, FollowState: league.TradeExecutedInApp}
 			st.NewTxns = append(st.NewTxns, undone, confirmed)
 			// A lineup saved here over FPL Draft's newest one, and one for
@@ -157,7 +158,7 @@ func TestSettleAppMoves(t *testing.T) {
 		move("txn_was", league.TxnFreeAgent, "p7", "p1", league.TradeUndoneBySync, true),
 	}
 	now := time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)
-	got := mirror.SettleAppMoves(st, prior, now)
+	got := mirror.SettleAppMoves(st, prior, nil, now)
 	var ins []string
 	for _, x := range got {
 		if x.FollowState != league.TradeUndoneBySync || !x.OccurredAt.Equal(now) || x.TeamID != a || x.Gameweek != 9 {
@@ -165,10 +166,220 @@ func TestSettleAppMoves(t *testing.T) {
 		}
 		ins = append(ins, x.Kind+":"+x.PlayerIn+"/"+x.PlayerOut)
 	}
-	if want := []string{"free_agent:p2/p1", "free_agent:p8/p2"}; !slices.Equal(ins, want) {
+	// Oldest first (here: by id).
+	if want := []string{"free_agent:p8/p2", "free_agent:p2/p1"}; !slices.Equal(ins, want) {
 		t.Errorf("undone = %v, want %v", ins, want)
 	}
 	if len(st.NewTxns) != 2 {
 		t.Errorf("new entries = %+v", st.NewTxns)
+	}
+}
+
+// appMoves returns the feed's entries of moves made here.
+func appMoves(t *testing.T, e *env, lid string) []league.Txn {
+	t.Helper()
+	txns, err := e.leagues.Transactions(ctx, lid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []league.Txn
+	for _, x := range txns {
+		if x.FollowState != "" {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+// Two free-agent moves made here in a chain (the second lets go the player
+// the first brought in), made in FPL Draft too: FPL Draft's feed lists
+// both, so both are confirmed, although the first one's player has left
+// the team since. A re-sync used to judge each move alone against the
+// final rosters and undo the first.
+func TestResyncConfirmsChainedMovesMadeHereAndInFPL(t *testing.T) {
+	realEnvs(t, func(t *testing.T, e *env) {
+		tl := newTrial(t, e)
+		txns, err := e.leagues.Transactions(ctx, tl.lid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// FPL Draft's chain: team 2 signs a player, then drops him.
+		var first, second league.Txn
+		for _, a := range txns {
+			for _, b := range txns {
+				if a.Kind == league.TxnFreeAgent && b.Kind == league.TxnFreeAgent && a.Approved && b.Approved &&
+					a.TeamID == tl.t2 && b.TeamID == tl.t2 && b.PlayerOut == a.PlayerIn && b.OccurredAt.After(a.OccurredAt) {
+					first, second = a, b
+				}
+			}
+		}
+		if first.ID == "" || tl.imported.Game.Holds(tl.t2, first.PlayerIn) {
+			t.Fatalf("no chain in the capture: %+v %+v", first, second)
+		}
+		err = e.leagues.Tx(ctx, func(tx league.Tx) error {
+			st, err := tx.LoadState(ctx, tl.lid)
+			if err != nil {
+				return err
+			}
+			for _, f := range []league.Txn{first, second} {
+				st.NewTxns = append(st.NewTxns, league.Txn{ID: ids.New("txn"), Kind: f.Kind, Gameweek: f.Gameweek,
+					OccurredAt: f.OccurredAt.Add(-time.Minute), TeamID: f.TeamID, PlayerIn: f.PlayerIn, PlayerOut: f.PlayerOut,
+					Approved: true, FollowState: league.TradeExecutedInApp})
+			}
+			return tx.SaveState(ctx, st)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		alerts := &sent{}
+		e.svc.Alert = alerts
+		*e.clock = e.clock.Add(time.Minute)
+		if err := e.svc.Resync(ctx, tl.lid); err != nil {
+			t.Fatal(err)
+		}
+		if mine := appMoves(t, e, tl.lid); len(mine) != 0 {
+			t.Errorf("entries of moves made here = %+v, want both confirmed", mine)
+		}
+		for _, n := range alerts.ns {
+			if n.Type == notifications.FollowSyncUndone {
+				t.Errorf("notice %q", n.Body)
+			}
+		}
+	})
+}
+
+// A waiver claim won here waits for FPL Draft's waivers of its gameweek:
+// a re-sync before they ran neither undoes it nor says anything, and
+// keeps it; one after they ran (here: the gameweek's deadline passed)
+// settles it.
+func TestResyncLeavesWaiverWinsUntilFPLRanItsWaivers(t *testing.T) {
+	realEnvs(t, func(t *testing.T, e *env) {
+		tl := newTrial(t, e)
+		w, err := league.SeasonWorld(ctx, e.stats)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gw := w.UpcomingGW(e.now())
+		owned := tl.imported.Game.OwnerAt(gw)
+		out := tl.imported.Game.RosterAt(tl.t1, gw)[3]
+		var free string
+		for id, p := range w.Players {
+			if _, ok := owned[id]; !ok && p.Position == w.Players[out].Position {
+				free = id
+				break
+			}
+		}
+		claim := league.Txn{ID: ids.New("txn"), Kind: league.TxnWaiver, Gameweek: gw, OccurredAt: e.now(),
+			TeamID: tl.t1, PlayerIn: free, PlayerOut: out, Approved: true, Priority: 1, FollowState: league.TradeExecutedInApp}
+		err = e.leagues.Tx(ctx, func(tx league.Tx) error {
+			st, err := tx.LoadState(ctx, tl.lid)
+			if err != nil {
+				return err
+			}
+			st.Game.Release(tl.t1, out, gw)
+			st.Game.Acquire(tl.t1, free, gw, "waiver")
+			st.NewTxns = append(st.NewTxns, claim)
+			return tx.SaveState(ctx, st)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		alerts := &sent{}
+		e.svc.Alert = alerts
+		for i := range 2 {
+			*e.clock = e.clock.Add(time.Minute)
+			if err := e.svc.Resync(ctx, tl.lid); err != nil {
+				t.Fatal(err)
+			}
+			if mine := appMoves(t, e, tl.lid); len(mine) != 1 || mine[0].ID != claim.ID || mine[0].FollowState != league.TradeExecutedInApp {
+				t.Fatalf("re-sync %d before FPL's waivers: entries = %+v", i+1, mine)
+			}
+			if len(alerts.ns) != 0 {
+				t.Fatalf("re-sync %d before FPL's waivers: notices %+v", i+1, alerts.ns)
+			}
+		}
+		*e.clock = w.Gameweeks[gw].DeadlineAt.Add(time.Minute)
+		if err := e.svc.Resync(ctx, tl.lid); err != nil {
+			t.Fatal(err)
+		}
+		mine := appMoves(t, e, tl.lid)
+		if len(mine) != 1 || mine[0].FollowState != league.TradeUndoneBySync || mine[0].PlayerIn != free {
+			t.Errorf("after FPL's waivers: entries = %+v", mine)
+		}
+		var got []string
+		for _, n := range alerts.ns {
+			if n.Type == notifications.FollowSyncUndone {
+				got = append(got, n.UserID)
+			}
+		}
+		if !slices.Equal(got, []string{tl.m1}) {
+			t.Errorf("after FPL's waivers: notices to %v", got)
+		}
+	})
+}
+
+// Moves made here in a chain are judged as a chain: a player brought in
+// and let go by a later move here does not undo the first; FPL Draft's
+// own entry of a move confirms it whatever happened since; a waiver claim
+// of a gameweek FPL Draft has not run waits.
+func TestSettleAppMovesChains(t *testing.T) {
+	const a = "tm_a"
+	at := func(m int) time.Time { return time.Date(2026, 12, 1, 10, m, 0, 0, time.UTC) }
+	move := func(id, kind string, gw, m int, in, out string) league.Txn {
+		return league.Txn{ID: id, Kind: kind, Gameweek: gw, OccurredAt: at(m), TeamID: a, PlayerIn: in, PlayerOut: out,
+			Approved: true, FollowState: league.TradeExecutedInApp}
+	}
+	state := func(held ...string) *league.State {
+		st := &league.State{League: &league.League{ID: "lg_x"}, Game: &league.Game{}, Refs: map[league.RefKey]string{},
+			DropLocalMoves: true}
+		for _, p := range held {
+			st.Game.Rosters = append(st.Game.Rosters, league.RosterSlot{TeamID: a, PlayerID: p, FromGW: 1})
+		}
+		return st
+	}
+	fpl := func(st *league.State, x league.Txn) league.Txn {
+		x.FollowState = ""
+		st.Refs[league.RefKey{Entity: league.RefTransaction, Provider: mirror.Provider, ExternalID: x.ID}] = x.ID
+		return x
+	}
+	now := at(59)
+	chain := []league.Txn{
+		move("txn_1", league.TxnFreeAgent, 9, 1, "x", "y"),
+		move("txn_2", league.TxnFreeAgent, 9, 2, "z", "x"),
+	}
+	// FPL Draft's rosters show the chain's end: both confirmed.
+	if got := mirror.SettleAppMoves(state("z", "k"), chain, nil, now); len(got) != 0 {
+		t.Errorf("chain in place: undone %+v", got)
+	}
+	// FPL Draft did neither: both undone.
+	if got := mirror.SettleAppMoves(state("y", "k"), chain, nil, now); len(got) != 2 {
+		t.Errorf("chain not made: undone %+v", got)
+	}
+	// FPL Draft did both, then let z go: its entries confirm both.
+	st := state("w", "k")
+	prior := append(slices.Clone(chain),
+		fpl(st, move("txn_f1", league.TxnFreeAgent, 9, 3, "x", "y")),
+		fpl(st, move("txn_f2", league.TxnFreeAgent, 9, 4, "z", "x")),
+		fpl(st, move("txn_f3", league.TxnFreeAgent, 9, 5, "w", "z")))
+	if got := mirror.SettleAppMoves(st, prior, nil, now); len(got) != 0 {
+		t.Errorf("FPL's entries: undone %+v", got)
+	}
+	// An FPL entry from before the move here confirms nothing.
+	st = state("w", "k")
+	prior = append(slices.Clone(chain[1:]), fpl(st, move("txn_f0", league.TxnFreeAgent, 9, 0, "z", "x")))
+	if got := mirror.SettleAppMoves(st, prior, nil, now); len(got) != 1 || got[0].PlayerIn != "z" {
+		t.Errorf("older FPL entry: undone %+v", got)
+	}
+	// A waiver claim of gameweek 10, FPL's waivers not run: kept, as is.
+	st = state("y", "k")
+	claim := move("txn_w", league.TxnWaiver, 10, 6, "x", "y")
+	if got := mirror.SettleAppMoves(st, []league.Txn{claim}, nil, now); len(got) != 0 || len(st.NewTxns) != 1 || st.NewTxns[0].ID != claim.ID {
+		t.Errorf("waiting claim: undone %+v, new entries %+v", got, st.NewTxns)
+	}
+	// Once FPL's feed has gameweek 10's waivers, it is settled.
+	st = state("y", "k")
+	prior = []league.Txn{claim, fpl(st, move("txn_f10", league.TxnWaiver, 10, 7, "q", "k"))}
+	if got := mirror.SettleAppMoves(st, prior, nil, now); len(got) != 1 || got[0].PlayerIn != "x" {
+		t.Errorf("claim after FPL's waivers: undone %+v", got)
 	}
 }
