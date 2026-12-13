@@ -785,7 +785,9 @@ func (s *Service) announce(ctx context.Context, st *league.State, w *league.Worl
 	var txns []league.Txn
 	gws := map[int]bool{}
 	for _, x := range feed {
-		if x.Kind == league.TxnWaiver && fpl[x.ID] && recent(x.OccurredAt) {
+		// One the league's own waiver run announced is not news twice
+		// (Txn.Quiet, docs/adr/0019).
+		if x.Kind == league.TxnWaiver && fpl[x.ID] && !x.Quiet && recent(x.OccurredAt) {
 			txns = append(txns, x)
 			gws[x.Gameweek] = true
 		}

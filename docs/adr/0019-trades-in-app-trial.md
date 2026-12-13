@@ -107,6 +107,11 @@ sync:
   waiver claim won here waits, kept and unsettled, until FPL Draft has run
   that gameweek's waivers (its feed lists a waiver or free-agent move of
   that gameweek or later, or the gameweek's deadline passed).
+- The league's own waiver run here announces its claims; an FPL Draft
+  waiver entry the sync imports for the same team, player in and gameweek
+  as a waiver entry of that run is marked quiet (`Txn.Quiet`) and not
+  announced again. A different result (won here, lost on FPL) is told by
+  the undo notice alone.
 - Notices are batched: after the commit each manager gets one
   `follow_sync_undone` notification per sync listing their waiver and
   free-agent moves it undid ("The FPL Draft sync undid 3 of your moves:

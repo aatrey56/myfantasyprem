@@ -397,6 +397,10 @@ type Txn struct {
 	// waiver or free-agent move, TradeUndoneBySync on the entry of the sync
 	// that undid it; docs/adr/0019).
 	FollowState string `json:"followState,omitempty"`
+	// Quiet: an FPL Draft waiver entry of a team, player in and gameweek
+	// the league's own waiver run here already announced; the sync does
+	// not announce it again (docs/adr/0019).
+	Quiet bool `json:"quiet,omitempty"`
 }
 
 // snapshot records the loaded state, so SaveState can write the difference.

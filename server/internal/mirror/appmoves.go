@@ -93,6 +93,38 @@ func SettleAppMoves(st *league.State, prior []league.Txn, w *league.World, now t
 	return out
 }
 
+// QuietFPLWaivers marks the waiver entries this sync imports from FPL
+// Draft (Txn.Quiet) whose team, player in and gameweek a waiver entry of
+// the league's own run here has (prior: the feed read before the sync):
+// that run announced the claim, so the sync does not announce it again. A
+// result that differs is told by the sync's undo notice alone.
+func QuietFPLWaivers(st *league.State, prior []league.Txn) {
+	named := map[string]bool{}
+	for k, id := range st.Refs {
+		if k.Entity == league.RefTransaction {
+			named[id] = true
+		}
+	}
+	type claim struct {
+		team, in string
+		gw       int
+	}
+	here := map[claim]bool{}
+	for _, x := range prior {
+		if !named[x.ID] && x.Kind == league.TxnWaiver && x.FollowState != league.TradeUndoneBySync && x.PlayerIn != "" {
+			here[claim{x.TeamID, x.PlayerIn, x.Gameweek}] = true
+		}
+	}
+	if len(here) == 0 {
+		return
+	}
+	for i := range st.NewTxns {
+		if x := &st.NewTxns[i]; named[x.ID] && x.Kind == league.TxnWaiver && here[claim{x.TeamID, x.PlayerIn, x.Gameweek}] {
+			x.Quiet = true
+		}
+	}
+}
+
 // waiversRun reports whether FPL Draft has run gameweek gw's waivers: its
 // feed lists a waiver or free-agent move of gw or later (free agency
 // opens after the waivers), or gw's deadline has passed.
@@ -157,6 +189,7 @@ func (s *Service) settleAppMoves(ctx context.Context, st *league.State, prior []
 			s.log().ErrorContext(ctx, "re-sync: moves made here not checked", "league", st.League.ID, "panic", r)
 		}
 	}()
+	QuietFPLWaivers(st, prior)
 	SettleAppMoves(st, prior, w, now)
 }
 
