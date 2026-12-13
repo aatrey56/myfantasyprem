@@ -111,7 +111,9 @@ func QuietFPLWaivers(st *league.State, prior []league.Txn) {
 	}
 	here := map[claim]bool{}
 	for _, x := range prior {
-		if !named[x.ID] && x.Kind == league.TxnWaiver && x.FollowState != league.TradeUndoneBySync && x.PlayerIn != "" {
+		// Only a claim the run here won announced that result; a lost claim
+		// (also a waiver entry, not approved) must not hush FPL's win.
+		if !named[x.ID] && x.Kind == league.TxnWaiver && x.Approved && x.FollowState != league.TradeUndoneBySync && x.PlayerIn != "" {
 			here[claim{x.TeamID, x.PlayerIn, x.Gameweek}] = true
 		}
 	}

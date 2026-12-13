@@ -462,3 +462,32 @@ func TestResyncResendsUnsentNoticesOfUndoneMovesWhateverTheirAge(t *testing.T) {
 		}
 	})
 }
+
+// A waiver entry FPL Draft awarded is hushed only when the run here won
+// the same claim: a claim that lost here told the manager "lost", so FPL's
+// win must still be announced.
+func TestQuietFPLWaiversOnlyForClaimsWonHere(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		approved bool
+		quiet    bool
+	}{
+		{"won here", true, true},
+		{"lost here", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fplTxn := league.Txn{ID: "txn_fpl", Kind: league.TxnWaiver, Gameweek: 7, TeamID: "tm_a",
+				PlayerIn: "plr_x", PlayerOut: "plr_y", Approved: true}
+			st := &league.State{
+				Refs:    map[league.RefKey]string{{Entity: league.RefTransaction, Provider: "fpl", ExternalID: "1"}: "txn_fpl"},
+				NewTxns: []league.Txn{fplTxn},
+			}
+			prior := []league.Txn{{ID: "txn_here", Kind: league.TxnWaiver, Gameweek: 7, TeamID: "tm_a",
+				PlayerIn: "plr_x", PlayerOut: "plr_y", Approved: tc.approved}}
+			mirror.QuietFPLWaivers(st, prior)
+			if got := st.NewTxns[0].Quiet; got != tc.quiet {
+				t.Fatalf("Quiet = %v, want %v", got, tc.quiet)
+			}
+		})
+	}
+}
