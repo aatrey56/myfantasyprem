@@ -51,7 +51,10 @@ deadline passed, FPL has not marked it finished or data checked) waits as
 gameweek is over the tick puts it through the league's review (no review:
 processed at once; commissioner: approved when the window closes; league
 vote: passes unless ceil(threshold x managers not in it) veto it). A
-review window that closes while a gameweek is locked waits for it too.
+review window that closes while a gameweek is locked waits for it too,
+and so does the commissioner's approval of a trade in review (recorded,
+the trade stays in review with no actions, and is processed once the
+gameweek is over).
 Leagues played only here are unchanged (a trade processed after the
 trade deadline counts from the next gameweek).
 
@@ -88,6 +91,13 @@ sync:
     and its entry, showing the trade made here as confirmed.
   - left as is while FPL Draft lists that trade as accepted and not yet
     processed;
+  - a trade still open here (offered, accepted and waiting, or in review)
+    that FPL Draft processed since its acceptance here (same teams,
+    players and directions, not already paired) is processed here as
+    `confirmed_in_fpl`, paired with FPL's trade, with a feed entry, and
+    announced as itself. The same holds when the app executes a trade
+    (no review, the review closing, an approval) that FPL Draft already
+    processed: it is confirmed, not failed because the players moved.
   - otherwise `undone_by_sync`, once: a feed entry and a `trade_failed`
     notification to both managers (key `trade:<id>:undone_by_sync`), sent
     right after the verdicts commit; the trade records which verdict's

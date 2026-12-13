@@ -5,6 +5,7 @@ import (
 	"context"
 	"log/slog"
 	"slices"
+	"time"
 
 	"github.com/aatrey56/myfantasyprem/server/internal/scoring"
 	"github.com/aatrey56/myfantasyprem/server/internal/stats"
@@ -123,6 +124,19 @@ func (w *World) State(gw int) scoring.ScoreState {
 
 // Started reports whether any fixture of the gameweek has kicked off.
 func (w *World) Started(gw int) bool { return w.State(gw) != scoring.StateUpcoming }
+
+// FirstWaiverDeadline is the earliest gameweek waiver deadline at or after
+// from and not after now (false: none): when FPL Draft processes a trade
+// accepted at from.
+func (w *World) FirstWaiverDeadline(from, now time.Time) (time.Time, bool) {
+	var first time.Time
+	for _, g := range w.Gameweeks {
+		if d := g.WaiverDeadlineAt; !d.Before(from) && !d.After(now) && (first.IsZero() || d.Before(first)) {
+			first = d
+		}
+	}
+	return first, !first.IsZero()
+}
 
 // PlayerPoints sums a player's points and minutes in a gameweek.
 func (w *World) PlayerPoints(playerID string, gw int) (points, minutes int, provisional bool) {

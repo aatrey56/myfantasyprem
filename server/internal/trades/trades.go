@@ -522,7 +522,7 @@ func (s *Service) Accept(ctx context.Context, actor, leagueID, tradeID string) (
 			*ch = append(*ch, league.Change{LeagueID: st.League.ID, Kind: league.ChangeTrade, TradeID: t.ID})
 			return t.ID, nil
 		}
-		return t.ID, s.startReview(ctx, tx, st, w, t, now, ch)
+		return t.ID, s.startReview(ctx, tx, st, w, t, now, ch, known)
 	})
 }
 
@@ -530,10 +530,10 @@ func (s *Service) Accept(ctx context.Context, actor, leagueID, tradeID string) (
 // at once with no review, else in review for the league's review hours
 // (a league vote frozen at the league's veto threshold), its window
 // closed by a scheduled job (and the tick).
-func (s *Service) startReview(ctx context.Context, tx league.Tx, st *league.State, w *league.World, t *league.Trade, now time.Time, ch *[]league.Change) error {
+func (s *Service) startReview(ctx context.Context, tx league.Tx, st *league.State, w *league.World, t *league.Trade, now time.Time, ch *[]league.Change, known []league.Trade) error {
 	mode := st.League.Settings.TradeReview
 	if mode == league.ReviewNone || mode == "" {
-		s.execute(st, w, t, now, ch)
+		s.execute(st, w, t, now, ch, known)
 		return nil
 	}
 	ends := now.Add(time.Duration(st.League.Settings.ReviewWindowHours()) * time.Hour)
@@ -598,10 +598,33 @@ func (s *Service) invalid(st *league.State, w *league.World, t league.Trade, gw 
 // execute processes t now: re-checks it, moves the players from the
 // effective gameweek on (swapping lineup slots like for like) and writes the
 // feed entry; or fails it with a reason.
-func (s *Service) execute(st *league.State, w *league.World, t *league.Trade, now time.Time, ch *[]league.Change) {
+//
+// In a league that follows FPL Draft, a trade FPL Draft already processed
+// (an imported twin, ProcessedTwin, among known: every trade of the
+// league) is processed here as confirmed by it: the sync already moved
+// the players (docs/adr/0019).
+func (s *Service) execute(st *league.State, w *league.World, t *league.Trade, now time.Time, ch *[]league.Change, known []league.Trade) {
 	at := now
 	t.ProcessedAt = &at
 	*ch = append(*ch, league.Change{LeagueID: st.League.ID, Kind: league.ChangeTrade, TradeID: t.ID})
+	if st.League.FollowsFPL() {
+		since := t.CreatedAt
+		if t.RespondedAt != nil {
+			since = *t.RespondedAt
+		}
+		if x, ok := league.ProcessedTwin(known, importedTrades(st), *t, since, w, now); ok {
+			t.Status, t.EffectiveGW, t.FollowState, t.ConfirmedBy = league.TradeProcessed, max(x.EffectiveGW, 1), league.TradeConfirmedInFPL, x.ID
+			if st.TradeFollow == nil {
+				st.TradeFollow = map[string]league.FollowMark{}
+			}
+			st.TradeFollow[t.ID] = league.FollowMark{State: league.TradeConfirmedInFPL, ConfirmedBy: x.ID}
+			cancelOthers(st, *t, ch)
+			txn := tradeTxn(*t, t.EffectiveGW, now)
+			txn.FollowState = t.FollowState
+			st.NewTxns = append(st.NewTxns, txn)
+			return
+		}
+	}
 	gw := effectiveGW(w, now)
 	if gw > 38 {
 		t.Status, t.FailureReason = league.TradeFailed, league.TradeFailRosterInvalid
@@ -634,6 +657,17 @@ func (s *Service) execute(st *league.State, w *league.World, t *league.Trade, no
 	txn := tradeTxn(*t, gw, now)
 	txn.FollowState = t.FollowState
 	st.NewTxns = append(st.NewTxns, txn)
+}
+
+// importedTrades are the league's trades imported from FPL Draft, by id.
+func importedTrades(st *league.State) map[string]bool {
+	out := map[string]bool{}
+	for k, id := range st.Refs {
+		if k.Entity == league.RefTrade {
+			out[id] = true
+		}
+	}
+	return out
 }
 
 func tradeTxn(t league.Trade, gw int, now time.Time) league.Txn {
@@ -789,7 +823,7 @@ func (s *Service) Review(ctx context.Context, actor, leagueID, tradeID, decision
 			// once the gameweek is over, never mid-gameweek.
 			*ch = append(*ch, league.Change{LeagueID: st.League.ID, Kind: league.ChangeTrade, TradeID: t.ID})
 		default:
-			s.execute(st, w, t, now, ch)
+			s.execute(st, w, t, now, ch, known)
 		}
 		// An approval that finds the trade invalid fails it: say so.
 		after := map[string]any{"status": t.Status}
@@ -852,7 +886,7 @@ func (s *Service) CloseDue(ctx context.Context, leagueID string) (int, error) {
 					at := now
 					t.Status, t.FailureReason, t.ProcessedAt = league.TradeFailed, league.TradeFailDeadline, &at
 					*ch = append(*ch, league.Change{LeagueID: st.League.ID, Kind: league.ChangeTrade, TradeID: t.ID})
-				} else if err := s.startReview(ctx, tx, st, w, t, now, ch); err != nil {
+				} else if err := s.startReview(ctx, tx, st, w, t, now, ch, known); err != nil {
 					return "", err
 				}
 				n++
@@ -864,7 +898,7 @@ func (s *Service) CloseDue(ctx context.Context, leagueID string) (int, error) {
 				if veto, _ := Tally(st.League, *t); t.ReviewMode == league.ReviewLeagueVote && veto >= VotesNeeded(st.League, *t) {
 					s.veto(st, w, t, now, ch)
 				} else {
-					s.execute(st, w, t, now, ch)
+					s.execute(st, w, t, now, ch, known)
 				}
 				n++
 			}

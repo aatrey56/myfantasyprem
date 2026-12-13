@@ -785,6 +785,11 @@ func (s *Service) announce(ctx context.Context, st *league.State, w *league.Worl
 	var txns []league.Txn
 	gws := map[int]bool{}
 	for _, x := range feed {
+		// A trade open here that a sync processed, confirmed by FPL
+		// Draft's twin (its entry is the sync's): news as itself.
+		if x.Kind == league.TxnTrade && x.FollowState == league.TradeConfirmedInFPL && x.TradeID != "" && recent(x.OccurredAt) {
+			changes = append(changes, league.Change{LeagueID: id, Kind: league.ChangeTrade, TradeID: x.TradeID})
+		}
 		// One the league's own waiver run announced is not news twice
 		// (Txn.Quiet, docs/adr/0019).
 		if x.Kind == league.TxnWaiver && fpl[x.ID] && !x.Quiet && recent(x.OccurredAt) {
@@ -823,14 +828,9 @@ func processedAt(tr league.Trade, w *league.World, now time.Time) time.Time {
 	if tr.RespondedAt != nil {
 		accepted = *tr.RespondedAt
 	}
-	var first time.Time
-	for _, g := range w.Gameweeks {
-		if d := g.WaiverDeadlineAt; !d.Before(accepted) && !d.After(now) && (first.IsZero() || d.Before(first)) {
-			first = d
-		}
-	}
+	first, ok := w.FirstWaiverDeadline(accepted, now)
 	switch {
-	case !first.IsZero():
+	case ok:
 		return first
 	case now.Sub(accepted) <= notifyWithin:
 		return now

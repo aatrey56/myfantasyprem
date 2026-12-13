@@ -281,6 +281,46 @@ func ConfirmedTwins(trades []Trade) map[string]bool {
 	return out
 }
 
+// ProcessedTwin finds the trade imported from FPL Draft (imported) that
+// is t made there too: processed, between t's teams moving the same
+// players the same way, processed (FPLProcessedAt) at or after since, and
+// not already the twin of another trade made here (ConfirmedTwins of
+// all). The oldest such trade wins.
+func ProcessedTwin(all []Trade, imported map[string]bool, t Trade, since time.Time, w *World, now time.Time) (Trade, bool) {
+	used := ConfirmedTwins(all)
+	var out Trade
+	var at time.Time
+	for _, x := range all {
+		if !imported[x.ID] || used[x.ID] || x.Status != TradeProcessed || x.OfferingTeamID != t.OfferingTeamID ||
+			x.ReceivingTeamID != t.ReceivingTeamID || !sameSet(x.Offered, t.Offered) || !sameSet(x.Requested, t.Requested) {
+			continue
+		}
+		if a := FPLProcessedAt(x, w, now); !a.Before(since) && (out.ID == "" || a.Before(at)) {
+			out, at = x, a
+		}
+	}
+	return out, out.ID != ""
+}
+
+// FPLProcessedAt is when FPL Draft processed one of its trades: at the
+// first waiver deadline after its acceptance (w nil: unknown), else its
+// stored time.
+func FPLProcessedAt(x Trade, w *World, now time.Time) time.Time {
+	accepted := x.CreatedAt
+	if x.RespondedAt != nil {
+		accepted = *x.RespondedAt
+	}
+	if w != nil {
+		if d, ok := w.FirstWaiverDeadline(accepted, now); ok {
+			return d
+		}
+	}
+	if x.ProcessedAt != nil {
+		return *x.ProcessedAt
+	}
+	return accepted
+}
+
 // BlockEntry is a player his team put on the trade block.
 type BlockEntry struct {
 	TeamID   string

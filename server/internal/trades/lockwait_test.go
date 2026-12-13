@@ -1,8 +1,11 @@
 package trades
 
 import (
+	"slices"
 	"testing"
+	"time"
 
+	"github.com/aatrey56/myfantasyprem/server/internal/ids"
 	"github.com/aatrey56/myfantasyprem/server/internal/league"
 	"github.com/aatrey56/myfantasyprem/server/internal/leaguetest"
 	"github.com/aatrey56/myfantasyprem/server/internal/scoring"
@@ -178,6 +181,80 @@ func TestCommissionerApprovalInALockedGameweekWaits(t *testing.T) {
 		_, got, _ = s.Get(ctx, f.users[1], f.l.ID, tr.ID)
 		if got.Status != league.TradeProcessed || got.FollowState != league.TradeExecutedInApp || got.DecidedBy != f.users[0] {
 			t.Errorf("trade = %+v", got)
+		}
+	})
+}
+
+// A trade waiting for a locked gameweek that FPL Draft processed meanwhile
+// (a sync imported the same trade, same teams, players and directions,
+// processed after the acceptance here, and moved the players): once the
+// gameweek is over it is processed here as confirmed by FPL's trade, not
+// failed because the players already moved (docs/adr/0019).
+func TestWaitingTradeProcessedInFPLMeanwhileIsConfirmed(t *testing.T) {
+	leaguetest.Each(t, func(t *testing.T, e *leaguetest.Env) {
+		ctx := e.Ctx
+		f := newFixture(t, e, 4, league.ReviewNone)
+		s := f.s
+		cur := f.w.CurrentGW(e.Clock.Now())
+		err := e.Repo.Tx(ctx, func(tx league.Tx) error {
+			l, err := tx.Load(ctx, f.l.ID)
+			if err != nil {
+				return err
+			}
+			l.Source, l.FPLLeagueID, l.Settings.FollowFPL = league.SourceFPL, 90001, true
+			return tx.Save(ctx, l)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		give, get := f.at(t, 0, scoring.MID)[0], f.at(t, 1, scoring.MID)[0]
+		_, tr, err := s.Propose(ctx, f.users[0], f.l.ID, f.teams[1], []string{give}, []string{get}, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, tr, err = s.Accept(ctx, f.users[1], f.l.ID, tr.ID); err != nil || tr.Status != league.TradeAccepted {
+			t.Fatalf("accept while locked = %+v %v", tr, err)
+		}
+		// FPL Draft processes the same trade; a sync imports it and moves
+		// the players.
+		e.Clock.Advance(time.Hour)
+		now := e.Clock.Now()
+		twin := league.Trade{ID: ids.New("trd"), OfferingTeamID: f.teams[0], ReceivingTeamID: f.teams[1],
+			Offered: []string{give}, Requested: []string{get}, Status: league.TradeProcessed, CreatedAt: now,
+			ExpiresAt: now, RespondedAt: &now, ProcessedAt: &now, ReviewMode: league.ReviewCommissioner, EffectiveGW: cur + 1,
+			Votes: map[string]string{}}
+		err = e.Repo.Tx(ctx, func(tx league.Tx) error {
+			st, err := tx.LoadState(ctx, f.l.ID)
+			if err != nil {
+				return err
+			}
+			st.Trades = append(st.Trades, twin)
+			st.SetRef(league.RefTrade, "fpl", "777", twin.ID)
+			st.Game.Release(f.teams[0], give, cur+1)
+			st.Game.Release(f.teams[1], get, cur+1)
+			st.Game.Acquire(f.teams[1], give, cur+1, "trade")
+			st.Game.Acquire(f.teams[0], get, cur+1, "trade")
+			return tx.SaveState(ctx, st)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		g := f.w.Gameweeks[cur]
+		g.Finished, g.DataChecked = true, true
+		if err := e.Stats.Apply(ctx, stats.Batch{Gameweeks: []stats.Gameweek{g}}); err != nil {
+			t.Fatal(err)
+		}
+		if n, err := s.CloseDue(ctx, f.l.ID); n != 1 || err != nil {
+			t.Fatalf("close once the gameweek is over: %d %v", n, err)
+		}
+		_, got, _ := s.Get(ctx, f.users[0], f.l.ID, tr.ID)
+		if got.Status != league.TradeProcessed || got.FollowState != league.TradeConfirmedInFPL || got.ConfirmedBy != twin.ID ||
+			got.FailureReason != "" {
+			t.Errorf("trade = %+v", got)
+		}
+		roster := e.State(t, f.l.ID).Game.RosterAt(f.teams[0], cur+1)
+		if !slices.Contains(roster, get) || slices.Contains(roster, give) {
+			t.Errorf("team 0 roster = %v", roster)
 		}
 	})
 }
