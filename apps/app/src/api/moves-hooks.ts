@@ -25,7 +25,7 @@ import {
 } from './optimistic';
 import { useScreenFocus } from './screen-focus';
 import { haptics } from '@/lib/haptics';
-import { checkTrade, tradeDeadlinePassed } from '@/lib/trade';
+import { checkTrade, TRADE_DEADLINE_PASSED, tradeDeadlinePassed } from '@/lib/trade';
 import { reorderClaims, rosterMoveProblem } from '@/lib/waivers';
 
 type ClaimsEnvelope = { data: Schemas['WaiverClaim'][]; meta: Schemas['Meta'] };
@@ -360,7 +360,7 @@ export function useProposeTrade(leagueId: string) {
       const home = cachedHome(queryClient, leagueId);
       if (!home) return { saved };
       if (tradeDeadlinePassed(home.settings.trades.deadlineGameweek, home.currentGameweek.number)) {
-        throw new RuleError(['The trade deadline has passed.']);
+        throw new RuleError([`${TRADE_DEADLINE_PASSED}.`]);
       }
       const refs = (ids: string[]) =>
         ids.map((id) => findPlayer(queryClient, leagueId, id)?.player);

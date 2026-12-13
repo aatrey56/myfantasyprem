@@ -201,7 +201,7 @@ describe('TradeCard in a league that follows FPL Draft (ADR 0019)', () => {
     );
     expect(screen.queryByTestId('trade-follow-state')).toBeNull();
     for (const [state, label, text] of [
-      ['executed_in_app', 'Executed in app', /Make the same trade in FPL Draft to keep it/],
+      ['executed_in_app', 'Executed in app', /keeps it only if FPL Draft has the same trade/],
       ['confirmed_in_fpl', 'Confirmed in FPL Draft', /FPL Draft has the same trade/],
       ['undone_by_sync', 'Undone by FPL Draft sync', /The FPL Draft sync undid this trade/],
     ] as const) {
@@ -217,5 +217,54 @@ describe('TradeCard in a league that follows FPL Draft (ADR 0019)', () => {
       expect(screen.getByTestId('trade-follow-label')).toHaveTextContent(label, { exact: true });
       expect(screen.getByTestId('trade-follow-state')).toHaveTextContent(text);
     }
+  });
+
+  it('says an accepted trade waits for the gameweek to end', async () => {
+    const trade = { ...inReview(), status: 'accepted' as const, review: null, viewerActions: [] };
+    await render(inApp(<TradeCard trade={trade} now={Date.now()} onAction={jest.fn()} />));
+    expect(screen.getByTestId('trade-status')).toHaveTextContent('Accepted');
+    expect(screen.getByTestId('trade-accepted-waiting')).toHaveTextContent(
+      "Waits for the gameweek to end, then goes to the league's review.",
+    );
+  });
+
+  it('says why a trade failed, the trade deadline included', async () => {
+    const trade = {
+      ...inReview(),
+      status: 'failed' as const,
+      failureReason: 'trade_deadline_passed' as const,
+      viewerActions: [],
+    };
+    await render(inApp(<TradeCard trade={trade} now={Date.now()} onAction={jest.fn()} />));
+    expect(screen.getByTestId('trade-failure')).toHaveTextContent(
+      'Failed: the trade deadline had passed.',
+    );
+  });
+});
+
+describe('TradeCard past the trade deadline', () => {
+  it("keeps Accept on screen but off, saying the trade can't be processed", async () => {
+    const trade = {
+      ...inReview(),
+      status: 'offered' as const,
+      review: null,
+      viewerActions: ['accept', 'decline'] as Schemas['Trade']['viewerActions'],
+    };
+    const onAction = jest.fn();
+    const { rerender } = await render(
+      inApp(<TradeCard trade={trade} now={Date.now()} onAction={onAction} />),
+    );
+    expect(screen.queryByTestId('trade-deadline-passed')).toBeNull();
+    await rerender(
+      inApp(<TradeCard trade={trade} now={Date.now()} onAction={onAction} deadlinePassed />),
+    );
+    expect(screen.getByTestId('trade-deadline-passed')).toHaveTextContent(
+      "Trade deadline passed: this trade can't be processed",
+    );
+    await fireEvent.press(screen.getByTestId('trade-accept'));
+    expect(onAction).not.toHaveBeenCalled();
+    // Declining still works.
+    await fireEvent.press(screen.getByTestId('trade-decline'));
+    expect(onAction).toHaveBeenCalledWith(trade, { kind: 'decline' });
   });
 });

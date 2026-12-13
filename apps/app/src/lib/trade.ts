@@ -73,10 +73,37 @@ export function checkTrade(
 
 /**
  * FPL Draft's trade deadline: no offers once the current gameweek is past
- * the league's last trading gameweek (null: trades all season).
+ * the league's last trading gameweek (null: trades all season). The trade
+ * buttons still show; the builder and Accept say why it can't go through.
  */
 export function tradeDeadlinePassed(deadlineGameweek: number | null, currentGameweek: number) {
   return deadlineGameweek !== null && currentGameweek > deadlineGameweek;
+}
+
+/** What the server answers (409 `trade-deadline`) to a trade past the league's deadline. */
+export const TRADE_DEADLINE_PASSED = "Trade deadline passed: this trade can't be processed";
+
+/**
+ * A trade accepted while the gameweek is locked, in a league that follows
+ * FPL Draft (ADR 0019): it waits for the gameweek to end.
+ */
+export const TRADE_ACCEPTED_WAITING =
+  "Waits for the gameweek to end, then goes to the league's review.";
+
+/** Why a trade failed (`Trade.failureReason`, open enum), as a clause. */
+export function tradeFailureText(reason: string | null | undefined): string | null {
+  switch (reason) {
+    case 'player_no_longer_on_roster':
+      return 'a player was no longer on his team';
+    case 'roster_invalid':
+      return 'a squad would not have been legal';
+    case 'league_resynced':
+      return 'the league was re-synced from FPL Draft';
+    case 'trade_deadline_passed':
+      return 'the trade deadline had passed';
+    default:
+      return null;
+  }
 }
 
 /** Adds or removes a player from one side of the builder, keeping pick order. */

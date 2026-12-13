@@ -15,6 +15,9 @@ import { formatAgo, formatDateTime, formatRelative } from '@/lib/time';
 import {
   pendingOnFPL,
   sidesFor,
+  TRADE_ACCEPTED_WAITING,
+  TRADE_DEADLINE_PASSED,
+  tradeFailureText,
   tradeStatusLabel,
   vetoControl,
   vetoTally,
@@ -30,6 +33,8 @@ interface Props {
   /** Starts an action; the screen confirms it first. */
   onAction: (trade: Schemas['Trade'], action: TradeResponse) => void;
   busy?: boolean;
+  /** The league's trade deadline has passed: Accept is off and the card says why. */
+  deadlinePassed?: boolean;
 }
 
 /** Which way a trade goes for me: an offer to me, an offer from me, or neither (others' trade). */
@@ -98,7 +103,7 @@ function Side({
  * the message, the review window with its countdown and vote count, and
  * the actions the server says I may take.
  */
-export function TradeCard({ trade, myTeamId, now, onAction, busy }: Props) {
+export function TradeCard({ trade, myTeamId, now, onAction, busy, deadlinePassed }: Props) {
   const { colors, spacing, radii } = useTheme();
   const { isWide } = useLayout();
   const onFPL = pendingOnFPL(trade);
@@ -115,6 +120,9 @@ export function TradeCard({ trade, myTeamId, now, onAction, busy }: Props) {
   const memberActions = [...actions].some((a) => a !== 'review' && (a !== 'vote' || veto !== null));
   const review = trade.review;
   const reviewOpen = trade.status === 'in_review' && review && !onFPL;
+  const failure = trade.status === 'failed' ? tradeFailureText(trade.failureReason) : null;
+  // The server refuses an accept past the deadline (409 `trade-deadline`).
+  const acceptClosed = Boolean(deadlinePassed) && actions.has('accept');
   const title = involved
     ? trade.offeringTeam.id === myTeamId
       ? `You offered ${trade.receivingTeam.name}`
@@ -223,6 +231,25 @@ export function TradeCard({ trade, myTeamId, now, onAction, busy }: Props) {
           {`Expires ${formatDateTime(Date.parse(trade.expiresAt))} if not answered`}
         </AppText>
       ) : null}
+      {trade.status === 'accepted' ? (
+        <View
+          testID="trade-accepted-waiting"
+          style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flexWrap: 'wrap' }}
+        >
+          <Clock size={16} color={colors.accent} aria-hidden />
+          <AppText variant="meta" style={{ flex: 1 }}>
+            {TRADE_ACCEPTED_WAITING}
+          </AppText>
+        </View>
+      ) : null}
+      {failure ? (
+        <AppText variant="meta" muted testID="trade-failure">{`Failed: ${failure}.`}</AppText>
+      ) : null}
+      {acceptClosed ? (
+        <AppText variant="meta" color={colors.loss} role="alert" testID="trade-deadline-passed">
+          {TRADE_DEADLINE_PASSED}
+        </AppText>
+      ) : null}
       {onFPL ? (
         <View
           testID="trade-pending-fpl"
@@ -300,7 +327,7 @@ export function TradeCard({ trade, myTeamId, now, onAction, busy }: Props) {
                 <Button
                   label="Accept"
                   onPress={() => onAction(trade, { kind: 'accept' })}
-                  disabled={busy}
+                  disabled={busy || acceptClosed}
                   testID="trade-accept"
                 />
               ) : null}

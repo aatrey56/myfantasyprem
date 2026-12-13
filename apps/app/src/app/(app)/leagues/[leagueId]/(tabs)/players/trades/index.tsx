@@ -22,7 +22,7 @@ import { TradeBlockCarousel } from '@/components/trades/TradeBlock';
 import { confirmCopy, TradeCard } from '@/components/trades/TradeCard';
 import { moveErrorText } from '@/lib/errors';
 import { followsFpl, TRADES_IN_APP_NOTE } from '@/lib/follow-fpl';
-import { splitTrades, tradeStatusLabel } from '@/lib/trade';
+import { splitTrades, tradeDeadlinePassed, tradeStatusLabel } from '@/lib/trade';
 import { useTheme } from '@/theme';
 import { flattenUnique } from '@/lib/pages';
 import { parseOrigin, withOrigin } from '@/lib/navigation';
@@ -66,6 +66,10 @@ export default function TradesScreen() {
   // A league that follows FPL Draft makes its trades here (ADR 0019); the
   // next sync confirms or undoes them.
   const inApp = followsFpl(home.data?.data);
+  const h = home.data?.data;
+  const deadlinePassed =
+    h !== undefined &&
+    tradeDeadlinePassed(h.settings.trades.deadlineGameweek, h.currentGameweek.number);
   const trades = useTrades(leagueId);
   const respond = useRespondToTrade(leagueId);
   const [list, setList] = useState<Tab>(parseTab(tab));
@@ -175,6 +179,7 @@ export default function TradesScreen() {
                   myTeamId={myTeamId}
                   now={now}
                   busy={respond.isPending}
+                  deadlinePassed={deadlinePassed}
                   onAction={(trade, action) => setPending({ trade, action })}
                 />
               ))}

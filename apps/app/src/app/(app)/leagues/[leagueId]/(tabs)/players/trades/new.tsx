@@ -23,7 +23,14 @@ import { useLayout } from '@/hooks/useLayout';
 import { describeError, moveErrorText, problemErrors } from '@/lib/errors';
 import { ordinal } from '@/lib/leagues';
 import { parseOrigin, withOrigin } from '@/lib/navigation';
-import { MAX_TRADE_MESSAGE, checkTrade, positionSummary, togglePlayer } from '@/lib/trade';
+import {
+  MAX_TRADE_MESSAGE,
+  TRADE_DEADLINE_PASSED,
+  checkTrade,
+  positionSummary,
+  togglePlayer,
+  tradeDeadlinePassed,
+} from '@/lib/trade';
 import {
   clearTradeDraft,
   isRefused,
@@ -87,7 +94,9 @@ export default function NewTradeScreen() {
       : []);
   const check = checkTrade(give, getList, message);
   const deadline = h?.settings.trades.deadlineGameweek ?? null;
-  const pastDeadline = h && deadline !== null && h.currentGameweek.number > deadline;
+  // Past the league's trade deadline the builder still opens (the trade
+  // buttons always show in season) and says the server would refuse it.
+  const pastDeadline = h !== undefined && tradeDeadlinePassed(deadline, h.currentGameweek.number);
   const closed = pastDeadline;
   const other = h?.standings.find((r) => r.team.id === teamId)?.team ?? theirs.data?.data.team;
 
@@ -196,7 +205,7 @@ export default function NewTradeScreen() {
       <Card>
         <EmptyState
           icon={ArrowLeftRight}
-          title="The trade deadline has passed"
+          title={TRADE_DEADLINE_PASSED}
           body={`Trades closed after gameweek ${deadline}.`}
           testID="trade-deadline"
         />
