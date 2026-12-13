@@ -781,7 +781,7 @@ func (s *Service) refresh(ctx context.Context, leagueID string, o refreshOpts) (
 	// The verdicts are stored: their notices go now, whatever fails next
 	// (a later sync sends any that did not).
 	s.notifySettled(ctx, leagueID)
-	s.notifyUndoneMoves(ctx, leagueID, lineups, s.now())
+	s.notifyUndoneMoves(ctx, leagueID, lineups)
 
 	scorer := &league.Scorer{Leagues: s.Leagues, Stats: s.Stats, Rules: scoring.StandardLineup(), Log: s.Log, Notify: s.Notify}
 	for gw := plan.Settings.StartGameweek; gw <= min(w.UpcomingGW(now)-1, plan.Settings.EndGameweek); gw++ {

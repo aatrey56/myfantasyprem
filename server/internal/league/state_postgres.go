@@ -468,6 +468,16 @@ func (t pgTx) SaveState(ctx context.Context, s *State) error {
 			return nil
 		},
 		func() error {
+			if ids := s.NotifiedTxns[len(o.NotifiedTxns):]; len(ids) > 0 {
+				if _, err := t.tx.Exec(ctx,
+					`UPDATE transactions SET payload = payload || '{"notified": true}'::jsonb WHERE league_id = $1 AND id = ANY($2)`,
+					id, ids); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+		func() error {
 			for _, m := range s.NewMatchups[len(o.NewMatchups):] {
 				if _, err := t.tx.Exec(ctx,
 					`INSERT INTO matchups (id, league_id, gameweek, home_team_id, away_team_id, home_points, away_points, state)

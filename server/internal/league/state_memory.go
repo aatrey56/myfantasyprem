@@ -244,6 +244,11 @@ func (t memTx) SaveState(_ context.Context, s *State) error {
 		}
 	}
 	x.txns = append(x.txns, c.NewTxns[len(s.orig.NewTxns):]...)
+	for _, id := range c.NotifiedTxns[len(s.orig.NotifiedTxns):] {
+		if i := slices.IndexFunc(x.txns, func(o Txn) bool { return o.ID == id }); i >= 0 {
+			x.txns[i].Notified = true
+		}
+	}
 	s.snapshot()
 	return nil
 }

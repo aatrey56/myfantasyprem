@@ -211,10 +211,12 @@ func (s *Service) replacedLineups(ctx context.Context, before []league.Lineup, s
 
 // notifyUndoneMoves sends each manager one notice per sync listing their
 // waiver and free-agent moves that sync undid (the feed entries marked
-// TradeUndoneBySync in the last notifyWithin), and the lineup notices of
-// this sync. A notice's key sends it once, so a later sync sends any an
-// earlier one failed to send or died before sending; it never fails.
-func (s *Service) notifyUndoneMoves(ctx context.Context, leagueID string, lineups map[string]int, now time.Time) {
+// TradeUndoneBySync whose notice has not gone out, Txn.Notified), and the
+// lineup notices of this sync, then records the entries' notices as sent.
+// A later sync sends any an earlier one failed to send or died before
+// sending, whatever their age; a notice's key sends it once. It never
+// fails.
+func (s *Service) notifyUndoneMoves(ctx context.Context, leagueID string, lineups map[string]int) {
 	if s.Alert == nil {
 		return
 	}
@@ -229,7 +231,7 @@ func (s *Service) notifyUndoneMoves(ctx context.Context, leagueID string, lineup
 	}
 	groups := map[batch][]league.Txn{}
 	for _, x := range txns {
-		if x.FollowState == league.TradeUndoneBySync && x.Kind != league.TxnTrade && now.Sub(x.OccurredAt) < notifyWithin {
+		if x.FollowState == league.TradeUndoneBySync && x.Kind != league.TxnTrade && !x.Notified {
 			k := batch{x.TeamID, x.OccurredAt}
 			groups[k] = append(groups[k], x)
 		}
@@ -273,5 +275,26 @@ func (s *Service) notifyUndoneMoves(ctx context.Context, leagueID string, lineup
 	}
 	if _, err := s.Alert.Send(ctx, ns...); err != nil {
 		s.log().WarnContext(ctx, "moves made here: notices not sent", "league", leagueID, "err", err)
+		return
+	}
+	var sent []string
+	for _, k := range keys {
+		for _, x := range groups[k] {
+			sent = append(sent, x.ID)
+		}
+	}
+	if len(sent) == 0 {
+		return
+	}
+	err = s.Leagues.Tx(ctx, func(tx league.Tx) error {
+		st, err := tx.LoadState(ctx, leagueID)
+		if err != nil || st == nil {
+			return err
+		}
+		st.NotifiedTxns = append(st.NotifiedTxns, sent...)
+		return tx.SaveState(ctx, st)
+	})
+	if err != nil {
+		s.log().WarnContext(ctx, "moves made here: notices not recorded", "league", leagueID, "err", err)
 	}
 }

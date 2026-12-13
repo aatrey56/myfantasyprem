@@ -62,6 +62,10 @@ type State struct {
 	// out (docs/adr/0019).
 	TradeFollow map[string]FollowMark
 
+	// NotifiedTxns are feed entries, by id, whose notice went out:
+	// SaveState marks them (Txn.Notified). Only ever added.
+	NotifiedTxns []string
+
 	orig *State
 }
 
@@ -441,6 +445,10 @@ type Txn struct {
 	// the league's own waiver run here already announced; the sync does
 	// not announce it again (docs/adr/0019).
 	Quiet bool `json:"quiet,omitempty"`
+	// Notified: the notice of an entry marked TradeUndoneBySync went out
+	// (State.NotifiedTxns); one not sent yet is retried by later syncs,
+	// whatever its age (docs/adr/0019).
+	Notified bool `json:"notified,omitempty"`
 }
 
 // snapshot records the loaded state, so SaveState can write the difference.
@@ -449,13 +457,14 @@ func (s *State) snapshot() { s.orig = s.clone() }
 // clone deep-copies the state (without orig).
 func (s *State) clone() *State {
 	c := &State{
-		Priority:    slices.Clone(s.Priority),
-		Runs:        maps.Clone(s.Runs),
-		Refs:        maps.Clone(s.Refs),
-		Locks:       slices.Clone(s.Locks),
-		Block:       cloneBlock(s.Block),
-		NewTxns:     slices.Clone(s.NewTxns),
-		NewMatchups: slices.Clone(s.NewMatchups),
+		Priority:     slices.Clone(s.Priority),
+		Runs:         maps.Clone(s.Runs),
+		Refs:         maps.Clone(s.Refs),
+		Locks:        slices.Clone(s.Locks),
+		Block:        cloneBlock(s.Block),
+		NewTxns:      slices.Clone(s.NewTxns),
+		NotifiedTxns: slices.Clone(s.NotifiedTxns),
+		NewMatchups:  slices.Clone(s.NewMatchups),
 	}
 	c.DropLocalMoves = s.DropLocalMoves
 	c.TradeFollow = maps.Clone(s.TradeFollow)

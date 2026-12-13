@@ -125,8 +125,10 @@ sync:
 - Notices are batched: after the commit each manager gets one
   `follow_sync_undone` notification per sync listing their waiver and
   free-agent moves it undid ("The FPL Draft sync undid 3 of your moves:
-  …"), keyed by the batch's first entry, and resent by every sync for 72
-  hours (the key sends it once), so one that failed goes later. Undone
+  …"), keyed by the batch's first entry. Each undone entry records that its
+  notice went out (`notified` in the entry's payload); every sync sends
+  the ones not sent yet, whatever their age (the key sends each once),
+  so one that failed goes later. Undone
   trades keep their own `trade_failed` notice.
 - Lineups: no notice per difference. When FPL Draft's lineup for the
   newest gameweek it published replaces a lineup the manager saved here

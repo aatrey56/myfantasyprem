@@ -383,3 +383,82 @@ func TestSettleAppMovesChains(t *testing.T) {
 		t.Errorf("claim after FPL's waivers: undone %+v", got)
 	}
 }
+
+// The notice of a move a sync undid goes out once, recorded on its feed
+// entry (Txn.Notified): while notifications are down it waits, and a sync
+// days later (past the notification window) still sends it; syncs after
+// that send nothing.
+func TestResyncResendsUnsentNoticesOfUndoneMovesWhateverTheirAge(t *testing.T) {
+	realEnvs(t, func(t *testing.T, e *env) {
+		tl := newTrial(t, e)
+		w, err := league.SeasonWorld(ctx, e.stats)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gw := w.UpcomingGW(e.now())
+		owned := tl.imported.Game.OwnerAt(gw)
+		out := tl.imported.Game.RosterAt(tl.t1, gw)[2]
+		var free string
+		for id, p := range w.Players {
+			if _, ok := owned[id]; !ok && p.Position == w.Players[out].Position {
+				free = id
+				break
+			}
+		}
+		err = e.leagues.Tx(ctx, func(tx league.Tx) error {
+			st, err := tx.LoadState(ctx, tl.lid)
+			if err != nil {
+				return err
+			}
+			st.Game.Release(tl.t1, out, gw)
+			st.Game.Acquire(tl.t1, free, gw, "free_agent")
+			st.NewTxns = append(st.NewTxns, league.Txn{ID: ids.New("txn"), Kind: league.TxnFreeAgent, Gameweek: gw,
+				OccurredAt: e.now(), TeamID: tl.t1, PlayerIn: free, PlayerOut: out, Approved: true,
+				FollowState: league.TradeExecutedInApp})
+			return tx.SaveState(ctx, st)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		alerts := &flaky{fail: true}
+		e.svc.Alert = alerts
+		resync := func(after time.Duration) {
+			t.Helper()
+			*e.clock = e.clock.Add(after)
+			if err := e.svc.Resync(ctx, tl.lid); err != nil {
+				t.Fatal(err)
+			}
+		}
+		undone := func() league.Txn {
+			t.Helper()
+			mine := appMoves(t, e, tl.lid)
+			if len(mine) != 1 || mine[0].FollowState != league.TradeUndoneBySync {
+				t.Fatalf("entries of moves made here = %+v", mine)
+			}
+			return mine[0]
+		}
+		resync(time.Minute)
+		if x := undone(); x.Notified || len(alerts.ns) != 0 {
+			t.Fatalf("while notifications are down: %+v, sent %+v", x, alerts.ns)
+		}
+		alerts.fail = false
+		resync(5 * 24 * time.Hour)
+		var got []string
+		for _, n := range alerts.ns {
+			if n.Type == notifications.FollowSyncUndone {
+				got = append(got, n.UserID)
+			}
+		}
+		if !slices.Equal(got, []string{tl.m1}) {
+			t.Errorf("notices days later = %v, want one to %s", got, tl.m1)
+		}
+		if x := undone(); !x.Notified {
+			t.Errorf("not recorded as notified: %+v", x)
+		}
+		n := len(alerts.ns)
+		resync(time.Minute)
+		if len(alerts.ns) != n {
+			t.Errorf("a later sync notified again: %+v", alerts.ns[n:])
+		}
+	})
+}
