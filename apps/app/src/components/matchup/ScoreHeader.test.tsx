@@ -85,9 +85,11 @@ describe('ScoreHeader', () => {
     );
     expect(screen.getByTestId('score-left-points')).toHaveTextContent(String(sidePoints(left)));
     expect(screen.getByTestId('score-state')).toHaveTextContent('Live');
-    // Manager, record, streak and rank: `Sam P. • 3-0-3 ▼1L (#6)`.
+    // The manager's full name, then the record, streak and rank on their own
+    // line (`3-0-3 ▼1L (#6)`), so neither is cut short.
+    expect(screen.getByTestId('subline-left-manager')).toHaveTextContent(lineup.team.managerName);
     expect(screen.getByTestId('subline-left')).toHaveTextContent(
-      `${lineup.team.managerName} • ${recordLine(records.get(lineup.team.id)!)}`,
+      `${lineup.team.managerName}${recordLine(records.get(lineup.team.id)!)}`,
     );
     expect(recordLine(records.get(lineup.team.id)!)).toMatch(/^\d+-\d+-\d+ [▲▼=]\d[WDL] \(#\d+\)$/);
     // A dot per starter under "yet to play", filled once he has played.
