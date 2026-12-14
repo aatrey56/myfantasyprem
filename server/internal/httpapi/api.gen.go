@@ -4971,6 +4971,10 @@ type TeamScore struct {
 
 	// Team A real team in the league. Never the league-average pseudo-team.
 	Team TeamRef `json:"team"`
+
+	// YetToPlay Starters with a match still to play (a fixture not yet kicked
+	// off). Set only while the matchup is `live`.
+	YetToPlay *int `json:"yetToPlay,omitempty"`
 }
 
 // TeamScoreKind defines model for TeamScore.Kind.

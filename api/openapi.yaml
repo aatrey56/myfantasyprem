@@ -5761,6 +5761,13 @@ components:
         points:
           type: integer
           description: Current total with auto-subs applied as they stand.
+        yetToPlay:
+          type: integer
+          minimum: 0
+          maximum: 11
+          description: |
+            Starters with a match still to play (a fixture not yet kicked
+            off). Set only while the matchup is `live`.
     MatchupSide:
       description: One side of a matchup summary. Discriminated on `kind`.
       oneOf:

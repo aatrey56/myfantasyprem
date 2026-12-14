@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"testing"
 	"time"
 
@@ -586,5 +587,47 @@ func TestRowFixturesFollowThePage(t *testing.T) {
 	}
 	if n := remainingScans.Load(); n != int64(len(clubs)) {
 		t.Errorf("roster over %d clubs scanned fixtures %d times, want once per club", len(clubs), n)
+	}
+}
+
+func TestMatchupSummaryYetToPlayWhileLive(t *testing.T) {
+	f := newDemoFixture(t)
+	base := "/v1/leagues/" + f.league + "/gameweeks/"
+	var final MatchupListResponse
+	f.get(t, f.token, base+"6/matchups", &final)
+	for _, m := range final.Data {
+		if home, err := m.Home.AsTeamScore(); err == nil && home.YetToPlay != nil {
+			t.Errorf("final gameweek: yetToPlay = %d, want unset", *home.YetToPlay)
+		}
+	}
+	var live MatchupListResponse
+	f.get(t, f.token, base+"7/matchups", &live)
+	seen := 0
+	for _, m := range live.Data {
+		if m.State != ScoreStateLive {
+			continue
+		}
+		home, err := m.Home.AsTeamScore()
+		if err != nil || home.YetToPlay == nil {
+			t.Fatalf("live home side = %+v (%v), want yetToPlay", home, err)
+		}
+		var detail MatchupDetailResponse
+		if rec := f.get(t, f.token, base+"7/matchups/"+m.Id, &detail); rec.Code != 200 {
+			t.Fatalf("detail = %d %s", rec.Code, rec.Body)
+		}
+		side, _ := detail.Data.Home.AsTeamLineup()
+		want := 0
+		for _, s := range side.Starters {
+			if slices.ContainsFunc(s.Fixtures, func(fx PlayerFixture) bool { return fx.Status == FixtureStatusScheduled }) {
+				want++
+			}
+		}
+		if *home.YetToPlay != want {
+			t.Errorf("matchup %s: yetToPlay %d, detail's starters say %d", m.Id, *home.YetToPlay, want)
+		}
+		seen++
+	}
+	if seen == 0 {
+		t.Fatal("no live matchup in gameweek 7")
 	}
 }

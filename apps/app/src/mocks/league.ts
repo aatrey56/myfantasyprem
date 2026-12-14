@@ -522,7 +522,17 @@ export function createInSeasonLeague(cfg: InSeasonConfig) {
   function summarySide(slot: string, gw: number): MatchupSide {
     if (slot === AV) return averageOpponent(gw);
     const t = teamLineup(slot, gw);
-    return { kind: 'team', team: t.team, points: t.totalPoints };
+    const side: Extract<MatchupSide, { kind: 'team' }> = {
+      kind: 'team',
+      team: t.team,
+      points: t.totalPoints,
+    };
+    // Like the server: starters with a fixture not yet kicked off, while live.
+    if (scoreStateFor(gw) === 'live')
+      side.yetToPlay = t.starters.filter((s) =>
+        s.fixtures.some((f) => f.status === 'scheduled'),
+      ).length;
+    return side;
   }
 
   const detailSide = (slot: string, gw: number): MatchupDetailSide =>

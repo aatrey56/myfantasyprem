@@ -292,7 +292,8 @@ export function sublineText(
  * runs out) and the record, whose streak arrow is in the win or loss colour
  * (the letters after it say the same in words: `▼2L`). Mirrored on the right.
  * `stacked` (the narrow matchup cards): the manager as an owner chip names
- * them, then the record on its own line, so neither is cut short.
+ * them, then the record on its own line, so neither is cut short;
+ * `fullName` keeps the manager's full name instead (the matchup header).
  */
 export function Subline({
   side,
@@ -300,18 +301,20 @@ export function Subline({
   align,
   testID = `subline-${align}`,
   stacked,
+  fullName,
 }: {
   side: AnySide;
   records: ReadonlyMap<string, TeamRecord> | undefined;
   align: 'left' | 'right';
   testID?: string;
   stacked?: boolean;
+  fullName?: boolean;
 }) {
   const { colors } = useTheme();
   const team = teamOf(side);
   const rec = team ? records?.get(team.id) : undefined;
   if (!team || !rec) {
-    const text = sublineText(side, records, align, stacked);
+    const text = sublineText(side, records, align, stacked && !fullName);
     return text ? (
       <AppText
         variant="meta"
@@ -333,7 +336,13 @@ export function Subline({
         ? colors.loss
         : colors.textMuted;
   const record = (
-    <AppText variant="meta" muted numberOfLines={1} style={{ flexShrink: 0 }}>
+    <AppText
+      variant="meta"
+      muted
+      numberOfLines={1}
+      style={{ flexShrink: 0 }}
+      testID={stacked ? `${testID}-record` : undefined}
+    >
       {`${rec.record} `}
       {streak ? (
         <>
@@ -354,7 +363,7 @@ export function Subline({
       style={{ flexShrink: 1, ...(stacked ? { maxWidth: '100%', textAlign: align } : null) }}
       testID={stacked ? `${testID}-manager` : undefined}
     >
-      {stacked ? ownerNameOf(team) : team.managerName}
+      {stacked && !fullName ? ownerNameOf(team) : team.managerName}
     </AppText>
   );
   if (stacked) {

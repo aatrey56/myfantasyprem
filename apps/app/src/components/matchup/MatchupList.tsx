@@ -46,7 +46,8 @@ interface Props {
  * A gameweek's matchups as compact hero cards: round avatars at the outer
  * edges (a medal for the top three), each side's share of the live points
  * as bars growing toward a `VS` square, the scores at the bars' inner ends,
- * then bold names with manager, record, streak and rank, and the win chance
+ * then bold names with manager, record, streak and rank (and, while live,
+ * how many starters are yet to play), and the win chance
  * when odds are given. Scheduled matchups (no scores yet) show empty bars. Each
  * card opens the matchup; mine and the open one have an accent border.
  */
@@ -168,9 +169,9 @@ export function MatchupList({
               }
             />
             <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
-              <Names side={left} records={lines} align="left" />
+              <Names side={left} records={lines} align="left" live={live} />
               <View style={{ width: heroCentreWidth('sm') }} />
-              <Names side={right} records={lines} align="right" />
+              <Names side={right} records={lines} align="right" live={live} />
             </View>
             <WinChanceBar
               odds={odds?.get(m.id)}
@@ -214,12 +215,16 @@ function Names({
   side,
   records,
   align,
+  live,
 }: {
   side: Side;
   records: ReadonlyMap<string, TeamRecord>;
   align: 'left' | 'right';
+  live: boolean;
 }) {
   const { fontScale } = useWindowDimensions();
+  // Set by the server only while the matchup is live.
+  const toPlay = live && 'yetToPlay' in side ? side.yetToPlay : undefined;
   return (
     <View
       style={{
@@ -240,6 +245,18 @@ function Names({
         {sideName(side)}
       </AppText>
       <Subline side={side} records={records} align={align} stacked />
+      {toPlay !== undefined ? (
+        <AppText
+          variant="meta"
+          muted
+          numberOfLines={1}
+          style={{ textAlign: align }}
+          testID={`matchup-to-play-${align}`}
+          accessibilityLabel={`${toPlay} ${toPlay === 1 ? 'starter' : 'starters'} yet to play`}
+        >
+          {`yet to play (${toPlay})`}
+        </AppText>
+      ) : null}
     </View>
   );
 }

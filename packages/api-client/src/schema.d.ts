@@ -3136,6 +3136,11 @@ export interface components {
             team: components["schemas"]["TeamRef"];
             /** @description Current total with auto-subs applied as they stand. */
             points: number;
+            /**
+             * @description Starters with a match still to play (a fixture not yet kicked
+             *     off). Set only while the matchup is `live`.
+             */
+            yetToPlay?: number;
         };
         /** @description One side of a matchup summary. Discriminated on `kind`. */
         MatchupSide: components["schemas"]["TeamScore"] | components["schemas"]["AverageOpponent"];

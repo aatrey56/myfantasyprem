@@ -87,6 +87,24 @@ for (const vp of [
       const hero = visible(page, 'score-header');
       await expect(hero.getByTestId('subline-left')).toHaveText(RECORD);
       await expect(hero.getByTestId('subline-right')).toHaveText(RECORD);
+      // Team name, then the manager, then the record: each on its own line,
+      // none cut short or past the card's edge.
+      const card = (await hero.boundingBox())!;
+      for (const side of ['left', 'right']) {
+        const name = (await hero.getByTestId(`score-${side}-name`).boundingBox())!;
+        const manager = hero.getByTestId(`subline-${side}-manager`);
+        const record = hero.getByTestId(`subline-${side}-record`);
+        await expect(record).toHaveText(RECORD);
+        const m = (await manager.boundingBox())!;
+        const r = (await record.boundingBox())!;
+        expect(m.y).toBeGreaterThanOrEqual(name.y + name.height - 1);
+        expect(r.y).toBeGreaterThanOrEqual(m.y + m.height - 1);
+        for (const el of [manager, record]) {
+          expect(await el.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+          const b = (await el.boundingBox())!;
+          expect(b.x + b.width).toBeLessThanOrEqual(card.x + card.width + 1);
+        }
+      }
 
       // Round 40pt team avatars.
       const avatar = hero.getByTestId('avatar-left');
@@ -141,6 +159,15 @@ for (const vp of [
       for (const sub of await cards.locator('[data-testid="subline-left"]').allTextContents()) {
         expect(sub).toMatch(RECORD);
       }
+      // The gameweek is live: each card says how many starters are yet to play.
+      for (const side of ['left', 'right'])
+        for (const n of await cards
+          .locator(`[data-testid="matchup-to-play-${side}"]`)
+          .allTextContents())
+          expect(n).toMatch(/^yet to play \(\d+\)$/);
+      expect(await cards.locator('[data-testid="matchup-to-play-left"]').count()).toBe(
+        await cards.count(),
+      );
       // A medal on each of the top three's avatars.
       const medals = page.locator(
         '[data-testid="avatar-left-medal"]:visible:not([inert] *), [data-testid="avatar-right-medal"]:visible:not([inert] *)',

@@ -388,7 +388,14 @@ function Identity({
       >
         {sideName(side)}
       </AppText>
-      <Subline side={side} records={records} align="left" testID={`subline-${align}`} />
+      <Subline
+        side={side}
+        records={records}
+        align="left"
+        testID={`subline-${align}`}
+        stacked
+        fullName
+      />
     </>
   );
   return (
