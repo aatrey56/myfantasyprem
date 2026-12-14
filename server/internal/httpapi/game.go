@@ -345,10 +345,11 @@ func opponent(v *view, teamID string) (Opponent, error) {
 
 // summaries scores a gameweek's matchups from scratch.
 func (v *view) summaries(gw int) ([]MatchupSummary, error) {
-	_, matchups := league.ScoreGameweek(scoring.StandardLineup(), v.l, v.g, v.w, gw)
+	results, matchups := league.ScoreGameweek(scoring.StandardLineup(), v.l, v.g, v.w, gw)
 	out := []MatchupSummary{}
 	for _, m := range matchups {
 		ms := MatchupSummary{Id: m.ID, Gameweek: gw, State: ScoreState(m.State)}
+		live := m.State == scoring.StateLive
 		for _, side := range []struct {
 			team   string
 			points int
@@ -358,7 +359,12 @@ func (v *view) summaries(gw int) ([]MatchupSummary, error) {
 			if side.team == "" {
 				err = side.dst.FromAverageOpponent(averageSide(side.points))
 			} else {
-				err = side.dst.FromTeamScore(TeamScore{Kind: TeamScoreKindTeam, Team: v.team(side.team), Points: side.points})
+				ts := TeamScore{Kind: TeamScoreKindTeam, Team: v.team(side.team), Points: side.points}
+				if r, ok := results[side.team]; ok && live {
+					n := yetToPlay(v.w, r)
+					ts.YetToPlay = &n
+				}
+				err = side.dst.FromTeamScore(ts)
 			}
 			if err != nil {
 				return nil, err
@@ -367,6 +373,23 @@ func (v *view) summaries(gw int) ([]MatchupSummary, error) {
 		out = append(out, ms)
 	}
 	return out, nil
+}
+
+// yetToPlay counts a team's starters with a fixture not yet kicked off, as
+// the matchup detail's starters show them.
+func yetToPlay(w *league.World, r league.TeamResult) int {
+	n := 0
+	for _, sl := range r.Slots {
+		if sl.Slot > 11 {
+			continue
+		}
+		if slices.ContainsFunc(playerFixtures(w, sl.PlayerID, r.Gameweek), func(f PlayerFixture) bool {
+			return f.Status == FixtureStatusScheduled
+		}) {
+			n++
+		}
+	}
+	return n
 }
 
 func (v *view) standings() []StandingRow {
